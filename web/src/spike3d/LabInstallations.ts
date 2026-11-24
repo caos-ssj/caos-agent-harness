@@ -7,14 +7,15 @@ import type {
   OrchestrationPlan,
   Task,
 } from '../api'
-import { cast, queues, type Pose, type Queue } from './Cast'
+import { cast, poses as poseLabel, queues, type Pose, type Queue } from './Cast'
+import { toAgent } from './seats'
 import { mergeBakedGeometries, mergeColoredParts, type ColoredGeometryPart } from './Batch'
 import { addBox, type Display, type RoomRig } from './NightRoom'
 import { bogotaClock, type DayPhase } from './Period'
 import type { CameraPreset } from './Camera'
 import type { QualityProfile } from './Quality'
 import { deskTop } from './Typing'
-import { CHANNELS, CHANNEL_COLOR, EVENT_LABEL, agentName, channelOf, delegations, eventsPerDay, isWorking, mutationScore } from './labData'
+import { CHANNELS, CHANNEL_COLOR, EVENT_LABEL, agentName, channelOf, delegations, eventsPerDay, isWorking, mutationScore, taskTitle } from './labData'
 import type { LocalServerState } from './localState'
 
 export type { LocalServerState }
@@ -1856,10 +1857,10 @@ function createLocalRoom(parent: T.Group, anchor: T.Vector3, shared: SharedLabMa
   group.add(headerMesh)
 
   // Three physical server towers aligned with the baked CC0 computer-system towers
-  const defaultNames = ['qwen', 'llama', 'libre'] as const
+  const defaultNames = ['empty', 'empty', 'empty'] as const
   const rackX = [-0.74, 0.0, 0.74]
   const rackAccents = ['#5CE1E6', '#A78BFA', '#EBD3BB']
-  const defaultModels = ['QWEN 2.5 CODER', 'LLAMA 3.2 LOCAL', 'NO MODEL']
+  const defaultModels = ['NO MODEL', 'NO MODEL', 'NO MODEL']
   const labelGeo = new T.PlaneGeometry(0.44, 0.19)
   const labelMats: T.MeshBasicMaterial[] = []
   const rackBoxGeo = new T.BoxGeometry(1, 1, 1)
@@ -2051,7 +2052,7 @@ function createLocalRoom(parent: T.Group, anchor: T.Vector3, shared: SharedLabMa
       const simLocal = simActive || servers.some(s => Boolean(s.simulated))
       const anyOnline = servers.some(s => s.online) || simActive
       const anyNeeds = servers.some(s => Boolean(s.needsYou))
-      const namesLabel = servers.slice(0, 3).map(s => s.name.toUpperCase()).join(' · ') || 'QWEN · LLAMA'
+      const namesLabel = servers.slice(0, 3).map(s => s.name.toUpperCase()).join(' · ') || 'NO LOCAL MODELS'
       const headerSig = `${anyOnline ? 1 : 0}|${anyNeeds ? 1 : 0}|${simLocal ? 1 : 0}|${namesLabel}`
       if (headerSig !== lastHeaderSig) {
         lastHeaderSig = headerSig
@@ -2204,8 +2205,33 @@ interface ScreenCanvasEntry {
   canvas: HTMLCanvasElement
   ctx: CanvasRenderingContext2D
   texture: T.CanvasTexture
-  lastDraw: number
-  lastPose: Pose | ''
+  lastSig: string
+}
+
+interface DeskSource {
+  tasks: readonly Task[]
+  runningIds: ReadonlySet<number>
+  events: readonly ActivityEvent[]
+}
+export interface DeskWork {
+  now: { id: number; text: string } | null
+  queued: number
+  review: number
+  accepted: number
+  events: string[]
+  sig: string
+}
+
+/** What a desk can say about its agent. Every figure comes from the board; nothing is drawn for decoration. */
+export function deskWork(queue: Queue, { tasks, runningIds, events }: DeskSource): DeskWork {
+  const mine = tasks.filter(t => (t.agent ?? t.queue) === queue || t.queue === queue)
+  const running = mine.find(t => runningIds.has(t.id))
+  const now = running ? { id: running.id, text: taskTitle(running.text, 40) } : null
+  const queued = mine.filter(t => t.status === 'pending').length
+  const review = mine.filter(t => t.state === 'to_review' || t.state === 'verify').length
+  const accepted = mine.filter(t => t.state === 'ok').length
+  const lines = events.filter(e => e.agent === queue).slice(0, 2).map(e => `${EVENT_LABEL[e.kind]}${e.task_id ? ` #${e.task_id}` : ''} · ${e.text}`)
+  return { now, queued, review, accepted, events: lines, sig: `${now?.id ?? ''}${now?.text ?? ''}|${queued}|${review}|${accepted}|${lines.join('/')}` }
 }
 
 function createLivingDisplays(displays: Record<Queue, Display>) {
@@ -2225,30 +2251,13 @@ function createLivingDisplays(displays: Record<Queue, Display>) {
       display.panelMaterial.color.set('#ffffff')
       display.panelMaterial.needsUpdate = true
     }
-    return { queue, display, canvas, ctx, texture, lastDraw: -999, lastPose: '' }
+    return { queue, display, canvas, ctx, texture, lastSig: '' }
   })
-
-  const codeBlocks: Array<[string, string, string]> = [
-    ['01', 'def verify_gate(run_id: int) -> GateResult:', '#5CE1E6'],
-    ['02', '  mut = mutation.check_all(total=26)', '#DCD8D2'],
-    ['03', '  assert mut.caught == 26, "gate_strict"', '#EBD3BB'],
-    ['04', '  ci95 = router.wilson_lower(ok, total)', '#A78BFA'],
-    ['05', '  if ci95 >= 0.94 and diff.is_clean():', '#5CE1E6'],
-    ['06', '    board.transition(run_id, "to_review")', '#6EE7B7'],
-    ['07', '    sse.publish("/api/events", seq=seq+1)', '#DCD8D2'],
-    ['08', '  return GateResult(ok=True, tests=494)', '#EBD3BB'],
-    ['09', '$ pytest -q -> 494 passed in 11.4s', '#6EE7B7'],
-    ['10', '$ vitest run -> 94 passed (0 errors)', '#5CE1E6'],
-    ['11', '$ git status -> worktree verified clean', '#DCD8D2'],
-    ['12', 'trace.commit(agent=queue, status="ok")', '#EBD3BB'],
-  ]
 
   function drawScreen(
     entry: ScreenCanvasEntry,
     pose: Pose,
-    elapsed: number,
-    reducedMotion: boolean,
-    posesByQueue: Record<Queue, Pose>,
+    work: DeskWork,
   ) {
     const { ctx, canvas, queue, texture } = entry
     const w = canvas.width
@@ -2296,7 +2305,7 @@ function createLivingDisplays(displays: Record<Queue, Display>) {
     ctx.fillText(
       attention
         ? `${cast[queue].name.toUpperCase()} · NEEDS YOU`
-        : `${cast[queue].name.toUpperCase()} · ${queue.toUpperCase()} · ${pose === 'research' ? 'TRACES' : 'TERMINAL'}`,
+        : `${cast[queue].name.toUpperCase()} · ${toAgent(queue).toUpperCase().slice(0, 22)}`,
       34,
       22,
     )
@@ -2304,82 +2313,32 @@ function createLivingDisplays(displays: Record<Queue, Display>) {
     ctx.fillStyle = attention ? '#FFB000' : accent
     ctx.fillRect(0, 33, w, 2)
 
-    // Left Pane (0..222): Advancing Terminal & Code Lines
-    ctx.strokeStyle = '#242832'
-    ctx.lineWidth = 1
-    ctx.strokeRect(8, 42, 212, h - 50)
-    const offsetIdx = queues.indexOf(queue)
-    const stepShift = reducedMotion ? 0 : Math.floor(elapsed * 2.2)
-    ctx.font = '500 10.5px "JetBrains Mono", monospace'
-    for (let row = 0; row < 10; row++) {
-      const [ln, code, col] = codeBlocks[(row + offsetIdx + stepShift) % codeBlocks.length]
-      const y = 58 + row * 16
-      ctx.fillStyle = '#586070'
-      ctx.fillText(ln, 13, y)
-      ctx.fillStyle = attention && row === 4 ? '#FFB000' : row % 3 === 0 ? accent : col
-      ctx.fillText(code.slice(0, 27), 32, y)
-    }
+    // What this agent is doing, as the board tells it; with nothing to tell, the screen says so
+    ctx.textAlign = 'left'
+    ctx.fillStyle = attention ? '#FFE066' : accent
+    ctx.font = '700 26px "JetBrains Mono", monospace'
+    ctx.fillText(poseLabel[pose].toUpperCase(), 14, 72)
+    ctx.fillStyle = '#EDEAE5'
+    ctx.font = '500 13px "JetBrains Mono", monospace'
+    ctx.fillText(work.now ? `#${work.now.id} ${work.now.text}` : 'No task running', 14, 98, w - 28)
 
-    // Top-Right Pane (226..376, 42..126): Real-time Telemetry Waveform & Load Bars
-    ctx.strokeStyle = '#242832'
-    ctx.strokeRect(226, 42, 150, 84)
-    ctx.fillStyle = '#9EA4B0'
-    ctx.font = '600 9.5px "JetBrains Mono", monospace'
-    ctx.fillText('TELEMETRY · STATE', 233, 55)
-    ctx.strokeStyle = attention ? '#FFB000' : '#5CE1E6'
-    ctx.lineWidth = 1.6
-    ctx.beginPath()
-    const phaseT = reducedMotion ? 0.8 : elapsed * 3.0 + offsetIdx
-    for (let px = 0; px <= 134; px += 5) {
-      const py = 82 + Math.sin(px * 0.11 + phaseT) * 11 + Math.cos(px * 0.23 - phaseT) * 5
-      if (px === 0) ctx.moveTo(233 + px, py)
-      else ctx.lineTo(233 + px, py)
-    }
-    ctx.stroke()
-    // Mini load bars per active agent
-    queues.slice(0, 6).forEach((q, qi) => {
-      const qActive = posesByQueue[q] === 'working' || posesByQueue[q] === 'research'
-      const bx = 234 + qi * 22
-      const bh = qActive ? 16 : 6
-      ctx.fillStyle = posesByQueue[q] === 'attention' ? '#FFB000' : qActive ? cast[q].accent : '#2A2E38'
-      ctx.fillRect(bx, 118 - bh, 14, bh)
+    const figures: Array<[string, number]> = [['QUEUED', work.queued], ['TO REVIEW', work.review], ['ACCEPTED', work.accepted]]
+    figures.forEach(([name, n], k) => {
+      const x = 14 + k * 122
+      ctx.strokeStyle = '#242832'
+      ctx.lineWidth = 1
+      ctx.strokeRect(x, 114, 112, 48)
+      ctx.fillStyle = n ? '#EDEAE5' : '#6F7683'
+      ctx.font = '700 22px "JetBrains Mono", monospace'
+      ctx.fillText(String(n), x + 8, 140)
+      ctx.fillStyle = '#9EA4B0'
+      ctx.font = '600 10px "JetBrains Mono", monospace'
+      ctx.fillText(name, x + 8, 155)
     })
-
-    // Bottom-Right Pane (226..376, 132..h-8): Models & Traces Delegation Mini-Graph
-    ctx.strokeStyle = '#242832'
-    ctx.strokeRect(226, 132, 150, h - 140)
-    ctx.fillStyle = '#EBD3BB'
-    ctx.font = '600 9.5px "JetBrains Mono", monospace'
-    ctx.fillText('DELEGATION · TRACES', 233, 145)
-    const nodes: Array<[number, number, string, string]> = [
-      [252, 168, 'YOU', '#EDEAE5'],
-      [301, 162, 'KIRA', '#5CE1E6'],
-      [350, 168, 'LÍA', '#6EE7B7'],
-      [274, 198, 'NOVA', '#A78BFA'],
-      [332, 198, 'LOCAL', '#EBD3BB'],
-    ]
-    ctx.strokeStyle = 'rgba(235, 211, 187, 0.45)'
-    ctx.lineWidth = 1.2
-    for (const [a, b] of [
-      [0, 1],
-      [1, 2],
-      [1, 3],
-      [3, 4],
-    ]) {
-      ctx.beginPath()
-      ctx.moveTo(nodes[a][0], nodes[a][1])
-      ctx.lineTo(nodes[b][0], nodes[b][1])
-      ctx.stroke()
-    }
-    for (const [nx, ny, lbl, ncol] of nodes) {
-      ctx.fillStyle = ncol
-      ctx.beginPath()
-      ctx.arc(nx, ny, 4, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.fillStyle = '#C8CCD4'
-      ctx.font = '600 8px "JetBrains Mono", monospace'
-      ctx.fillText(lbl, nx - 10, ny + 12)
-    }
+    ctx.font = '500 11px "JetBrains Mono", monospace'
+    ctx.fillStyle = '#9EA4B0'
+    if (!work.events.length) ctx.fillText('No events from this agent yet', 14, 184)
+    work.events.forEach((line, k) => ctx.fillText(line, 14, 182 + k * 16, w - 28))
 
     texture.needsUpdate = true
   }
@@ -2391,32 +2350,34 @@ function createLivingDisplays(displays: Record<Queue, Display>) {
       document.fonts.load('500 12px "JetBrains Mono"', '0123456789'),
     ]).then(() => {
       if (disposed) return
-      for (const entry of entries) entry.lastDraw = -999
+      for (const entry of entries) entry.lastSig = ''
     })
   }
 
   const baseColor = new T.Color()
+  let lastSource: DeskSource = { tasks: [], runningIds: new Set(), events: [] }
+  const work = Object.fromEntries(queues.map(q => [q, deskWork(q, lastSource)])) as Record<Queue, DeskWork>
   return {
     update(
       elapsed: number,
       posesByQueue: Record<Queue, Pose>,
       phase: DayPhase,
       reducedMotion: boolean,
-      intervalSec: number,
+      source: DeskSource,
     ) {
       const day = phase === 'día'
       let uploadsThisFrame = 0
+      if (source.tasks !== lastSource.tasks || source.events !== lastSource.events || source.runningIds !== lastSource.runningIds) {
+        lastSource = { tasks: source.tasks, events: source.events, runningIds: source.runningIds }
+        for (const queue of queues) work[queue] = deskWork(queue, source)
+      }
       for (const [idx, entry] of entries.entries()) {
         const pose = posesByQueue[entry.queue]
-        const poseChanged = entry.lastPose !== pose
-        const dueScroll =
-          !reducedMotion &&
-          (pose === 'working' || pose === 'research') &&
-          elapsed - entry.lastDraw >= intervalSec + idx * 0.03
-        if (poseChanged || (dueScroll && uploadsThisFrame < 2)) {
-          entry.lastPose = pose
-          entry.lastDraw = elapsed
-          drawScreen(entry, pose, elapsed, reducedMotion, posesByQueue)
+        // A screen is drawn again only when what it says changes
+        const sig = `${cast[entry.queue].name}|${pose}|${work[entry.queue].sig}`
+        if (entry.lastSig !== sig && uploadsThisFrame < 2) {
+          entry.lastSig = sig
+          drawScreen(entry, pose, work[entry.queue])
           uploadsThisFrame++
         }
         if (entry.display.setLedColor || entry.display.ledMaterial) {
@@ -2797,7 +2758,7 @@ function createCheckpoint1bInstallations(parent: T.Group, shared: SharedLabMater
     new T.MeshBasicMaterial({
       color: '#5CE1E6',
       transparent: true,
-      opacity: 0.17,
+      opacity: 0.10,
       blending: T.AdditiveBlending,
       depthWrite: false,
       side: T.DoubleSide,
@@ -2881,7 +2842,7 @@ function createCheckpoint1bInstallations(parent: T.Group, shared: SharedLabMater
   const beamMat = trackMat(new T.ShaderMaterial({
     transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, forceSinglePass: true, toneMapped: false,
     vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-    fragmentShader: `varying vec2 vUv; void main() { gl_FragColor = vec4(.36, .88, .95, .16 * pow(1. - vUv.y, 1.4)); }`,
+    fragmentShader: `varying vec2 vUv; void main() { gl_FragColor = vec4(.36, .88, .95, .09 * pow(1. - vUv.y, 1.4)); }`,
   }))
   const beam = new T.Mesh(trackGeo(new T.CylinderGeometry(0.20, 0.34, 2.45, 28, 1, true)), beamMat)
   beam.position.y = 1.36
@@ -3627,7 +3588,7 @@ export function createLabInstallations(
         input.poses,
         input.phase,
         input.reducedMotion,
-        input.quality.screenUpdateSec,
+        input,
       )
     },
     dispose() {

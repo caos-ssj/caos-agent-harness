@@ -282,7 +282,7 @@ function clothing(member: CastMember, girl: boolean) {
       #include <emissivemap_fragment>
       float rimFresnel = pow(1.0 - clamp(abs(normal.z), 0.0, 1.0), 2.25) * smoothstep(0.75, 1.55, restPosition.y);
       float screenBounce = smoothstep(0.01, 0.11, restPosition.z) * smoothstep(1.02, 1.66, restPosition.y);
-      totalEmissiveRadiance += accentTone * (rimFresnel * 0.36 + screenBounce * 0.22);
+      totalEmissiveRadiance += accentTone * (rimFresnel * 0.24 + screenBounce * 0.10) * (1.0 - skin);
     `)
   }
   return material

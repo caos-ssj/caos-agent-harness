@@ -233,7 +233,8 @@ export function ReactorConsole({ tasks, running, onPulse }: {
           <text x="60" y="78" textAnchor="middle" className="lab-gauge-sub">lower bound</text>
         </svg>
         <div>
-          <strong>{best ? best.system : failed ? 'Router did not answer' : 'Not measured'}</strong>
+          {router?.source === 'reference' && <small className="lab-reference">Reference baseline · not measured in this project</small>}
+          <strong>{best ? best.system : failed ? 'Router did not answer' : router ? 'Not measured' : 'Reading…'}</strong>
           <p>{best
             ? `Lower bound of the best system's precision (95% interval). It answers ${(best.coverage * 100).toFixed(0)}% of cases; ${best.n ?? '—'} measured on ${best.measured}.`
             : 'Nobody has measured model precision in this project.'}</p>
@@ -492,7 +493,7 @@ export function PlanGraph({ orchestrator, subtasks }: {
             <path d={`M92 ${mid}C130 ${mid} 118 ${y} 156 ${y}`} fill="none" stroke={hue(sub.agent)} strokeWidth="2" strokeOpacity=".8" />
             <rect x="156" y={y - 16} width="200" height="32" rx="6" fill="#0b0e15" stroke={hue(sub.agent)} strokeOpacity=".7" />
             <text x="166" y={y - 2} fill={hue(sub.agent)} className="lab-plan-agent">{agentName(sub.agent)} · {sub.mode === 'readonly' ? 'read' : 'worktree'}</text>
-            <text x="166" y={y + 11} fill="#dcd8d2">{sub.title.length > 30 ? `${sub.title.slice(0, 29)}…` : sub.title}</text>
+            <text x="166" y={y + 11} fill="#dcd8d2">{sub.title.length > 26 ? `${sub.title.slice(0, 25)}…` : sub.title}</text>
           </g>
         )
       })}

@@ -513,7 +513,9 @@ class Api:
         run.on_change = cb
 
     def router_table(self) -> dict:
-        profiles, tiers = load_profiles(), load_tiers()
+        own = self.p.root / "reports" / "validation"
+        measured_here = any(own.glob("benchmark-*.json"))
+        profiles, tiers = load_profiles(own) if measured_here else load_profiles(), load_tiers()
         runs = {a.system: a.name for a in self.p.agents.values() if a.system}
         demotions = team_ops.metrics.load_demotions(self.p.root)
         rows = []
@@ -522,6 +524,7 @@ class Api:
             d = choose(eligible, need)
             rows.append({"tier": tier, "needs": need, "action": d.action, "system": d.system, "agent": runs.get(d.system) if d.system else None, "reason": d.reason})
         return {
+            "source": "project" if measured_here else "reference",
             "tiers": rows,
             "profiles": [
                 {

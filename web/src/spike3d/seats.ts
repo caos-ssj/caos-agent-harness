@@ -139,6 +139,7 @@ const overrides: Partial<typeof raw> = {
   getState: () => {
     const answer = raw.getState().then(seatState)
     first ??= answer
+    answer.catch(() => { if (first === answer) first = null })
     return answer
   },
   getOfficePresence: async () => {

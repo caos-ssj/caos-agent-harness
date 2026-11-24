@@ -36,7 +36,7 @@ function useDetails() {
 type Verdict = 'ok' | 'redo' | 'superseded'
 const VERDICT: Record<Verdict, { label: string; done: string; key: string }> = {
   ok: { label: 'Accept', done: 'accepted', key: 'A' },
-  redo: { label: 'Return', done: 'returned', key: 'D' },
+  redo: { label: 'Return', done: 'returned', key: 'R' },
   superseded: { label: 'No longer applies', done: 'closed as not applicable', key: 'X' },
 }
 
@@ -77,6 +77,7 @@ export function TrayConsole({ tasks, blocked, initialId, onDecided }: {
 
   async function decide(verdict: Verdict) {
     if (!current || busy || blocked) return
+    if (verdict === 'redo' && !note.trim()) return setSaid({ ok: false, text: 'Write what is missing: the agent receives it.' })
     const next = list[list.indexOf(current) + 1] ?? list[list.indexOf(current) - 1] ?? null
     setBusy(true)
     setSaid(null)
@@ -84,18 +85,19 @@ export function TrayConsole({ tasks, blocked, initialId, onDecided }: {
       await api.reviewTask(current.id, verdict, note.trim() || undefined)
       setSaid({ ok: true, text: `Delivery #${current.id} ${VERDICT[verdict].done}.` })
       setPicked(next?.id ?? null)
-      await onDecided()
-    } catch {
-      setSaid({ ok: false, text: `The decision on #${current.id} was not saved. It is still pending.` })
+      setArmed(null)
+      // The verdict is saved: a board that does not refresh is another problem and never undoes it
+      await onDecided().catch(() => setSaid({ ok: true, text: `Delivery #${current.id} ${VERDICT[verdict].done}. The board did not refresh.` }))
+    } catch (error) {
+      setSaid({ ok: false, text: `The decision on #${current.id} was not saved${error instanceof Error && error.message ? `: ${error.message}` : ''}. It is still pending.` })
     } finally {
       setBusy(false)
-      setArmed(null)
     }
   }
 
   // Two steps on purpose: one key arms the verdict, Enter confirms it
   function onKey(e: KeyboardEvent) {
-    if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, .lab-settings')) return
+    if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, .lab-settings, .spike-header, .lab-equipment-bar, .spike-cast')) return
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat && e.key === 'Enter' || !current) return
     const step = e.key === 'j' || e.key === 'ArrowDown' ? 1 : e.key === 'k' || e.key === 'ArrowUp' ? -1 : 0
     if (step) {
@@ -165,7 +167,7 @@ export function TrayConsole({ tasks, blocked, initialId, onDecided }: {
           <details>
             <summary>Evidence {diff?.diff ? '· file changes' : '· no file changes'}</summary>
             {diff?.diff && <pre>{diff.diff.slice(0, 6000)}</pre>}
-            {detail && <ol>{detail.timeline.slice(-10).map(ev => <li key={ev.seq}>{when(ev.ts)} · {ev.kind} · {ev.status}</li>)}</ol>}
+            {detail && <ol>{detail.timeline.slice(-10).map(ev => <li key={ev.seq}>{when(ev.ts)} · {ev.kind} · {ev.status}{ev.reason ? ` · ${ev.reason}` : ''}</li>)}</ol>}
           </details>
           <details>
             <summary>Original task</summary>
@@ -183,7 +185,7 @@ export function TrayConsole({ tasks, blocked, initialId, onDecided }: {
                   <input type="text" value={note} autoFocus onChange={e => setNote(e.target.value)} placeholder="What is missing (the agent receives it)"
                     aria-label="Return note" onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void decide('redo') } }} />
                 )}
-                <button type="button" className="btn-accept" disabled={busy} onClick={() => void decide(armed)}>
+                <button type="button" className="btn-accept" disabled={busy || (armed === 'redo' && !note.trim())} onClick={() => void decide(armed)}>
                   {busy ? 'Saving…' : `Confirm: ${VERDICT[armed].label.toLowerCase()}`}
                 </button>
                 <button type="button" disabled={busy} onClick={() => setArmed(null)}>Cancel</button>
@@ -198,7 +200,7 @@ export function TrayConsole({ tasks, blocked, initialId, onDecided }: {
           </footer>
         </article>
       )}
-      <small className="lab-note lab-tray-help">J and K move · A, D or X choose · Enter confirms</small>
+      <small className="lab-note lab-tray-help">J and K move · A, R or X choose · Enter confirms</small>
     </div>
   )
 }
@@ -371,7 +373,7 @@ export function ArchiveConsole({ tasks, blocked, onAsked, onCompare }: {
   onCompare: (text: string) => void
 }) {
   const [query, setQuery] = useKept('archivo:busca', '')
-  const [onlyRead, setOnlyRead] = useKept('archivo:lectura', true)
+  const [onlyRead, setOnlyRead] = useKept('archivo:lectura', false)
   const [open, setOpen] = useKept<number | null>('archivo:abierta', null)
   const [question, setQuestion] = useKept('archivo:pregunta', '')
   const reader = readerSeat(NO_AGENTS)
@@ -521,8 +523,8 @@ export function LocalConsole({ providers, servers, simulated, onSimulate, onAske
         ms: r.ok ? Math.round(r.latency_ms) : null,
         tps: r.ok && r.completion_tokens && r.latency_ms > 0 ? Math.round((r.completion_tokens * 1000) / r.latency_ms) : null,
       })))
-    } catch {
-      setFailed('Could not ask. Check that Ollama is running.')
+    } catch (error) {
+      setFailed(`Could not ask${error instanceof Error && error.message ? `: ${error.message}` : ''}. Check that Ollama is running.`)
     } finally {
       setBusy(false)
     }
@@ -566,7 +568,7 @@ export function LocalConsole({ providers, servers, simulated, onSimulate, onAske
         <div className="lab-actions">
           {failed && <p role="status" data-ok={false}>{failed}</p>}
           <button type="submit" className="btn-accept" data-testid="local-scratchpad-btn" disabled={busy || !modelA || simulated}>
-            {busy ? 'Thinking…' : b ? 'Compare' : 'Ask'}
+            {busy ? 'Thinking…' : models.includes(b) ? 'Compare' : 'Ask'}
           </button>
           <button type="button" onClick={onSimulate}>{simulated ? 'Leave the simulation' : 'Simulate the room'}</button>
         </div>

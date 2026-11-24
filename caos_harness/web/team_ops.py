@@ -271,8 +271,8 @@ def metrics_series(project: app.Project, scope: str, bucket: str) -> dict:
 def providers_compare(project: app.Project, body: dict, transport) -> dict:
     """Runs one prompt against two engines. A cloud side costs quota, so the caller must have confirmed it, and the server checks."""
     sides = body.get("sides")
-    if not isinstance(sides, list) or len(sides) != 2 or not all(isinstance(x, dict) for x in sides):
-        raise app.ConfigError("give two engines to compare")
+    if not isinstance(sides, list) or len(sides) not in (1, 2) or not all(isinstance(x, dict) for x in sides):
+        raise app.ConfigError("give one or two engines")
     cloud = [f"{x.get('provider')} · {x.get('model')}" for x in sides if x.get("provider") != "ollama"]
     if cloud and body.get("confirm_cloud") is not True:
         raise app.ConfigError("this comparison uses cloud quota (" + ", ".join(cloud) + "): confirm it to run")

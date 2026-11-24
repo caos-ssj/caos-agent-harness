@@ -12,7 +12,7 @@ const CAMERAS: readonly [CameraPreset, string][] = [
   ['laboratorio', 'Console'], ['planta', 'Plan view'], ['racks', 'Racks'], ['ciudad', 'City'], ['balcon', 'Balcony'], ['rotulo', 'Sign'],
 ]
 const EFFECTS: readonly [CameraPreset, string][] = [
-  ['efecto-encargo', 'New task'], ['efecto-aterrizaje', 'Cambio aterrizado'], ['tuberia', 'Pipeline'], ['interaccion', 'Handoff'],
+  ['efecto-encargo', 'New task'], ['efecto-aterrizaje', 'Change landed'], ['tuberia', 'Pipeline'], ['interaccion', 'Handoff'],
 ]
 
 function Row({ label, children }: { label: string; children: ReactNode }) {

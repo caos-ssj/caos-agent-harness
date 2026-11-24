@@ -103,7 +103,7 @@ const PRESETS: Record<
   mutacion: { target: new T.Vector3(mutationAnchor[0], 1.27, mutationAnchor[2]), yaw: 1.26, pitch: .30, zoom: 4.6 },
   'mesa-holografica': { target: new T.Vector3(ANALYSIS_TABLE_POS[0], 1.22, ANALYSIS_TABLE_POS[2]), yaw: -.16, pitch: .30, zoom: 7.4 },
   supercomputador: { target: new T.Vector3(COMPUTE_CORE_POS[0] - .25, 1.70, COMPUTE_CORE_POS[2]), yaw: -.30, pitch: .20, zoom: 4.6 },
-  osciloscopio: { target: new T.Vector3(-8.6, 1.06, .35), yaw: .06, pitch: .78, zoom: 8.4 },
+  osciloscopio: { target: new T.Vector3(-8.6, 1.06, .35), yaw: .30, pitch: .40, zoom: 6.6 },
   'muro-curvo': { target: new T.Vector3(DATA_WALL_POS[0], 1.42, DATA_WALL_POS[2] - .6), yaw: .02, pitch: .16, zoom: 4.7 },
   interaccion: { target: new T.Vector3(MEETING_POS[0], 1.02, MEETING_POS[2]), yaw: 0.32, pitch: .30, zoom: 3.9 },
 }

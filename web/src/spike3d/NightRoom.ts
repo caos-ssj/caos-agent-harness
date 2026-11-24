@@ -465,7 +465,7 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
       if (day) {
         ambient.color.set('#e6f0fa')
         ambient.groundColor.set('#68707e')
-        ambient.intensity = finished ? 2.02 : 2.30
+        ambient.intensity = finished ? 1.52 : 2.30
         key.color.set('#fff3de')
         key.intensity = finished ? 2.60 : 2.55
         key.position.set(12, 12.0, -12)
@@ -477,8 +477,8 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
         sunPatches.visible = finished
         sunPatches.rotation.y = 0
         sunPatchMat.color.set('#fff3dc')
-        sunPatchMat.opacity = .14
-        if (hero) hero.intensity = 12
+        sunPatchMat.opacity = .09
+        if (hero) hero.intensity = 18
       } else if (dawn) {
         ambient.color.set('#dac4d8')
         ambient.groundColor.set('#504c62')
@@ -531,6 +531,8 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
       }
       if (environment) {
         const env = environment.forPhase(time)
+        scene.environment = env   // the metals without a map of their own reflect the room instead of black
+        scene.environmentIntensity = day ? .55 : .40
         floor.envMap = environment.forFloor(time)
         frame.envMap = env
         glass.envMap = env

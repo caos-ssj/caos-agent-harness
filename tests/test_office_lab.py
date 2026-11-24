@@ -116,3 +116,14 @@ def test_office_lab_shows_nothing_for_a_project_without_report_or_tests(tmp_path
     lab = Api(app.load(tmp_path / "harness.toml")).office_lab()
     assert (lab["mutation"]["caught"], lab["mutation"]["total"], lab["mutation"]["items"]) == (0, 0, [])
     assert (lab["tests"]["pytest_count"], lab["tests"]["vitest_count"]) == (0, 0)
+
+
+def test_router_says_when_its_figures_are_not_this_projects(tmp_path):
+    app.init(tmp_path)
+    assert Api(app.load(tmp_path / "harness.toml")).router_table()["source"] == "reference"
+
+
+def test_one_local_model_can_be_asked_alone(tmp_path):
+    from caos_harness import providers
+    out = providers.compare("hi", [{"provider": "ollama", "model": "m:1b"}], root=tmp_path, transport=lambda *a, **k: (_ for _ in ()).throw(OSError("off")))
+    assert len(out) == 1 and out[0]["model"] == "m:1b"

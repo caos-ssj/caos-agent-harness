@@ -34,19 +34,25 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
   const [draft, setDraft] = useKept(`agent:${queue}`, '')
   const [readOnly, setReadOnly] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [armed, setArmed] = useState(false)
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
   const color = state.pose === 'attention' ? '#FFB000' : member.accent
 
-  async function send(event: FormEvent) {
+  async function send(event: FormEvent, run = false) {
     event.preventDefault()
     const text = draft.trim()
     if (!text || busy || blocked) return
+    if (run && !armed) return setArmed(true)
+    setArmed(false)
     setBusy(true)
     setSaid(null)
     try {
       const out = await api.addTask({ text, queue, research: readOnly })
       setDraft('')
-      setSaid({ ok: true, text: `Task #${out.id} is in ${member.name}'s queue. It does not start by itself.` })
+      const started = run && await api.runTask(out.id).then(() => true, () => false)
+      setSaid(run
+        ? { ok: started, text: started ? `${member.name} started task #${out.id}.` : `Task #${out.id} created, but it did not start: still queued.` }
+        : { ok: true, text: `Task #${out.id} is in ${member.name}'s queue. It does not start by itself.` })
       await onCreated(out.id).catch(() => undefined)
     } catch {
       setSaid({ ok: false, text: 'The task was not created. Your text is still here.' })
@@ -89,7 +95,11 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
           <label className="tech-check"><input type="checkbox" checked={readOnly} onChange={e => setReadOnly(e.target.checked)} /> Read-only research</label>
           <div className="lab-actions">
             {(blocked || said) && <p role="status" data-ok={blocked ? false : said!.ok}>{blocked ?? said!.text}</p>}
-            <button type="submit" className="btn-accept" disabled={busy || Boolean(blocked) || !draft.trim()}>{busy ? 'Creating…' : 'Add to queue'}</button>
+            {armed && <p>{member.name} will start now{readOnly ? ', read-only' : ' and may write files'}. It spends quota.</p>}
+            <button type="button" className="btn-accept" disabled={busy || Boolean(blocked) || !draft.trim()} onClick={e => void send(e as unknown as FormEvent, true)}>{busy ? 'Sending…' : armed ? 'Confirm run' : 'Run now…'}</button>
+            {armed
+              ? <button type="button" onClick={() => setArmed(false)}>Cancel</button>
+              : <button type="submit" disabled={busy || Boolean(blocked) || !draft.trim()}>Add to queue</button>}
           </div>
         </form>
       )}

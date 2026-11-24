@@ -140,7 +140,7 @@ const SIM_DRAFT_PLAN: OrchestrationPlan = {
     },
     {
       id: 'sub-2',
-      title: 'Optimizar sombreado e instancing a 60 fps',
+      title: 'Tune shading and instancing at 60 fps',
       agent: 'claude',
       mode: 'isolated',
       skill: null,
@@ -324,11 +324,12 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   }
   function openTray(id: number | null = null) {
     if (id !== null) setSelectedTrayId(id)
-    setWide(true)
+    setWide(reviewTasks.length > 0)
     openPanel('tray', 'bandeja')
   }
   function openInstrument(id: LabInstrumentId) {
     setActiveInstrument(id)
+    setWide(id === 'mesa-holografica')   // two deliveries need the room; the rest reads better narrow
     openPanel('instrument', INSTRUMENT_PRESET_MAP[id])
   }
   // Closing undoes what opening did: the camera goes back and so does the keyboard focus
@@ -406,12 +407,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     setReducedMotion(mq.matches)
     const onChange = (ev: MediaQueryListEvent) => setReducedMotion(ev.matches)
     mq.addEventListener('change', onChange)
-    const poll = window.setInterval(() => {
-      setReducedMotion(prev => (prev === mq.matches ? prev : mq.matches))
-    }, 100)
     return () => {
       mq.removeEventListener('change', onChange)
-      window.clearInterval(poll)
     }
   }, [])
 
@@ -581,6 +578,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   // Masked at the source: the scene and every console receive the same text, so nothing can leak through one of them
   const tasks = useMemo(() => (publicView ? publicTasks(realTasks) : realTasks), [publicView, data?.tasks])
   const shownEvents = useMemo(() => (publicView ? publicEvents(activityEvents, realTasks) : activityEvents), [publicView, activityEvents, data?.tasks])
+  // The room and its consoles always read the same events
+  const roomEvents = shownEvents.length > 0 || !simMode ? shownEvents : SIM_EVENTS
   const shownRuns = useMemo(() => (publicView && runs ? publicRuns(runs) : runs), [publicView, runs])
   const byRunning = useMemo(() => new Set(data?.running_tasks ?? []), [data?.running_tasks])
   const runningFor = (queue: Queue) => tasks.find(t => t.queue === queue && byRunning.has(t.id))
@@ -693,7 +692,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       }
     }
     const phaseOverride: DayPhase | null = ambience === 'auto' ? null : ambience
-    const eventsToShow = shownEvents.length > 0 ? shownEvents : simMode ? SIM_EVENTS : []
+    const eventsToShow = roomEvents
     const deliveryCount =
       reviewTasks.length > 0 ? reviewTasks.length : simMode && (vistaActive === 'bandeja' || vistaActive === 'noche') ? 3 : 0
     const traceCount = data ? tasks.filter(t => t.delivered).length : null   // what the archive really holds
@@ -999,7 +998,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         </div>
 
         <div className="spike-meta">
-          <span className="spike-conn" data-on={!offline && Boolean(data)}>{offline ? 'No connection' : data ? 'Connected' : 'Conectando…'}</span>
+          <span className="spike-conn" data-on={!offline && Boolean(data)}>{offline ? 'No connection' : data ? 'Connected' : 'Connecting…'}</span>
           {stalled.length > 0 && !simMode && (
             <button type="button" className="lab-stalled" data-testid="stalled-toggle" aria-pressed={panel === 'stalled'} onClick={() => openPanel('stalled')}>
               {stalled.length} no response
@@ -1236,7 +1235,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                 {activeInstrument === 'mutacion' && (
                   <MutationConsole lab={lab} busy={mutVerifying} stamp={mutVerifyStamp} onReload={() => void runLiveMutationVerification()} />
                 )}
-                {activeInstrument === 'osciloscopio' && <OscilloscopeConsole events={shownEvents} />}
+                {activeInstrument === 'osciloscopio' && <OscilloscopeConsole events={roomEvents} />}
                 {activeInstrument === 'supercomputador' && (
                   <ReactorConsole tasks={tasks} running={byRunning} onPulse={() => scene.current?.triggerChangeLanded()} />
                 )}
@@ -1252,11 +1251,11 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                   />
                 )}
                 {activeInstrument === 'muro-curvo' && (
-                  <WallConsole events={shownEvents} people={effectivePeople} runs={shownRuns ?? []} review={data?.summary?.needs_you ?? null} />
+                  <WallConsole events={roomEvents} people={effectivePeople} runs={shownRuns ?? []} review={data?.summary?.needs_you ?? null} />
                 )}
                 {activeInstrument === 'local' && (
                   <LocalConsole providers={providers} servers={localServers} simulated={simMode || simLocalMode}
-                    onSimulate={() => setSimLocalMode(v => !v)} onAsked={() => scene.current?.triggerTaskCreated('local')} />
+                    onSimulate={() => { if (simMode) { setSimMode(false); setSimLocalMode(false) } else setSimLocalMode(v => !v) }} onAsked={() => scene.current?.triggerTaskCreated('local')} />
                 )}
                 {activeInstrument === 'mesa-holografica' && (
                   <MatchConsole tasks={tasks} agents={agentNames} stalled={stalledIds} blocked={writeBlock}

@@ -46,6 +46,7 @@ export function PlanConsole({ plan, onPlan, agents, blocked, busy, message, onPr
   onLaunch: () => void
 }) {
   const [armed, setArmed] = useState(false)
+  const [replace, setReplace] = useState(false)
   const options = seatOptions(agents)
   const lead = options.includes(plan.orchestrator) ? plan.orchestrator : options[0] ?? plan.orchestrator
   useEffect(() => { if (lead !== plan.orchestrator) onPlan({ ...plan, orchestrator: lead }) }, [lead, plan.orchestrator])
@@ -114,7 +115,7 @@ export function PlanConsole({ plan, onPlan, agents, blocked, busy, message, onPr
         ) : (
           <>
             <button type="button" className="btn-accept" data-testid="plan-launch" disabled={busy || Boolean(blocked) || problems.length > 0} onClick={() => setArmed(true)}>Launch plan…</button>
-            <button type="button" data-testid="plan-propose" disabled={busy || Boolean(blocked) || !plan.goal.trim()} onClick={onPropose}>{busy ? 'Thinking…' : 'Suggest subtasks'}</button>
+            <button type="button" data-testid="plan-propose" disabled={busy || Boolean(blocked) || !plan.goal.trim()} onClick={() => { if (plan.subtasks.length && !replace) return setReplace(true); setReplace(false); onPropose() }}>{busy ? 'Thinking…' : replace ? `Replace ${plan.subtasks.length} subtasks` : 'Suggest subtasks'}</button>
             {(plan.goal || plan.subtasks.length > 0) && <button type="button" onClick={() => edit(EMPTY_PLAN)}>Clear</button>}
           </>
         )}

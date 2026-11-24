@@ -163,6 +163,8 @@ export interface ModelProfile {
 export interface RouterResponse {
   tiers: RouterTier[]
   profiles: ModelProfile[]
+  /** 'project' when this project measured its models; 'reference' for the figures that ship with the harness. */
+  source?: 'project' | 'reference'
 }
 
 export interface ModelDetail {

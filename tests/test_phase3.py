@@ -114,7 +114,7 @@ def test_a_cloud_side_needs_an_explicit_confirmation_the_server_checks(proj, mon
 
 def test_a_comparison_is_validated(proj):
     api = Api(proj)
-    for bad in ({"sides": []}, {"prompt": "x", "sides": [{"provider": "ollama", "model": "a"}]}, {"prompt": "", "sides": [{"provider": "ollama", "model": "a"}] * 2},
+    for bad in ({"sides": []}, {"prompt": "x", "sides": [{"provider": "ollama", "model": "a"}] * 3}, {"prompt": "", "sides": [{"provider": "ollama", "model": "a"}] * 2},
                 {"prompt": "x" * 4001, "sides": [{"provider": "ollama", "model": "a"}] * 2}, {"prompt": "x", "sides": [{"provider": "ollama", "model": "bad model!"}, {"provider": "ollama", "model": "a"}]},
                 {"prompt": "x", "sides": [{"provider": "nope", "model": "a", }, {"provider": "ollama", "model": "a"}], "confirm_cloud": True}):
         with pytest.raises(app.ConfigError):

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api as raw, type StateResponse } from '../api'
 import { cast, queues } from './Cast'
 import { agentName } from './labData'
+import { deskWork } from './LabInstallations'
 import { activeSeats, api, applySeats, extraAgents, planSeats, readerSeat, resetSeats, seatOptions, seatState, toAgent, toSeat } from './seats'
 
 afterEach(() => { resetSeats(); vi.restoreAllMocks() })
@@ -57,4 +58,13 @@ it('translates what comes in and what goes out', async () => {
   const out = await api.addTask({ text: 'hi', queue: 'claude' })
   expect(add).toHaveBeenCalledWith({ text: 'hi', queue: 'x' })
   expect(out.queue).toBe('claude')
+})
+
+it('a desk screen only says what the board holds', () => {
+  const none = { tasks: [], runningIds: new Set<number>(), events: [] }
+  expect(deskWork('claude', none)).toMatchObject({ now: null, queued: 0, review: 0, accepted: 0, events: [] })
+  const tasks = [{ id: 7, queue: 'claude', agent: 'claude', text: 'Fix it', status: 'sending', state: 'sending' }] as never
+  const busy = deskWork('claude', { ...none, tasks, runningIds: new Set([7]) })
+  expect(busy.now?.id).toBe(7)
+  expect(deskWork('codex', { ...none, tasks, runningIds: new Set([7]) }).now).toBeNull()
 })

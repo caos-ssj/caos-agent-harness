@@ -140,7 +140,7 @@ export function makeFinishMaps() {
   const slab = new T.CanvasTexture(slabCanvas)
   slab.colorSpace = T.SRGBColorSpace
   slab.wrapS = slab.wrapT = T.RepeatWrapping
-  slab.repeat.set(9, 6)
+  slab.repeat.set(7, 4.6)
   slab.anisotropy = 4
 
   // Matching 512x512 roughness map: satin honed stone on tiles, matte in joints

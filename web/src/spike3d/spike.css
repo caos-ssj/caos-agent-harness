@@ -1420,3 +1420,5 @@
 .spike-stage:has(.spike-panel) .lab-zone header span { display: none; }
 .spike-stage:has(.spike-panel) .lab-zone > div { flex-wrap: wrap; }
 .spike-cast-more { align-self: center; padding: 0 10px; font: 500 12px 'JetBrains Mono', ui-monospace, monospace; color: #9ea4b0; white-space: nowrap; }
+
+.lab-reference { display: block; color: #ebd3bb; font-size: 12px; }

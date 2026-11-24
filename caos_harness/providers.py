@@ -1125,8 +1125,8 @@ def compare(prompt: str, sides: list[dict], root: Path | None = None, transport:
     import threading
     from .engines.llm import ProviderChat
 
-    if len(sides) != 2:
-        raise ValueError("a comparison needs exactly two engines")
+    if len(sides) not in (1, 2):   # one side is a plain question to one model
+        raise ValueError("a comparison needs one or two engines")
     text = (prompt or "").strip()
     if not text or len(text) > 4000:
         raise ValueError("the prompt must have between 1 and 4000 characters")
