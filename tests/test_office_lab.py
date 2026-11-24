@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_office_lab_endpoint_returns_real_mutations_and_repo_test_counts(tmp_path):
     app.init(tmp_path)
     api = Api(app.load(tmp_path / "harness.toml"))
+    object.__setattr__(api.p, "root", ROOT)   # this repository's own report, with a board of its own in tmp_path
     srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(api))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -107,3 +108,11 @@ def test_state_quality_mutation_contract_remains_unchanged(tmp_path):
     api = Api(app.load(tmp_path / "harness.toml"))
     q = api.state()["quality"]
     assert q["mutation"] == {"caught": 26, "total": 26, "source": "make mutation"}
+
+
+def test_office_lab_shows_nothing_for_a_project_without_report_or_tests(tmp_path):
+    """The harness's own 26/26 and test counts must never appear as if they were another project's."""
+    app.init(tmp_path)
+    lab = Api(app.load(tmp_path / "harness.toml")).office_lab()
+    assert (lab["mutation"]["caught"], lab["mutation"]["total"], lab["mutation"]["items"]) == (0, 0, [])
+    assert (lab["tests"]["pytest_count"], lab["tests"]["vitest_count"]) == (0, 0)

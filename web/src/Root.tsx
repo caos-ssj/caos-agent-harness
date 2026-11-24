@@ -55,7 +55,7 @@ export const Root: React.FC = () => {
   }, [])
 
   return show3D ? (
-    <Suspense fallback={<p className="spike-loading">Cargando laboratorio 3D…</p>}>
+    <Suspense fallback={<p className="spike-loading">Loading the 3D lab…</p>}>
       <Spike3D onSwitchTo2D={switchTo2D} embedded={inApp3D} />
     </Suspense>
   ) : (

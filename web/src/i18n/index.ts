@@ -4,12 +4,13 @@ export type Lang = 'en' | 'es'
 const KEY = 'caos-lang'
 const ATTRS = ['title', 'placeholder', 'aria-label', 'alt']
 
+/** The saved choice; without one, Spanish only for a browser in Spanish and English for everyone else. */
 export function getLang(): Lang {
   try {
-    return localStorage.getItem(KEY) === 'en' ? 'en' : 'es'   // Español por defecto; se respeta una elección previa de inglés
-  } catch {
-    return 'es'
-  }
+    const saved = localStorage.getItem(KEY)
+    if (saved === 'en' || saved === 'es') return saved
+  } catch { /* private mode: fall through to the browser's language */ }
+  return navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en'
 }
 
 export function setLang(lang: Lang): void {

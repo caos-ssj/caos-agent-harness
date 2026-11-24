@@ -147,3 +147,13 @@ def test_cli_chat_and_run_support_intent_and_provider(tmp_path, monkeypatch):
     rc2 = cli_main.work("run", ["--provider", "anthropic", "--model", "claude-test", "--json", "inspect"], project=p)
     assert rc2 == 0 and seen[-1]["provider"] == "anthropic" and seen[-1]["model"] == "claude-test"
 
+
+
+def test_help_after_a_command_never_runs_it(tmp_path):
+    import os
+    from pathlib import Path
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent.parent)}
+    for cmd in ("init", "serve", "run", "doctor", "demo"):
+        done = subprocess.run([sys.executable, "-m", "caos_harness", cmd, "--help"], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=20)
+        assert done.returncode == 0 and done.stdout.startswith(f"caos-harness {cmd}:"), cmd
+    assert list(tmp_path.iterdir()) == []

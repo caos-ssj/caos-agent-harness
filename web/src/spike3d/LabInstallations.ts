@@ -2,8 +2,6 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type {
   ActivityEvent,
-  LabMutationGroup,
-  LabMutationItem,
   OfficeLab,
   OfficeOrchestration,
   OrchestrationPlan,
@@ -16,7 +14,7 @@ import { bogotaClock, type DayPhase } from './Period'
 import type { CameraPreset } from './Camera'
 import type { QualityProfile } from './Quality'
 import { deskTop } from './Typing'
-import { CHANNELS, CHANNEL_COLOR, EVENT_LABEL, agentName, channelOf, delegations, eventsPerDay, isWorking } from './labData'
+import { CHANNELS, CHANNEL_COLOR, EVENT_LABEL, agentName, channelOf, delegations, eventsPerDay, isWorking, mutationScore } from './labData'
 import type { LocalServerState } from './localState'
 
 export type { LocalServerState }
@@ -684,27 +682,6 @@ function createLandingPulse(parent: T.Group) {
   }
 }
 
-const DEFAULT_MUTATIONS: LabMutationItem[] = [
-  ...Array.from({ length: 11 }, (_, i) => ({
-    id: i + 1,
-    group: 'pipeline' as LabMutationGroup,
-    label: `pipeline ${i + 1}`,
-    status: 'detectada',
-  })),
-  ...Array.from({ length: 8 }, (_, i) => ({
-    id: i + 12,
-    group: 'board' as LabMutationGroup,
-    label: `board ${i + 1}`,
-    status: 'detectada',
-  })),
-  ...Array.from({ length: 7 }, (_, i) => ({
-    id: i + 20,
-    group: 'router' as LabMutationGroup,
-    label: `router ${i + 1}`,
-    status: 'detectada',
-  })),
-]
-
 function createMutationChamber(parent: T.Group, anchor: T.Vector3, glowMap: T.Texture, shared: SharedLabMaterials) {
   const group = new T.Group()
   group.name = 'caos-mutation-chamber'
@@ -988,12 +965,11 @@ function createMutationChamber(parent: T.Group, anchor: T.Vector3, glowMap: T.Te
   let currentLab: OfficeLab | null = null
 
   function drawPanel(lab: OfficeLab | null) {
-    const caught = lab?.mutation.caught ?? '—'
-    const total = lab?.mutation.total ?? '—'
-    const pytestCount = lab?.tests.pytest_count ?? '—'
-    const pipeN = lab?.mutation.groups.pipeline ?? '—'
-    const boardN = lab?.mutation.groups.board ?? '—'
-    const routerN = lab?.mutation.groups.router ?? '—'
+    const measured = (lab?.mutation.total ?? 0) > 0
+    const testCount = lab?.tests.pytest_count || '—'
+    const pipeN = measured ? lab!.mutation.groups.pipeline : '—'
+    const boardN = measured ? lab!.mutation.groups.board : '—'
+    const routerN = measured ? lab!.mutation.groups.router : '—'
 
     pCtx.fillStyle = '#08090C'
     pCtx.fillRect(0, 0, panelCanvas.width, panelCanvas.height)
@@ -1010,11 +986,11 @@ function createMutationChamber(parent: T.Group, anchor: T.Vector3, glowMap: T.Te
 
     pCtx.fillStyle = '#EBD3BB'
     pCtx.font = '700 88px "JetBrains Mono", monospace'
-    pCtx.fillText(`${caught}/${total}`, 24, 152)
+    pCtx.fillText(mutationScore(lab), 24, 152)
 
     pCtx.fillStyle = '#EDEAE5'
     pCtx.font = '600 42px "JetBrains Mono", monospace'
-    pCtx.fillText(`${pytestCount} tests`, 340, 144)
+    pCtx.fillText(`${testCount} tests`, 340, 144)
 
     pCtx.fillStyle = '#5CE1E6'
     pCtx.font = '600 19px "JetBrains Mono", monospace'
@@ -1047,7 +1023,7 @@ function createMutationChamber(parent: T.Group, anchor: T.Vector3, glowMap: T.Te
         drawPanel(lab)
       }
 
-      const items = lab?.mutation.items.length ? lab.mutation.items : DEFAULT_MUTATIONS
+      const items = lab?.mutation.items ?? []
       const phase = reducedMotion ? 0.55 : 0.5 + 0.5 * Math.sin(elapsed * 1.15)
       const scanY = 0.34 + phase * 1.62
       hunterRing.position.y = scanY
@@ -1072,7 +1048,7 @@ function createMutationChamber(parent: T.Group, anchor: T.Vector3, glowMap: T.Te
           closestRz = rz
         }
         const item = items[node.index]
-        const detected = !item || item.status === 'detectada'
+        const detected = item?.status === 'detectada'   // no report: the nodes stay dark instead of looking caught
         const lock = Math.max(0, 1 - d / 0.22)
         if (detected) {
           tmpColor.set(lock > 0.42 ? '#F6E2CA' : i < 11 ? '#5CE1E6' : i < 19 ? '#A9CBE0' : '#EBD3BB')
@@ -3414,7 +3390,7 @@ function createWallTV(props: T.Group, anchor: RoomRig['tvAnchor'], minimal: bool
       const sideRows: ReadonlyArray<readonly [string, string, string]> = [
         ['QUEUED', state.pending === null ? '—' : String(state.pending), '#DCD8D2'],
         ['RUNNING', state.running === null ? '—' : String(state.running), '#5CE1E6'],
-        ['MUTATION', state.lab ? `${state.lab.mutation.caught}/${state.lab.mutation.total}` : '—', '#6EE7B7'],
+        ['MUTATION', mutationScore(state.lab), '#6EE7B7'],
       ]
       sideRows.forEach(([lbl, val, col], rIdx) => {
         const ry = 138 + rIdx * 52

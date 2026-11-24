@@ -668,7 +668,7 @@ export const App: React.FC<{ onSwitchTo3D?: () => void }> = ({ onSwitchTo3D }) =
         </main>
       </div>
 
-      <OfficeCommand key={`command-${wsKey}`} tasks={state?.tasks ?? []} onOpenTask={id => { setScope('project'); setSelectedTaskId(id); go('office') }} agents={(state?.agents ?? []).filter(a => !a.test || a.pending > 0 || a.working > 0)} project={state?.project ?? ''} onChanged={() => void loadCore()} onCreated={id => { setSelectedTaskId(id); go('office') }} />
+      {view !== 'run' && <OfficeCommand key={`command-${wsKey}`} tasks={state?.tasks ?? []} onOpenTask={id => { setScope('project'); setSelectedTaskId(id); go('office') }} agents={(state?.agents ?? []).filter(a => !a.test || a.pending > 0 || a.working > 0)} project={state?.project ?? ''} onChanged={() => void loadCore()} onCreated={id => { setSelectedTaskId(id); go('office') }} />}
 
       <footer className="foot" data-backend-port={desktopMode && backendPort ? backendPort : undefined}>
         <span className="foot-item">

@@ -476,11 +476,9 @@ class Api:
 
     def office_lab(self) -> dict:
         local_mutation = self.p.root / "reports" / "validation" / "mutation.md"
-        mutation_path = local_mutation if local_mutation.is_file() else (app_reports() / "validation" / "mutation.md")
-        repo_root = self.p.root if (self.p.root / "tests").is_dir() else app_reports().parent
-        counts = _repo_test_counts(repo_root)
-        return {
-            "mutation": _parse_mutation_report(mutation_path),
+        counts = _repo_test_counts(self.p.root)
+        return {   # only this project's own report and tests: an empty project shows nothing, never the harness's figures
+            "mutation": _parse_mutation_report(local_mutation),
             "tests": {
                 **counts,
                 "source": "tests/",

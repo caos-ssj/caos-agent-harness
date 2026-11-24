@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { mutationScore } from './labData'
 import type { OfficeLab } from '../api'
 import type { LabInstrumentId } from './Camera'
 import {
@@ -69,7 +70,7 @@ export interface ZoneReadings {
 export function signReading(id: LabInstrumentId, r: ZoneReadings): string {
   switch (id) {
     case 'mutacion':
-      return r.lab ? `${r.lab.mutation.caught}/${r.lab.mutation.total}` : '—'
+      return mutationScore(r.lab)
     case 'local':
       // `online` also turns true when a task needs review, so it does not prove a server is up: count work instead
       if (!r.localServers.length) return '—'

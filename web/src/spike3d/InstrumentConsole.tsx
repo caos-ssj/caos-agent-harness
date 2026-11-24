@@ -3,7 +3,7 @@ import { api, type ActivityEvent, type LabMutationGroup, type LabMutationItem, t
 import { BRAIN_REGIONS } from './Brain'
 import type { LabInstrumentId } from './Camera'
 import { cast, poses as poseLabel, queues, type FigureState, type Queue } from './Cast'
-import { CHANNELS, CHANNEL_COLOR, CHANNEL_LABEL, EVENT_LABEL, agentName, channelOf, faultName, faultStatus, delegations, eventsPerDay, isWorking, type AgentLink, type BusChannel } from './labData'
+import { CHANNELS, CHANNEL_COLOR, CHANNEL_LABEL, EVENT_LABEL, agentName, channelOf, faultName, faultStatus, mutationScore, delegations, eventsPerDay, isWorking, type AgentLink, type BusChannel } from './labData'
 import { INSTRUMENTS, SECTOR_COLOR } from './LabZones'
 import { useKept } from './kept'
 
@@ -11,7 +11,7 @@ import { useKept } from './kept'
 export const EXPLAIN: Record<LabInstrumentId, { what: string; takes: string; gives: string }> = {
   mutacion: {
     what: 'Breaks the code on purpose to check that the tests notice.',
-    takes: '26 planted faults in pipeline, board and router.',
+    takes: 'Faults planted on purpose in the code.',
     gives: 'Which ones the suite catches and which ones escape.',
   },
   local: {
@@ -94,8 +94,8 @@ export function MutationConsole({ lab, busy, stamp, onReload }: {
   return (
     <div className="spike-rd-module" data-testid="mutation-inspector">
       <div className="lab-bignum">
-        <strong>{lab ? `${lab.mutation.caught}/${lab.mutation.total}` : '—'}</strong>
-        <span>faults caught{lab ? <small>from {lab.mutation.source}</small> : <small>report not read</small>}</span>
+        <strong>{mutationScore(lab)}</strong>
+        <span>faults caught{!lab ? <small>report not read</small> : lab.mutation.total > 0 ? <small>from {lab.mutation.source}</small> : <small>no report in this project</small>}</span>
       </div>
       <div className="tech-sheet-actions" data-testid="mutation-group-filter">
         <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All ({items.length})</button>
@@ -134,7 +134,7 @@ export function MutationConsole({ lab, busy, stamp, onReload }: {
         {busy ? 'Reading…' : 'Read the report again'}
       </button>
       {stamp && <p className="spike-rd-stamp" data-ok={stamp.ok} data-testid="mutation-verify-status">{stamp.text}</p>}
-      {lab && <small className="lab-note">{lab.tests.pytest_count} pytest and {lab.tests.vitest_count} vitest tests counted in {lab.tests.source}. This button reads the report; it does not run the suite.</small>}
+      {lab && lab.tests.pytest_count + lab.tests.vitest_count > 0 && <small className="lab-note">{lab.tests.pytest_count} pytest and {lab.tests.vitest_count} vitest tests counted in {lab.tests.source}. This button reads the report; it does not run the suite.</small>}
     </div>
   )
 }

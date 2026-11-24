@@ -1,4 +1,4 @@
-import type { ActivityEvent, OfficeOrchestration, StateResponse, Task } from '../api'
+import type { ActivityEvent, OfficeLab, OfficeOrchestration, StateResponse, Task } from '../api'
 import { cast, queues, type Pose, type Queue } from './Cast'
 
 export type BusChannel = 'BOARD' | 'RUNS' | 'LOCAL' | 'GATE'
@@ -204,4 +204,7 @@ const FAULT: Record<string, string> = {
   'router: ignora el límite de latencia': 'router: ignores the latency limit',
 }
 export const faultName = (label: string) => FAULT[label] ?? label
+/** Nothing is drawn as a score when the project has no report of its own. */
+export const mutationScore = (lab: OfficeLab | null | undefined) =>
+  lab && lab.mutation.total > 0 ? `${lab.mutation.caught}/${lab.mutation.total}` : '—'
 export const faultStatus = (status: string) => (status === 'detectada' ? 'caught' : 'escaped')
