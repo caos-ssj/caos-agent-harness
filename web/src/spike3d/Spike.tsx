@@ -16,7 +16,7 @@ import { cast, choosePose, poses, queues, type FigureState, type Pose, type Queu
 import { isLabInstrumentId, type CameraPreset, type LabInstrumentId, type Pick as CameraPick } from './Camera'
 import { resolveLocalServers, type LocalServerState } from './localState'
 import { detectHandoffPairs, participantsFor, subtaskLabels, type HandoffPair } from './Meeting'
-import { bogotaClock, phaseLabel, type DayPhase } from './Period'
+import { localClock, phaseLabel, type DayPhase } from './Period'
 import type { QualityLevel, QualityStatus } from './Quality'
 import { createScene } from './Scene'
 import { INSTRUMENTS, SECTOR_COLOR } from './LabZones'
@@ -384,9 +384,9 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   const [abPrompt, setAbPrompt] = useState('Analyze the bottleneck and propose a fix verifiable with tests')
 
   const [phase, setPhase] = useState<DayPhase>(() =>
-    initial.sim ? phaseForVista(initial.vista) : bogotaClock().phase,
+    initial.sim ? phaseForVista(initial.vista) : localClock().phase,
   )
-  const [clockLabel, setClockLabel] = useState(() => bogotaClock().label)
+  const [clockLabel, setClockLabel] = useState(() => localClock().label)
   const [perfOpen, setPerfOpen] = useState(false)
   const [performanceSample, setPerformanceSample] = useState<FramePerformance | null>(null)
   const [fps, setFps] = useState<number | null>(null)
@@ -416,7 +416,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   }, [])
 
   useEffect(() => {
-    const id = window.setInterval(() => setClockLabel(bogotaClock().label), 15000)
+    const id = window.setInterval(() => setClockLabel(localClock().label), 15000)
     return () => window.clearInterval(id)
   }, [])
 
@@ -881,7 +881,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       const { caught, total } = fresh.mutation
       setMutVerifyStamp({
         ok: total > 0 && caught === total,
-        text: total === 0 ? 'This project has no mutation report.' : `Report read at ${bogotaClock().label}: ${caught} of ${total} caught.`,
+        text: total === 0 ? 'This project has no mutation report.' : `Report read at ${localClock().label}: ${caught} of ${total} caught.`,
       })
     } catch {
       setMutVerifyStamp({ ok: false, text: 'Could not read the report. The reading on screen may be older.' })
@@ -1002,7 +1002,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         <div className="spike-brand-group">
           <span className="spike-brand" aria-label="caos">caos</span>
           <span className="spike-sub">
-            3D Lab · <time>{phaseLabel(phase)}</time> · <span className="spike-clock">{clockLabel} COT</span>
+            3D Lab · <time>{phaseLabel(phase)}</time> · <span className="spike-clock">{clockLabel}</span>
           </span>
           {(simMode || simLocalMode) && (
             <span className="spike-sim-badge" data-testid="sim-badge" role="status">
@@ -1198,7 +1198,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         {offline && (
           <p className="lab-offline" role="alert" data-testid="offline-banner">
             {everOnline
-              ? `No connection to the engine since ${new Date(lostAt! * 1000).toLocaleTimeString('en-US', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}. You are seeing the last reading.`
+              ? `No connection to the engine since ${new Date(lostAt! * 1000).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}. You are seeing the last reading.`
               : 'Could not read the engine. Check that it is running.'}{' '}
             <button type="button" onClick={() => reload.current()}>Retry</button>
           </p>
@@ -1336,7 +1336,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                 <ol>
                   {detail.timeline.map(event => (
                     <li key={event.seq}>
-                      {new Date(event.ts * 1000).toLocaleString('en-US', { timeZone: 'America/Bogota' })} · {event.kind} ·{' '}
+                      {new Date(event.ts * 1000).toLocaleString('en-US')} · {event.kind} ·{' '}
                       {event.status}
                       {event.reason ? ` · ${event.reason}` : ''}
                     </li>

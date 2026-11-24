@@ -4,7 +4,7 @@ import { cast, queues, type FigureState, type Position, type Queue, type Pose } 
 import { addFurniture, buildRoom, planningCenter, softMap, type Display } from './NightRoom'
 import { deskObject, loadFigures, type Figure } from './Figures'
 import { controlCamera, isLabInstrumentId, type CameraPreset, type LabInstrumentId, type Pick as CameraPick } from './Camera'
-import { phaseInBogota, type DayPhase } from './Period'
+import { phaseNow, type DayPhase } from './Period'
 import { typeAtDesk } from './Typing'
 import {
   easeIdle,
@@ -293,7 +293,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
   const brainAnchor = new T.Vector3(...brainReserve)
   const labelOffset = new T.Vector3(0, 1.55, 0)
   let phaseOverride: DayPhase | null = null
-  let phase: DayPhase = phaseInBogota()
+  let phase: DayPhase = phaseNow()
   room.phase(phase)
   callbacks.onPhase(phase)
   callbacks.onQuality(qualityCtrl.status())
@@ -551,7 +551,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
     cards?.update(state.tasks ?? [], state.runningTaskIds ?? emptyTaskIds, state.runs ?? [],
       state.people, animElapsed, reduced.matches)
     phaseOverride = state.phaseOverride ?? null
-    syncPhase(phaseOverride ?? phaseInBogota())
+    syncPhase(phaseOverride ?? phaseNow())
 
     const now = performance.now()
     if (
@@ -1072,7 +1072,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
 
     if (now >= checkTimeAt) {
       checkTimeAt = now + 5000
-      syncPhase(phaseOverride ?? phaseInBogota())
+      syncPhase(phaseOverride ?? phaseNow())
     }
 
     rendering = true

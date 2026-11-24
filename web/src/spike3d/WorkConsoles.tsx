@@ -11,7 +11,7 @@ const STATE: Record<Task['state'], string> = {
   ok: 'Accepted', redo: 'Returned', verify: 'To verify', superseded: 'No longer applies', discarded: 'Discarded',
 }
 const when = (ts: number) => new Date(ts * 1000).toLocaleString('en-US', {
-  timeZone: 'America/Bogota', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
+  day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
 })
 
 /** Loads a delivery once and keeps it: reopening a task never asks the server again. */

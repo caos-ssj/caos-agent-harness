@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { BRAIN_REGIONS, brainRegion, regionLevel } from './Brain'
 import { queues } from './Cast'
+declare const process: { env: Record<string, string | undefined> }
 import { channelOf, eventsPerDay } from './labData'
 
 describe('cerebro', () => {
@@ -28,7 +29,10 @@ describe('lecturas del laboratorio', () => {
     expect(channelOf(ev({ kind: 'blocked' }))).toBe('GATE')
     expect(channelOf(ev({ agent: 'qwen', kind: 'intent' }))).toBe('LOCAL')
   })
-  it('cuenta por día de Bogotá y deja en cero los días vacíos', () => {
+  it('cuenta por día de quien mira y deja en cero los días vacíos', () => {
+    const zone = process.env.TZ
+    process.env.TZ = 'America/Bogota'
+    onTestFinished(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone })
     const now = Date.UTC(2026, 10, 24, 3, 0) / 1000 // 23-nov 22:00 en Bogotá
     const hoy = Date.UTC(2026, 10, 23, 6, 0) / 1000
     const ayer = Date.UTC(2026, 10, 23, 4, 0) / 1000 // 22-nov 23:00 en Bogotá

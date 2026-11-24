@@ -10,9 +10,10 @@ import type {
 import { cast, poses as poseLabel, queues, type Pose, type Queue } from './Cast'
 import { activeSeats, toAgent } from './seats'
 import { scopeYaw } from './LabLayout'
+import { createLocalRoom, createReactor } from './Machines'
 import { mergeBakedGeometries, mergeColoredParts, type ColoredGeometryPart } from './Batch'
 import { addBox, type Display, type RoomRig } from './NightRoom'
-import { bogotaClock, type DayPhase } from './Period'
+import { localClock, type DayPhase } from './Period'
 import type { CameraPreset } from './Camera'
 import type { QualityProfile } from './Quality'
 import { deskTop } from './Typing'
@@ -39,8 +40,8 @@ function createSharedLabMaterials(): SharedLabMaterials {
   }
 }
 
-const BOGOTA_TIME = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/Bogota',
+const LOCAL_TIME = new Intl.DateTimeFormat('en-US', {
+ 
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23',
@@ -1808,377 +1809,6 @@ function createTraceArchive(parent: T.Group, anchor: T.Vector3, shared: SharedLa
 }
 
 /**
- * Zone #2: Local Room — Ollama servers (`qwen`, `llama`, `echo`) with 3D Levitating Model Cores,
- * Overhead Telemetry Bridge, Cryo Fluid Sight Glasses, and distributed laboratory status lights.
- */
-function createLocalRoom(parent: T.Group, anchor: T.Vector3, shared: SharedLabMaterials) {
-  const group = new T.Group()
-  group.name = 'caos-local-room'
-  group.position.copy(anchor)
-  parent.add(group)
-
-  // Overhead Brushed-Silver & Optical Telemetry Bridge spanning across the 3 Ollama towers
-  addBox(group, [1.82, 0.036, 0.08], [0, 1.66, 0.06], shared.silverBody).castShadow = false
-  addBox(group, [1.84, 0.012, 0.09], [0, 1.682, 0.06], shared.silverHighlight).castShadow = false
-  for (const bx of [-0.88, 0.88]) {
-    addBox(group, [0.036, 1.66, 0.042], [bx, 0.83, 0.06], shared.silverValley).castShadow = false
-  }
-
-  // Optical columns and containment rings that tie each tower to its floating core (1 draw call)
-  const opticParts: ColoredGeometryPart[] = []
-  ;[-0.74, 0, 0.74].forEach((x, k) => {
-    const color = ['#5CE1E6', '#A78BFA', '#EBD3BB'][k]
-    opticParts.push({ geometry: new T.CylinderGeometry(0.014, 0.014, 0.40, 8), position: [x, 1.38, 0.08], color, disposeSource: true })
-    for (const [y, size] of [[1.28, 0.15], [1.44, 0.185], [1.60, 0.15]] as const) {
-      opticParts.push({ geometry: new T.TorusGeometry(size, 0.007, 5, 32), position: [x, y, 0.08], rotation: [Math.PI / 2, 0, 0], color, disposeSource: true })
-    }
-  })
-  const opticGeo = mergeColoredParts(opticParts)
-  const opticMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.72, depthWrite: false, toneMapped: false })
-  const opticMesh = new T.Mesh(opticGeo, opticMat)
-  opticMesh.userData.dynamic = true
-  group.add(opticMesh)
-
-  // Compact front-mounted header plaque "SALA LOCAL · OLLAMA" on the low perimeter rail
-  const headerCanvas = document.createElement('canvas')
-  headerCanvas.width = 512
-  headerCanvas.height = 96
-  const hctx = headerCanvas.getContext('2d')!
-  const headerTex = new T.CanvasTexture(headerCanvas)
-  headerTex.colorSpace = T.SRGBColorSpace
-  const drawHeader = (online: boolean, needsYou: boolean, simLabel: boolean, namesLabel: string) => {
-    hctx.fillStyle = '#090C12'
-    hctx.fillRect(0, 0, 512, 96)
-    hctx.strokeStyle = needsYou ? '#FFB000' : '#4A5568'
-    hctx.lineWidth = 4
-    hctx.strokeRect(4, 4, 504, 88)
-    hctx.fillStyle = '#EBD3BB'
-    hctx.font = '700 28px "JetBrains Mono", monospace'
-    hctx.fillText('LOCAL ROOM · OLLAMA', 24, 42)
-    hctx.font = '600 20px "JetBrains Mono", monospace'
-    if (needsYou) {
-      hctx.fillStyle = '#FFB000'
-      hctx.fillText(`${namesLabel}  ●  NEEDS YOU${simLabel ? ' · SIM' : ''}`, 24, 76, 464)
-    } else if (simLabel) {
-      hctx.fillStyle = '#5CE1E6'
-      hctx.fillText(`${namesLabel}  ●  SIMULATED`, 24, 76, 464)
-    } else if (online) {
-      hctx.fillStyle = '#5CE1E6'
-      hctx.fillText(`${namesLabel}  ●  ONLINE`, 24, 76, 464)
-    } else {
-      hctx.fillStyle = '#9CA4B0'
-      hctx.fillText(`${namesLabel}  ○  STANDBY`, 24, 76, 464)
-    }
-    headerTex.needsUpdate = true
-  }
-  drawHeader(false, false, false, 'QWEN · LLAMA')
-
-  const headerGeo = new T.PlaneGeometry(1.24, 0.22)
-  const headerMat = new T.MeshBasicMaterial({ map: headerTex })
-  const headerMesh = new T.Mesh(headerGeo, headerMat)
-  headerMesh.position.set(0, 0.22, 0.505)
-  group.add(headerMesh)
-
-  // Three physical server towers aligned with the baked CC0 computer-system towers
-  const defaultNames = ['empty', 'empty', 'empty'] as const
-  const rackX = [-0.74, 0.0, 0.74]
-  const rackAccents = ['#5CE1E6', '#A78BFA', '#EBD3BB']
-  const defaultModels = ['NO MODEL', 'NO MODEL', 'NO MODEL']
-  const labelGeo = new T.PlaneGeometry(0.44, 0.19)
-  const labelMats: T.MeshBasicMaterial[] = []
-  const rackBoxGeo = new T.BoxGeometry(1, 1, 1)
-  const rackBoxMat = new T.MeshBasicMaterial({ color: '#ffffff' })
-  const rackInst = new T.InstancedMesh(rackBoxGeo, rackBoxMat, defaultNames.length * 8)
-  rackInst.userData.dynamic = true
-  rackInst.frustumCulled = false
-
-  // 3D Levitating Holographic Model Cores floating above each Ollama tower (1 InstancedMesh!)
-  const coreHoloGeo = new T.OctahedronGeometry(0.11, 1)
-  const coreHoloMat = new T.MeshBasicMaterial({
-    color: '#ffffff',
-    wireframe: true,
-    transparent: true,
-    opacity: 0.86,
-  })
-  const coreHoloInst = new T.InstancedMesh(coreHoloGeo, coreHoloMat, defaultNames.length)
-  coreHoloInst.userData.dynamic = true
-  coreHoloInst.frustumCulled = false
-  group.add(coreHoloInst)
-
-  const rackCanvases: Array<{
-    defaultName: string
-    baseIdx: number
-    labelTex: T.CanvasTexture
-    lctx: CanvasRenderingContext2D
-    accent: string
-    defaultModel: string
-    lastSig: string
-  }> = []
-
-  const dummy = new T.Object3D()
-  const tmpCol = new T.Color()
-
-  defaultNames.forEach((defaultName, idx) => {
-    const x = rackX[idx]
-    const lc = document.createElement('canvas')
-    lc.width = 256
-    lc.height = 112
-    const lctx = lc.getContext('2d')!
-    const labelTex = new T.CanvasTexture(lc)
-    labelTex.colorSpace = T.SRGBColorSpace
-    const labelMat = new T.MeshBasicMaterial({ map: labelTex })
-    labelMats.push(labelMat)
-    const labelMesh = new T.Mesh(labelGeo, labelMat)
-    labelMesh.position.set(x, 0.82, 0.232)
-    group.add(labelMesh)
-
-    // Initialize floating 3D holographic core above tower
-    dummy.position.set(x, 1.44, 0.08)
-    dummy.rotation.set(0, idx * 0.8, 0)
-    dummy.scale.set(1, 1, 1)
-    dummy.updateMatrix()
-    coreHoloInst.setMatrixAt(idx, dummy.matrix)
-    coreHoloInst.setColorAt(idx, tmpCol.set(rackAccents[idx]))
-
-    const baseIdx = idx * 8
-    // 6 horizontal load bar LEDs per server tower
-    for (let b = 0; b < 6; b++) {
-      dummy.position.set(x + 0.03, 0.22 + b * 0.082, 0.232)
-      dummy.rotation.set(0, 0, 0)
-      dummy.scale.set(0.34, 0.026, 0.014)
-      dummy.updateMatrix()
-      rackInst.setMatrixAt(baseIdx + b, dummy.matrix)
-      rackInst.setColorAt(baseIdx + b, tmpCol.set('#242A36'))
-    }
-    // Vertical liquid-cooling sight glass on the left edge of each server tower
-    dummy.position.set(x - 0.18, 0.43, 0.232)
-    dummy.scale.set(0.024, 0.46, 0.016)
-    dummy.updateMatrix()
-    rackInst.setMatrixAt(baseIdx + 6, dummy.matrix)
-    rackInst.setColorAt(baseIdx + 6, tmpCol.set('#2B4C5E'))
-
-    // Top wireless telemetry beacon LED
-    dummy.position.set(x, 1.21, 0.11)
-    dummy.scale.set(0.16, 0.024, 0.022)
-    dummy.updateMatrix()
-    rackInst.setMatrixAt(baseIdx + 7, dummy.matrix)
-    rackInst.setColorAt(baseIdx + 7, tmpCol.set('#4A5568'))
-
-    rackCanvases.push({
-      defaultName,
-      baseIdx,
-      labelTex,
-      lctx,
-      accent: rackAccents[idx],
-      defaultModel: defaultModels[idx],
-      lastSig: '',
-    })
-  })
-  rackInst.instanceMatrix.needsUpdate = true
-  if (rackInst.instanceColor) rackInst.instanceColor.needsUpdate = true
-  rackInst.computeBoundingSphere()
-  group.add(rackInst)
-  coreHoloInst.instanceMatrix.needsUpdate = true
-  if (coreHoloInst.instanceColor) coreHoloInst.instanceColor.needsUpdate = true
-
-  // Invisible hit volume for 3D click & hover inspection of Sala Local · Ollama
-  const hitGeo = new T.BoxGeometry(2.05, 1.78, 1.15)
-  const hitMat = new T.MeshBasicMaterial({ visible: false })
-  const hitMesh = new T.Mesh(hitGeo, hitMat)
-  hitMesh.position.set(0, 0.89, 0.08)
-  hitMesh.name = 'caos-local-room-hit'
-  group.add(hitMesh)
-
-  // Distributed Lab Status Lights & Data-Core Micro-Screens (1 InstancedMesh for 28 status LEDs across the room!)
-  const ledGeo = new T.BoxGeometry(0.08, 0.016, 0.022)
-  const ledMat = new T.MeshBasicMaterial({ color: '#ffffff' })
-  const statusPoints: Array<[number, number, number, string]> = [
-    [8.05 - 0.32, 0.85, -2.10 + 0.32, '#EBD3BB'],
-    [8.05 + 0.32, 0.85, -2.10 + 0.32, '#5CE1E6'],
-    [8.05 - 0.32, 0.85, -2.10 - 0.32, '#5CE1E6'],
-    [8.05 + 0.32, 0.85, -2.10 - 0.32, '#EBD3BB'],
-    [8.05, 1.25, -2.10 + 0.25, '#EBD3BB'],
-    [8.05, 1.25, -2.10 - 0.25, '#5CE1E6'],
-    [6.15 + 0.58, deskTop + 0.095, -2.10 - 0.38, '#5CE1E6'],
-    [6.15 + 0.58, deskTop + 0.095, -2.10 + 0.38, '#A78BFA'],
-    [8.03 + 0.58, deskTop + 0.095, -2.10 - 0.38, '#6EE7B7'],
-    [8.03 + 0.58, deskTop + 0.095, -2.10 + 0.38, '#EBD3BB'],
-    [9.91 + 0.58, deskTop + 0.095, -2.10 - 0.38, '#F472B6'],
-    [9.91 + 0.58, deskTop + 0.095, -2.10 + 0.38, '#A3E635'],
-    [-0.95, 2.75, -6.35, '#5CE1E6'],
-    [-0.95, 2.75, -4.75, '#5CE1E6'],
-    [-0.95, 2.75, -3.15, '#EBD3BB'],
-    [-0.95, 2.75, -1.55, '#5CE1E6'],
-    [-0.95, 2.75, -0.05, '#6EE7B7'],
-    [-0.95, 2.75, 1.45, '#EBD3BB'],
-    [0.55, 0.014, -0.45, '#5CE1E6'],
-    [0.55, 0.014, -2.05, '#EBD3BB'],
-    [0.55, 0.014, -3.65, '#5CE1E6'],
-    [2.35, 0.014, -0.43, '#EBD3BB'],
-  ]
-  const statusLeds = new T.InstancedMesh(ledGeo, ledMat, statusPoints.length)
-  statusPoints.forEach(([px, py, pz, hex], i) => {
-    dummy.position.set(px, py, pz)
-    dummy.rotation.set(0, 0, 0)
-    dummy.scale.set(1, 1, 1)
-    dummy.updateMatrix()
-    statusLeds.setMatrixAt(i, dummy.matrix)
-    statusLeds.setColorAt(i, tmpCol.set(hex))
-  })
-  statusLeds.instanceMatrix.needsUpdate = true
-  if (statusLeds.instanceColor) statusLeds.instanceColor.needsUpdate = true
-  group.add(statusLeds)
-
-  let lastHeaderSig = ''
-
-  function drawTowerScreen(
-    rack: (typeof rackCanvases)[number],
-    displayName: string,
-    working: number,
-    pending: number,
-    online: boolean,
-    needsYou: boolean,
-    model: string | null | undefined,
-  ) {
-    const { lctx, labelTex, accent, defaultModel } = rack
-    lctx.fillStyle = '#090C12'
-    lctx.fillRect(0, 0, 256, 112)
-    lctx.strokeStyle = needsYou ? '#FFB000' : '#3B4250'
-    lctx.lineWidth = 3
-    lctx.strokeRect(3, 3, 250, 106)
-    lctx.fillStyle = needsYou ? '#FFB000' : accent
-    lctx.fillRect(10, 10, 6, 92)
-    lctx.fillStyle = '#EDEAE5'
-    lctx.font = '700 24px "JetBrains Mono", monospace'
-    lctx.fillText(displayName.toUpperCase(), 26, 36, 112)
-    lctx.fillStyle = needsYou ? '#FFB000' : online ? '#6EE7B7' : '#8C94A0'
-    lctx.font = '600 14px "JetBrains Mono", monospace'
-    lctx.fillText(needsYou ? '! NEEDS YOU' : online ? '● ONLINE' : '○ STANDBY', 142, 34, 104)
-    lctx.fillStyle = '#EBD3BB'
-    lctx.font = '500 14px "JetBrains Mono", monospace'
-    lctx.fillText((model || defaultModel).toUpperCase().slice(0, 22), 26, 62, 216)
-    lctx.fillStyle = needsYou ? '#FFE066' : '#9FB8C8'
-    lctx.font = '500 15px "JetBrains Mono", monospace'
-    lctx.fillText(
-      needsYou ? `RUNNING ${working} · REVIEW` : `RUNNING ${working} · QUEUED ${pending}`,
-      26,
-      90,
-      216,
-    )
-    labelTex.needsUpdate = true
-  }
-
-  return {
-    hitMesh,
-    update(servers: LocalServerState[], elapsed: number, reducedMotion: boolean, simVista: CameraPreset | null) {
-      const simActive = simVista !== null && simVista !== 'live'
-      const simLocal = simActive || servers.some(s => Boolean(s.simulated))
-      const anyOnline = servers.some(s => s.online) || simActive
-      const anyNeeds = servers.some(s => Boolean(s.needsYou))
-      const namesLabel = servers.slice(0, 3).map(s => s.name.toUpperCase()).join(' · ') || 'NO LOCAL MODELS'
-      const headerSig = `${anyOnline ? 1 : 0}|${anyNeeds ? 1 : 0}|${simLocal ? 1 : 0}|${namesLabel}`
-      if (headerSig !== lastHeaderSig) {
-        lastHeaderSig = headerSig
-        drawHeader(anyOnline, anyNeeds, simLocal, namesLabel)
-      }
-      rackCanvases.forEach((rack, rIdx) => {
-        const st = servers[rIdx]
-        const displayName = st?.name ?? (simActive ? 'simulated' : rack.defaultName)
-        const needsYou = Boolean(st?.needsYou)
-        const working = simActive && !st?.simulated ? (rIdx === 0 ? 2 : 1) : st?.working ?? 0
-        const pending = simActive && !st?.simulated ? (rIdx === 2 ? 2 : 1) : st?.pending ?? 0
-        const online = simActive ? true : st?.online ?? false
-        const sig = `${displayName}|${working}|${pending}|${online ? 1 : 0}|${needsYou ? 1 : 0}|${st?.statusLabel ?? ''}|${st?.model ?? ''}`
-        if (sig !== rack.lastSig) {
-          rack.lastSig = sig
-          drawTowerScreen(rack, displayName, working, pending, online, needsYou, st?.model)
-        }
-        const loadLevel = needsYou
-          ? Math.max(4, Math.min(6, 3 + working))
-          : working > 0
-            ? Math.min(6, 3 + working)
-            : pending > 0
-              ? 3
-              : online
-                ? 2
-                : 0
-        const activeHex = needsYou ? '#FFB000' : rack.accent
-
-        // Update 3D floating holographic model core above each Ollama tower
-        const spinSpeed = working > 0 ? 1.8 : online ? 0.85 : 0.25
-        dummy.position.set(
-          rackX[rIdx],
-          1.44 + (reducedMotion ? 0 : Math.sin(elapsed * 2.4 + rIdx) * 0.025),
-          0.08,
-        )
-        dummy.rotation.set(
-          reducedMotion ? 0.2 : elapsed * spinSpeed * 0.6 + rIdx,
-          reducedMotion ? rIdx * 0.8 : elapsed * spinSpeed + rIdx,
-          0,
-        )
-        const coreScale = online || needsYou ? (working > 0 ? 1.15 : 0.95) : 0.55
-        dummy.scale.set(coreScale, coreScale, coreScale)
-        dummy.updateMatrix()
-        coreHoloInst.setMatrixAt(rIdx, dummy.matrix)
-        coreHoloInst.setColorAt(rIdx, tmpCol.set(needsYou ? '#FFB000' : online ? rack.accent : '#384152'))
-
-        if (needsYou) {
-          const beaconPulse = reducedMotion ? 0.92 : 0.62 + 0.38 * Math.sin(elapsed * 6.0 + rIdx)
-          rackInst.setColorAt(rack.baseIdx + 7, tmpCol.set('#FFB000').multiplyScalar(beaconPulse))
-        } else {
-          rackInst.setColorAt(rack.baseIdx + 7, tmpCol.set(working > 0 ? rack.accent : online ? '#6EE7B7' : '#3E4552'))
-        }
-        const cryoPulse = reducedMotion ? 0.9 : 0.72 + 0.28 * Math.sin(elapsed * 3.4 + rIdx * 1.2)
-        rackInst.setColorAt(
-          rack.baseIdx + 6,
-          tmpCol.set(needsYou ? '#FFB000' : online ? rack.accent : '#223340').multiplyScalar(online ? cryoPulse : 1),
-        )
-
-        for (let bIdx = 0; bIdx < 6; bIdx++) {
-          if (bIdx < loadLevel) {
-            const pulse = reducedMotion
-              ? 0.92
-              : needsYou
-                ? 0.66 + 0.34 * Math.sin(elapsed * 6.0 + rIdx * 1.1 + bIdx * 0.5)
-                : working > 0
-                  ? 0.68 + 0.32 * Math.sin(elapsed * 5.0 + rIdx * 1.4 + bIdx * 0.7)
-                  : 0.72 + 0.16 * Math.sin(elapsed * 1.8 + rIdx)
-            tmpCol.set(activeHex).multiplyScalar(pulse)
-            rackInst.setColorAt(rack.baseIdx + bIdx, tmpCol)
-          } else {
-            rackInst.setColorAt(rack.baseIdx + bIdx, tmpCol.set('#181D26'))
-          }
-        }
-      })
-      if (rackInst.instanceColor) rackInst.instanceColor.needsUpdate = true
-      coreHoloInst.instanceMatrix.needsUpdate = true
-      if (coreHoloInst.instanceColor) coreHoloInst.instanceColor.needsUpdate = true
-    },
-    dispose() {
-      opticGeo.dispose()
-      opticMat.dispose()
-      headerTex.dispose()
-      headerGeo.dispose()
-      headerMat.dispose()
-      labelGeo.dispose()
-      labelMats.forEach(m => m.dispose())
-      rackBoxGeo.dispose()
-      rackBoxMat.dispose()
-      rackInst.dispose()
-      coreHoloGeo.dispose()
-      coreHoloMat.dispose()
-      coreHoloInst.dispose()
-      hitGeo.dispose()
-      hitMat.dispose()
-      ledGeo.dispose()
-      ledMat.dispose()
-      statusLeds.dispose()
-      for (const r of rackCanvases) r.labelTex.dispose()
-    },
-  }
-}
-
-/**
  * Subtle rising coffee steam wisps on the Balcony coffee table.
  */
 function createBalconySteam(parent: T.Group, tablePos: T.Vector3, glowMap: T.Texture) {
@@ -2601,82 +2231,6 @@ function createCheckpoint1bInstallations(parent: T.Group, shared: SharedLabMater
   // 2. Compute Core / Supercomputer Cryo-Tensor Reactor Tower at (-2.35, 0, -4.35)
   const scX = -2.35
   const scZ = -4.35
-  const cryoCoreMat = trackMat(
-    new T.MeshBasicMaterial({
-      color: '#5CE1E6',
-      transparent: true,
-      opacity: 0.52,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-    }),
-  )
-  const cryoCore = new T.Mesh(trackGeo(new T.CylinderGeometry(0.24, 0.24, 2.38, 24)), cryoCoreMat)
-  cryoCore.position.set(scX, 1.35, scZ)
-  group.add(cryoCore)
-
-  // Helical Photon Plasma Column inside the Supercomputer Reactor (1 merged TubeGeometry!)
-  const scHelixGeos: T.BufferGeometry[] = []
-  for (const shift of [0, Math.PI]) {
-    const pts: T.Vector3[] = []
-    for (let s = 0; s <= 28; s++) {
-      const f = s / 28
-      const a = f * Math.PI * 5 + shift
-      pts.push(new T.Vector3(0.14 * Math.cos(a), 0.24 + f * 2.20, 0.14 * Math.sin(a)))
-    }
-    scHelixGeos.push(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 36, 0.010, 6, false))
-  }
-  const scMergedHelixGeo = trackGeo(mergeGeometries(scHelixGeos, false))
-  scHelixGeos.forEach(g => g.dispose())
-  const scHelixMat = trackMat(
-    new T.MeshBasicMaterial({
-      color: '#EBD3BB',
-      transparent: true,
-      opacity: 0.78,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-    }),
-  )
-  const scHelixMesh = new T.Mesh(scMergedHelixGeo, scHelixMat)
-  scHelixMesh.position.set(scX, 0, scZ)
-  scHelixMesh.userData.dynamic = true
-  group.add(scHelixMesh)
-
-  // 5 Counter-Rotating Optical Containment Rings around the Cryo Core (1 InstancedMesh!)
-  const scRingGeo = trackGeo(new T.TorusGeometry(0.32, 0.012, 8, 28))
-  const scRingMat = trackMat(
-    new T.MeshBasicMaterial({
-      color: '#ffffff',
-      transparent: true,
-      opacity: 0.86,
-    }),
-  )
-  const scRingsInst = new T.InstancedMesh(scRingGeo, scRingMat, 5)
-  scRingsInst.userData.dynamic = true
-  const scDummy = new T.Object3D()
-  for (let r = 0; r < 5; r++) {
-    scDummy.position.set(scX, 0.52 + r * 0.42, scZ)
-    scDummy.rotation.set(Math.PI / 2, 0, 0)
-    scDummy.scale.set(1, 1, 1)
-    scDummy.updateMatrix()
-    scRingsInst.setMatrixAt(r, scDummy.matrix)
-    scRingsInst.setColorAt(r, chCol.set(r % 2 === 0 ? '#5CE1E6' : '#EBD3BB'))
-  }
-  scRingsInst.instanceMatrix.needsUpdate = true
-  if (scRingsInst.instanceColor) scRingsInst.instanceColor.needsUpdate = true
-  group.add(scRingsInst)
-
-  // Plasma coil around the tower + three collectors that tie the north racks to its crown (1 draw call each)
-  const coilParts: T.BufferGeometry[] = []
-  for (const shift of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
-    const pts: T.Vector3[] = []
-    for (let k = 0; k <= 40; k++) {
-      const f = k / 40
-      const a = f * Math.PI * 3.2 + shift
-      const rad = 0.80 - 0.10 * Math.sin(f * Math.PI)
-      pts.push(new T.Vector3(rad * Math.cos(a), 0.42 + f * 2.06, rad * Math.sin(a)))
-    }
-    coilParts.push(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 90, 0.016, 6, false))
-  }
   const plasmaMat = trackMat(new T.ShaderMaterial({
     uniforms: { clock: { value: 0 } },
     transparent: true, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false,
@@ -2688,11 +2242,6 @@ function createCheckpoint1bInstallations(parent: T.Group, shared: SharedLabMater
         gl_FragColor = vec4(mix(vec3(.10, .62, .74), vec3(.80, .98, 1.), flow), .34 + .62 * flow);
       }`,
   }))
-  const coilMesh = new T.Mesh(trackGeo(mergeGeometries(coilParts, false)), plasmaMat)
-  coilParts.forEach(g => g.dispose())
-  coilMesh.position.set(scX, 0, scZ)
-  coilMesh.userData.dynamic = true
-  group.add(coilMesh)
   const collectorParts = [-7.2, -5.96, -4.72].map((x, k) => new T.TubeGeometry(new T.CubicBezierCurve3(
     new T.Vector3(x, 2.72, -5.0),
     new T.Vector3(x + 0.35, 3.40 - k * 0.12, -4.95),
@@ -2704,23 +2253,7 @@ function createCheckpoint1bInstallations(parent: T.Group, shared: SharedLabMater
   collectorMesh.userData.dynamic = true
   group.add(collectorMesh)
 
-  // 24 instanced tensor-compute LEDs around the 4 radial monoliths of the Supercomputer Tower
-  const scLedGeo = trackGeo(new T.BoxGeometry(0.16, 0.022, 0.024))
-  const scLedMat = trackMat(new T.MeshBasicMaterial({ color: '#ffffff' }))
-  const scLeds = new T.InstancedMesh(scLedGeo, scLedMat, 24)
-  let scIdx = 0
-  for (const deg of [45, 135, 225, 315]) {
-    const a = (deg * Math.PI) / 180
-    for (let k = 0; k < 6; k++) {
-      scDummy.position.set(scX + 0.72 * Math.cos(a), 0.48 + k * 0.34, scZ + 0.72 * Math.sin(a))
-      scDummy.rotation.set(0, -a + Math.PI / 2, 0)
-      scDummy.scale.set(1, 1, 1)
-      scDummy.updateMatrix()
-      scLeds.setMatrixAt(scIdx++, scDummy.matrix)
-    }
-  }
-  scLeds.instanceMatrix.needsUpdate = true
-  group.add(scLeds)
+  const reactor = createReactor(group, new T.Vector3(scX, 0, scZ), shared, plasmaMat)
 
   // High-Density Front Telemetry Plaque on the Compute Core Tower (512x144)
   const scCanvas = document.createElement('canvas')
@@ -2733,7 +2266,8 @@ function createCheckpoint1bInstallations(parent: T.Group, shared: SharedLabMater
     trackGeo(new T.PlaneGeometry(0.88, 0.25)),
     trackMat(new T.MeshBasicMaterial({ map: scTex })),
   )
-  scPlaque.position.set(scX, 1.28, scZ + 1.02)
+  scPlaque.position.set(scX + .10, 0.36, scZ + 1.10)
+  scPlaque.rotation.x = -0.50
   group.add(scPlaque)
 
   // Invisible hit volume for 3D click & hover inspection of the Supercomputer
@@ -3146,7 +2680,6 @@ function createCheckpoint1bInstallations(parent: T.Group, shared: SharedLabMater
   let lastScSig = ''
   let lastAtSig = ''
   let lastWallDraw = -999
-  const tmpColor = new T.Color()
 
   return {
     supercomputerHitMesh: scHitMesh,
@@ -3179,32 +2712,13 @@ function createCheckpoint1bInstallations(parent: T.Group, shared: SharedLabMater
         }
         channelPulseInst.instanceMatrix.needsUpdate = true
 
-        // Animate Supercomputer internal helix and counter-rotating rings
-        scHelixMesh.rotation.y = input.elapsed * 0.95
-        coilMesh.rotation.y = input.elapsed * 0.18
-        plasmaMat.uniforms.clock.value = input.elapsed
-        for (let r = 0; r < 5; r++) {
-          scDummy.position.set(scX, 0.52 + r * 0.42, scZ)
-          scDummy.rotation.set(Math.PI / 2, 0, input.elapsed * (r % 2 === 0 ? 0.9 : -0.75) + r)
-          scDummy.scale.set(1, 1, 1)
-          scDummy.updateMatrix()
-          scRingsInst.setMatrixAt(r, scDummy.matrix)
-        }
-        scRingsInst.instanceMatrix.needsUpdate = true
-
         // Animate Zone 1 Tactical Meeting Hologram
         tacPrism.rotation.y = input.elapsed * 1.15
         tacPrism.rotation.x = Math.sin(input.elapsed * 0.8) * 0.35
         tacOrbit.rotation.z = -input.elapsed * 0.9
       }
 
-      for (let i = 0; i < 24; i++) {
-        const hot = i % 6 < Math.min(6, 1 + (runningCount ?? 0))
-        const pulse = input.reducedMotion ? 0.9 : 0.65 + 0.35 * Math.sin(input.elapsed * 4.5 + i * 0.5)
-        tmpColor.set(hot ? (i % 2 === 0 ? '#5CE1E6' : '#EBD3BB') : '#1E222A').multiplyScalar(hot ? pulse : 1)
-        scLeds.setColorAt(i, tmpColor)
-      }
-      if (scLeds.instanceColor) scLeds.instanceColor.needsUpdate = true
+      reactor.update(input.elapsed, runningCount, pendingCount, input.reducedMotion)
 
       // Holographic Analysis Table projection activates whenever somebody is researching (or in simVista)
       const researchers = queues
@@ -3238,8 +2752,7 @@ function createCheckpoint1bInstallations(parent: T.Group, shared: SharedLabMater
     dispose() {
       scTex.dispose()
       atTex.dispose()
-      scLeds.dispose()
-      scRingsInst.dispose()
+      reactor.dispose()
       satInst.dispose()
       channelInst.dispose()
       channelPulseInst.dispose()
@@ -3318,7 +2831,7 @@ function createWallTV(props: T.Group, anchor: RoomRig['tvAnchor'], minimal: bool
       .slice(0, 8)
       .map(ev => {
         const who = cast[ev.agent as Queue]?.name ?? ev.agent
-        const time = BOGOTA_TIME.format(ev.ts * 1000)
+        const time = LOCAL_TIME.format(ev.ts * 1000)
         const text = (ev.text || ev.note || ev.kind).replace(/\s+/g, ' ').trim().slice(0, 44)
         return `[${time}] ${who.toUpperCase()} · #${ev.task_id} ${text}`
       })
@@ -3328,7 +2841,7 @@ function createWallTV(props: T.Group, anchor: RoomRig['tvAnchor'], minimal: bool
   function draw(state: WallTVInput, elapsed: number, reducedMotion: boolean, detail: boolean) {
     const w = canvas.width
     const h = canvas.height
-    const clock = bogotaClock()
+    const clock = localClock()
 
     ctx.fillStyle = '#080A0F'
     ctx.fillRect(0, 0, w, h)
@@ -3346,7 +2859,7 @@ function createWallTV(props: T.Group, anchor: RoomRig['tvAnchor'], minimal: bool
 
     ctx.textAlign = 'right'
     ctx.fillStyle = '#EBD3BB'
-    ctx.fillText(`${clock.label} COT`, w - 32, 49)
+    ctx.fillText(`${clock.label}`, w - 32, 49)
     ctx.textAlign = 'left'
 
     ctx.fillStyle = '#2C303A'
@@ -3432,7 +2945,7 @@ function createWallTV(props: T.Group, anchor: RoomRig['tvAnchor'], minimal: bool
     ctx.fillStyle = '#6C7380'
     ctx.font = '400 16px "JetBrains Mono", monospace'
     ctx.fillText(
-      `LAST CHANGE ${state.lastEvent === null ? '—' : BOGOTA_TIME.format(state.lastEvent * 1000)}`,
+      `LAST CHANGE ${state.lastEvent === null ? '—' : LOCAL_TIME.format(state.lastEvent * 1000)}`,
       36,
       292,
     )

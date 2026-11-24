@@ -148,7 +148,7 @@ export function OscilloscopeConsole({ events }: { events: readonly ActivityEvent
   const first = sorted[0]?.ts ?? 0
   const span = Math.max(1, (sorted[sorted.length - 1]?.ts ?? 1) - first)
   const visible = sorted.filter(ev => channel === 'ALL' || channelOf(ev) === channel)
-  const day = (ts: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Bogota', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ts * 1000)
+  const day = (ts: number) => new Intl.DateTimeFormat('en-US', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ts * 1000)
   return (
     <div className="spike-rd-module" data-testid="oscilloscope-analyzer">
       <div className="tech-sheet-actions" data-testid="oscilloscope-channel-filter">

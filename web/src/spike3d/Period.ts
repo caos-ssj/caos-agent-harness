@@ -1,7 +1,7 @@
 export type Period = 'día' | 'noche'
 export type DayPhase = 'amanecer' | 'día' | 'atardecer' | 'noche'
 
-export interface BogotaClock {
+export interface LocalClock {
   period: Period
   phase: DayPhase
   hour: number
@@ -11,23 +11,15 @@ export interface BogotaClock {
   daylightFactor: number
 }
 
-const partsInBogota = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'America/Bogota',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-})
-
-function bogotaHourMinute(time: number | Date): { hour: number; minute: number } {
-  const parts = partsInBogota.formatToParts(time)
-  const hour = Number(parts.find(part => part.type === 'hour')?.value ?? '0')
-  const minute = Number(parts.find(part => part.type === 'minute')?.value ?? '0')
-  return { hour, minute }
+/** The viewer's own clock: the room follows the hour of whoever looks at it. */
+function localHourMinute(time: number | Date): { hour: number; minute: number } {
+  const date = new Date(time)
+  return { hour: date.getHours(), minute: date.getMinutes() }
 }
 
 export function phaseFromHourMinute(hour: number, minute: number): DayPhase {
   const mins = hour * 60 + minute
-  // Colombia (equatorial UTC-5): sunrise ~05:45-06:15, sunset ~17:45-18:15
+  // Fixed hours, close to the equator's: the room does not know the viewer's latitude
   if (mins >= 5 * 60 + 30 && mins < 7 * 60 + 30) return 'amanecer'
   if (mins >= 7 * 60 + 30 && mins < 17 * 60 + 15) return 'día'
   if (mins >= 17 * 60 + 15 && mins < 19 * 60) return 'atardecer'
@@ -51,8 +43,8 @@ export function phaseToPeriod(phase: DayPhase): Period {
   return phase === 'día' || phase === 'amanecer' ? 'día' : 'noche'
 }
 
-export function bogotaClock(now: Date | number = Date.now()): BogotaClock {
-  const { hour, minute } = bogotaHourMinute(now)
+export function localClock(now: Date | number = Date.now()): LocalClock {
+  const { hour, minute } = localHourMinute(now)
   const period: Period = hour >= 6 && hour < 18 ? 'día' : 'noche'
   const phase = phaseFromHourMinute(hour, minute)
   const hh = String(hour).padStart(2, '0')
@@ -71,11 +63,11 @@ export function bogotaClock(now: Date | number = Date.now()): BogotaClock {
   }
 }
 
-export function periodInBogota(time: number | Date = Date.now()): Period {
-  return bogotaHourMinute(time).hour >= 6 && bogotaHourMinute(time).hour < 18 ? 'día' : 'noche'
+export function periodNow(time: number | Date = Date.now()): Period {
+  return localHourMinute(time).hour >= 6 && localHourMinute(time).hour < 18 ? 'día' : 'noche'
 }
 
-export function phaseInBogota(time: number | Date = Date.now()): DayPhase {
-  const { hour, minute } = bogotaHourMinute(time)
+export function phaseNow(time: number | Date = Date.now()): DayPhase {
+  const { hour, minute } = localHourMinute(time)
   return phaseFromHourMinute(hour, minute)
 }

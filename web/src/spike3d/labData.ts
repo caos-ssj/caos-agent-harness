@@ -25,9 +25,9 @@ export function channelOf(ev: ActivityEvent): BusChannel {
 
 const DAY = 86400
 
-/** Events per calendar day in Bogotá (UTC-5, no DST), oldest first. Days without events stay at zero. */
+/** Events per calendar day of the viewer, oldest first. Days without events stay at zero. */
 export function eventsPerDay(events: readonly ActivityEvent[], nowSec: number, days = 7): number[] {
-  const day = (ts: number) => Math.floor((ts - 5 * 3600) / DAY)
+  const day = (ts: number) => Math.floor((ts - new Date(ts * 1000).getTimezoneOffset() * 60) / DAY)
   const today = day(nowSec)
   const out = new Array<number>(days).fill(0)
   for (const ev of events) {

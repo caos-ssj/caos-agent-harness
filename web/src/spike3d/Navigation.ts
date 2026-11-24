@@ -94,11 +94,11 @@ const circle = (x: number, z: number, r: number, pad = 0.22): CircleObstacle => 
 export const OBSTACLES: readonly Obstacle[] = [
   // Zone 3 · West/North equipment
   circle(mutationAnchor[0], mutationAnchor[2], 0.78, 0.22),
-  box(localAnchor[0] - 0.95, localAnchor[0] + 0.98, localAnchor[2] - 0.47, localAnchor[2] + 0.66, 0.20),
+  box(localAnchor[0] - 1.42, localAnchor[0] + 1.42, localAnchor[2] - 0.62, localAnchor[2] + 0.72, 0.16),
   circle(scopeAnchor[0], scopeAnchor[2], 1.06, 0.14),
   box(archiveAnchor[0] - 0.77, archiveAnchor[0] + 0.77, archiveAnchor[2] - 1.23, archiveAnchor[2] + 0.42, 0.20),
   box(-7.55, -4.35, -5.55, -4.45, 0.22),
-  box(COMPUTE_CORE_POS[0] - 0.82, COMPUTE_CORE_POS[0] + 0.82, COMPUTE_CORE_POS[2] - 0.82, COMPUTE_CORE_POS[2] + 0.88, 0.20),
+  circle(COMPUTE_CORE_POS[0], COMPUTE_CORE_POS[2], 1.18, 0.14),
   box(ANALYSIS_TABLE_POS[0] - 0.60, ANALYSIS_TABLE_POS[0] + 0.60, ANALYSIS_TABLE_POS[2] - 0.60, ANALYSIS_TABLE_POS[2] + 0.60, 0.18),
 
   // Zone 2 · Central console + its 6 chair footprints (keeps idle/attention spots at z=-1.87 and z=+0.77 clear)

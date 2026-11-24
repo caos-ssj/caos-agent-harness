@@ -28,6 +28,8 @@ const retired: readonly T.Box3[] = ([
   [.50, 0, -4.86, 1.40, 1.92, -4.04],
   [1.82, 0, -4.26, 2.68, 1.92, -3.44],
   [-9.55, 0, -.10, -7.65, 1.95, .95], // the old oscilloscope bench: it stands now in the open floor
+  [-9.90, 0, .95, -7.10, 1.95, 2.32], // local room: towers, bridge and fence, replaced by the capsules
+  [-3.30, 0, -5.30, -1.40, 2.98, -3.40], // compute tower, replaced by the reactor
   [-6.26, 0, .48, -5.34, 1.12, 1.32], // two empty kiosks
   [-4.76, 0, 1.22, -3.86, 1.12, 1.96],
 ] as const).map(([x0, y0, z0, x1, y1, z1]) => new T.Box3(new T.Vector3(x0, y0, z0), new T.Vector3(x1, y1, z1)))
@@ -92,7 +94,7 @@ export async function loadPilot(excluded: ReadonlySet<string>) {
       const materials: T.MeshBasicMaterial[] = []
       node.traverse(mesh => {
         if (!(mesh instanceof T.Mesh)) return
-        if (id === 'tecnologia') retireFurniture(mesh)
+        if (id === 'tecnologia' || id === 'cristal') retireFurniture(mesh)
         if (shadowCasters.has(id)) mesh.castShadow = true
         if (id === 'cristal' && mesh.material instanceof T.MeshStandardMaterial) {
           mesh.material.color.set('#142230')
