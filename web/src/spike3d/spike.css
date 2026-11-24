@@ -1422,3 +1422,8 @@
 .spike-cast-more { align-self: center; padding: 0 10px; font: 500 12px 'JetBrains Mono', ui-monospace, monospace; color: #9ea4b0; white-space: nowrap; }
 
 .lab-reference { display: block; color: #ebd3bb; font-size: 12px; }
+/* With a console open the three zones stay on one line */
+.spike-stage:has(.spike-panel) .lab-equipment-bar { flex-wrap: nowrap; gap: 4px; }
+.spike-stage:has(.spike-panel) .lab-zone { padding: 0 4px; }
+.spike-stage:has(.spike-panel) .lab-zone > div { flex-wrap: nowrap; gap: 4px; }
+.spike-stage:has(.spike-panel) .lab-equipment-bar button { padding: 4px 6px; gap: 4px; }
