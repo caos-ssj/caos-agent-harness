@@ -16,6 +16,7 @@ import {
   mutationAnchor,
   northWall,
   planAnchor,
+  scopeAnchor,
   westWall,
 } from './LabLayout'
 
@@ -43,7 +44,7 @@ export interface SpotPose {
 export const MACHINE_SPOTS: Record<MachineSpotId, SpotPose> = {
   mutation: { position: [-8.70, 0, 5.25], yaw: -2.356 },
   local_room: { position: [-8.50, 0, 2.85], yaw: Math.PI },
-  oscilloscope: { position: [-7.15, 0, 0.95], yaw: -1.927 },
+  oscilloscope: { position: [-2.40, 0, 4.20], yaw: -1.84 },
   archive: { position: [-8.95, 0, -4.08], yaw: Math.PI },
   reactor: { position: [-2.15, 0, -2.85], yaw: -3.009 },
   ab_table: { position: [-3.65, 0, -1.08], yaw: 3.045 },
@@ -94,7 +95,7 @@ export const OBSTACLES: readonly Obstacle[] = [
   // Zone 3 · West/North equipment
   circle(mutationAnchor[0], mutationAnchor[2], 0.78, 0.22),
   box(localAnchor[0] - 0.95, localAnchor[0] + 0.98, localAnchor[2] - 0.47, localAnchor[2] + 0.66, 0.20),
-  box(-9.42, -7.78, 0.04, 0.82, 0.20),
+  circle(scopeAnchor[0], scopeAnchor[2], 1.06, 0.14),
   box(archiveAnchor[0] - 0.77, archiveAnchor[0] + 0.77, archiveAnchor[2] - 1.23, archiveAnchor[2] + 0.42, 0.20),
   box(-7.55, -4.35, -5.55, -4.45, 0.22),
   box(COMPUTE_CORE_POS[0] - 0.82, COMPUTE_CORE_POS[0] + 0.82, COMPUTE_CORE_POS[2] - 0.82, COMPUTE_CORE_POS[2] + 0.88, 0.20),

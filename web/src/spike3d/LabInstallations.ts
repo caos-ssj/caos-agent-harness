@@ -8,7 +8,8 @@ import type {
   Task,
 } from '../api'
 import { cast, poses as poseLabel, queues, type Pose, type Queue } from './Cast'
-import { toAgent } from './seats'
+import { activeSeats, toAgent } from './seats'
+import { scopeYaw } from './LabLayout'
 import { mergeBakedGeometries, mergeColoredParts, type ColoredGeometryPart } from './Batch'
 import { addBox, type Display, type RoomRig } from './NightRoom'
 import { bogotaClock, type DayPhase } from './Period'
@@ -987,11 +988,15 @@ function createMutationChamber(parent: T.Group, anchor: T.Vector3, glowMap: T.Te
 
     pCtx.fillStyle = '#EBD3BB'
     pCtx.font = '700 88px "JetBrains Mono", monospace'
-    pCtx.fillText(mutationScore(lab), 24, 152)
+    if (measured) pCtx.fillText(mutationScore(lab), 24, 152)
+    else {
+      pCtx.font = '700 44px "JetBrains Mono", monospace'
+      pCtx.fillText('NO REPORT', 24, 136)
+    }
 
     pCtx.fillStyle = '#EDEAE5'
     pCtx.font = '600 42px "JetBrains Mono", monospace'
-    pCtx.fillText(`${testCount} tests`, 340, 144)
+    if (testCount !== '—') pCtx.fillText(`${testCount} tests`, 340, 144)
 
     pCtx.fillStyle = '#5CE1E6'
     pCtx.font = '600 19px "JetBrains Mono", monospace'
@@ -1098,55 +1103,72 @@ function createOscilloscopeBench(parent: T.Group, anchor: T.Vector3, shared: Sha
   const group = new T.Group()
   group.name = 'caos-oscilloscope-bench'
   group.position.copy(anchor)
+  group.rotation.y = scopeYaw
   parent.add(group)
 
-  // Brushed-silver steel lab workbench frame
-  addBox(group, [1.56, 0.044, 0.68], [0, 0.64, 0], shared.obsidianMat).castShadow = false
-  addBox(group, [1.58, 0.010, 0.70], [0, 0.666, 0], shared.silverHighlight).castShadow = false
-  addBox(group, [1.46, 0.032, 0.58], [0, 0.24, 0], shared.silverValley).castShadow = false
-  for (const x of [-0.70, 0.70]) {
-    for (const z of [-0.28, 0.28]) {
-      addBox(group, [0.044, 0.64, 0.044], [x, 0.32, z], shared.silverBody).castShadow = false
-    }
+  // Octagonal console: stepped plinth, pedestal and deck
+  const solid = (geometry: T.BufferGeometry, material: T.Material, y: number) => {
+    const mesh = new T.Mesh(geometry, material)
+    mesh.position.y = y
+    mesh.rotation.y = Math.PI / 8
+    mesh.castShadow = mesh.receiveShadow = true
+    group.add(mesh)
+    solids.push(geometry)
+    return mesh
+  }
+  const solids: T.BufferGeometry[] = []
+  solid(mergeBakedGeometries([
+    { geometry: new T.CylinderGeometry(1.02, 1.10, 0.07, 8), position: [0, 0.035, 0], disposeSource: true },
+    { geometry: new T.CylinderGeometry(0.80, 0.90, 0.06, 8), position: [0, 0.10, 0], disposeSource: true },
+    { geometry: new T.CylinderGeometry(0.86, 0.72, 0.09, 8), position: [0, 0.80, 0], disposeSource: true },
+  ]), shared.obsidianMat, 0)
+  solid(new T.CylinderGeometry(0.42, 0.64, 0.64, 8), shared.silverValley, 0.44)
+  solid(mergeBakedGeometries([
+    { geometry: new T.CylinderGeometry(0.50, 0.50, 0.035, 8), position: [0, 0.735, 0], disposeSource: true },
+    { geometry: new T.CylinderGeometry(0.875, 0.875, 0.014, 8), position: [0, 0.848, 0], disposeSource: true },
+    { geometry: new T.CylinderGeometry(0.20, 0.24, 0.05, 24), position: [0, 0.875, 0], disposeSource: true },
+  ]), shared.silverHighlight, 0)
+
+  // Two masts carry the upper screens; every screen sits in its own frame
+  for (const side of [-1, 1]) {
+    addBox(group, [0.045, 1.00, 0.045], [side * 0.46, 1.33, -0.40], shared.silverBody).castShadow = false
+    const upper = addBox(group, [0.92, 0.54, 0.035], [side * 0.48, 1.74, -0.335], shared.obsidianMat)
+    upper.rotation.y = -side * 0.24
+    const lower = addBox(group, [0.70, 0.42, 0.035], [side * 0.37, 1.04, 0.455], shared.obsidianMat)
+    lower.rotation.set(-0.42, -side * 0.18, 0)
   }
 
-  // Dual scientific instrument chassis + precision rotary dials
-  addBox(group, [0.62, 0.34, 0.32], [-0.36, 0.84, -0.04], shared.obsidianMat).castShadow = false
-  addBox(group, [0.64, 0.012, 0.34], [-0.36, 1.015, -0.04], shared.silverHighlight).castShadow = false
-  addBox(group, [0.52, 0.28, 0.30], [0.26, 0.81, -0.04], shared.obsidianMat).castShadow = false
-  addBox(group, [0.54, 0.012, 0.32], [0.26, 0.955, -0.04], shared.silverHighlight).castShadow = false
-  for (const dx of [-0.62, -0.10, 0.04, 0.48]) {
-    addBox(group, [0.022, 0.022, 0.024], [dx, 0.72, 0.125], shared.silverHighlight).castShadow = false
-  }
-
-  // 3D Articulated Laser Interferometer & Optical Probe Arm on right side of workbench (x = 0.62)
-  addBox(group, [0.18, 0.022, 0.18], [0.62, 0.674, 0.10], shared.silverBody).castShadow = false
-  addBox(group, [0.032, 0.42, 0.032], [0.62, 0.88, -0.02], shared.silverBody).castShadow = false
-  addBox(group, [0.026, 0.026, 0.22], [0.62, 1.08, 0.07], shared.silverHighlight).castShadow = false
-  addBox(group, [0.036, 0.065, 0.036], [0.62, 1.04, 0.15], shared.obsidianMat).castShadow = false
-
-  // Vertical laser interferometer beam + levitating spinning crystalline sample
+  // Signal column: beam and crystal in the middle of the deck
   const scanBeamMat = new T.MeshBasicMaterial({
-    color: '#5CE1E6',
+    color: '#6EE7B7',
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.34,
     blending: T.AdditiveBlending,
     depthWrite: false,
   })
-  const laserBeam = addBox(group, [0.009, 0.32, 0.009], [0.62, 0.84, 0.15], scanBeamMat)
-  laserBeam.castShadow = false
+  const laserBeam = new T.Mesh(new T.CylinderGeometry(0.05, 0.13, 0.80, 20, 1, true), scanBeamMat)
+  laserBeam.position.set(0, 1.28, 0)
+  solids.push(laserBeam.geometry)
+  group.add(laserBeam)
 
-  const sampleCrystalGeo = new T.OctahedronGeometry(0.046, 0)
-  const sampleCrystalMat = new T.MeshBasicMaterial({ color: '#EBD3BB', wireframe: true })
+  const sampleCrystalGeo = new T.OctahedronGeometry(0.13, 0)
+  const sampleCrystalMat = new T.MeshBasicMaterial({ color: '#D9FBEA', wireframe: true })
   const sampleCrystal = new T.Mesh(sampleCrystalGeo, sampleCrystalMat)
-  sampleCrystal.position.set(0.62, 0.77, 0.15)
+  sampleCrystal.position.set(0, 1.36, 0)
   sampleCrystal.userData.dynamic = true
   group.add(sampleCrystal)
 
-  // Telemetry dome over the four screens (1 draw call)
-  const domeGeo = mergeColoredParts([0.84, 0.90].map((rad, k): ColoredGeometryPart => ({
-    geometry: new T.TorusGeometry(rad, k ? 0.007 : 0.014, 6, 48, Math.PI), position: [0, 0.94, -0.10], color: k ? '#6EE7B7' : '#C9D2DC', disposeSource: true,
-  })))
+  // Light: base ring, deck ring, arcs over the screens and a strip under each one (1 draw call)
+  const light = (geometry: T.BufferGeometry, color: string, position: [number, number, number], rotation?: [number, number, number]): ColoredGeometryPart =>
+    ({ geometry, position, color, disposeSource: true, ...(rotation ? { rotation } : {}) })
+  const flat: [number, number, number] = [Math.PI / 2, 0, Math.PI / 8]
+  const domeGeo = mergeColoredParts([
+    light(new T.TorusGeometry(0.93, 0.011, 5, 8), '#6EE7B7', [0, 0.078, 0], flat),
+    light(new T.TorusGeometry(0.80, 0.008, 5, 8), '#6EE7B7', [0, 0.862, 0], flat),
+    light(new T.TorusGeometry(1.06, 0.016, 6, 56, Math.PI), '#C9D2DC', [0, 0.95, -0.38]),
+    light(new T.TorusGeometry(1.13, 0.007, 6, 56, Math.PI), '#6EE7B7', [0, 0.95, -0.38]),
+    ...[-1, 1].map(side => light(new T.BoxGeometry(0.84, 0.010, 0.010), '#6EE7B7', [side * 0.485, 1.455, -0.315], [0, -side * 0.24, 0])),
+  ])
   const domeMat = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
   const domeMesh = new T.Mesh(domeGeo, domeMat)
   domeMesh.userData.dynamic = true
@@ -1154,11 +1176,13 @@ function createOscilloscopeBench(parent: T.Group, anchor: T.Vector3, shared: Sha
 
   // 4-Quadrant Scientific Atlas Canvas (512x288 -> 1 draw call for 4 distinct instruments!)
   const canvas = document.createElement('canvas')
-  canvas.width = 512
-  canvas.height = 288
+  canvas.width = 1024
+  canvas.height = 576
   const ctx = canvas.getContext('2d')!
+  ctx.scale(2, 2)
   const tex = new T.CanvasTexture(canvas)
   tex.colorSpace = T.SRGBColorSpace
+  tex.anisotropy = 4
 
   const makeQuadPlane = (w: number, h: number, u0: number, v0: number, u1: number, v1: number) => {
     const g = new T.PlaneGeometry(w, h)
@@ -1173,22 +1197,20 @@ function createOscilloscopeBench(parent: T.Group, anchor: T.Vector3, shared: Sha
 
   const scopeMat = new T.MeshBasicMaterial({ map: tex })
   const mergedScreenGeo = mergeBakedGeometries([
-    // Screen 1 (Lower-Left Chassis): TL Quadrant (0..0.5, 0.5..1.0) -> Phase & Lissajous Oscilloscope
-    { geometry: makeQuadPlane(0.48, 0.25, 0.0, 0.5, 0.5, 1.0), position: [-0.36, 0.85, 0.125], disposeSource: true },
-    // Screen 2 (Lower-Right Chassis): TR Quadrant (0.5..1.0, 0.5..1.0) -> FFT Spectrum Analyzer
-    { geometry: makeQuadPlane(0.40, 0.20, 0.5, 0.5, 1.0, 1.0), position: [0.26, 0.82, 0.115], disposeSource: true },
-    // Screen 3 (Upper-Left Monitor): BL Quadrant (0.0..0.5, 0.0..0.5) -> Polar Cryo & Tokens Radar
-    { geometry: makeQuadPlane(0.42, 0.20, 0.0, 0.0, 0.5, 0.5), position: [-0.44, 1.42, -0.082], disposeSource: true },
-    // Screen 4 (Upper-Right Monitor): BR Quadrant (0.5..1.0, 0.0..0.5) -> 4-Channel SSE Logic Analyzer
-    { geometry: makeQuadPlane(0.42, 0.20, 0.5, 0.0, 1.0, 0.5), position: [0.44, 1.42, -0.082], disposeSource: true },
+    // Lower pair, tilted to whoever stands at the deck
+    { geometry: makeQuadPlane(0.64, 0.36, 0.0, 0.5, 0.5, 1.0), position: [-0.373, 1.049, 0.475], rotation: [-0.42, 0.18, 0], disposeSource: true },
+    { geometry: makeQuadPlane(0.64, 0.36, 0.5, 0.5, 1.0, 1.0), position: [0.373, 1.049, 0.475], rotation: [-0.42, -0.18, 0], disposeSource: true },
+    // Upper pair, readable from the overview
+    { geometry: makeQuadPlane(0.86, 0.48, 0.0, 0.0, 0.5, 0.5), position: [-0.485, 1.74, -0.314], rotation: [0, 0.24, 0], disposeSource: true },
+    { geometry: makeQuadPlane(0.86, 0.48, 0.5, 0.0, 1.0, 0.5), position: [0.485, 1.74, -0.314], rotation: [0, -0.24, 0], disposeSource: true },
   ])
   group.add(new T.Mesh(mergedScreenGeo, scopeMat))
 
   // Invisible hit volume for 3D click & hover inspection of the Oscilloscope Bench
-  const hitGeo = new T.BoxGeometry(1.64, 1.15, 0.78)
+  const hitGeo = new T.BoxGeometry(2.1, 2.1, 1.8)
   const hitMat = new T.MeshBasicMaterial({ visible: false })
   const hitMesh = new T.Mesh(hitGeo, hitMat)
-  hitMesh.position.set(0, 0.92, 0)
+  hitMesh.position.set(0, 1.05, 0)
   hitMesh.name = 'caos-oscilloscope-hit'
   group.add(hitMesh)
 
@@ -1213,7 +1235,7 @@ function createOscilloscopeBench(parent: T.Group, anchor: T.Vector3, shared: Sha
 
     // 1. Who is working right now
     title('AGENTS WORKING', 0, 0)
-    queues.forEach((q, i) => {
+    activeSeats().forEach((q, i) => {
       const on = isWorking(input.poses[q])
       const pulse = reducedMotion || !on ? 1 : 0.72 + 0.28 * Math.sin(elapsed * 4 + i)
       const bar = on ? 72 * pulse : 8
@@ -1278,7 +1300,7 @@ function createOscilloscopeBench(parent: T.Group, anchor: T.Vector3, shared: Sha
       if (!reducedMotion) {
         sampleCrystal.rotation.y = elapsed * 1.4
         sampleCrystal.rotation.x = Math.sin(elapsed * 1.1) * 0.35
-        sampleCrystal.position.y = 0.77 + Math.sin(elapsed * 2.6) * 0.012
+        sampleCrystal.position.y = 1.36 + Math.sin(elapsed * 1.8) * 0.03
       }
       if (lastDraw < 0 || (!reducedMotion && elapsed - lastDraw >= intervalSec)) {
         lastDraw = elapsed
@@ -1292,6 +1314,7 @@ function createOscilloscopeBench(parent: T.Group, anchor: T.Vector3, shared: Sha
       mergedScreenGeo.dispose()
       scopeMat.dispose()
       scanBeamMat.dispose()
+      solids.forEach(g => g.dispose())
       sampleCrystalGeo.dispose()
       sampleCrystalMat.dispose()
       hitGeo.dispose()
@@ -2060,7 +2083,7 @@ function createLocalRoom(parent: T.Group, anchor: T.Vector3, shared: SharedLabMa
       }
       rackCanvases.forEach((rack, rIdx) => {
         const st = servers[rIdx]
-        const displayName = st?.name ?? rack.defaultName
+        const displayName = st?.name ?? (simActive ? 'simulated' : rack.defaultName)
         const needsYou = Boolean(st?.needsYou)
         const working = simActive && !st?.simulated ? (rIdx === 0 ? 2 : 1) : st?.working ?? 0
         const pending = simActive && !st?.simulated ? (rIdx === 2 ? 2 : 1) : st?.pending ?? 0
@@ -2885,8 +2908,8 @@ function createCheckpoint1bInstallations(parent: T.Group, shared: SharedLabMater
     trackGeo(new T.PlaneGeometry(0.54, 0.16)),
     trackMat(new T.MeshBasicMaterial({ map: atTex })),
   )
-  atScreen.position.set(atX, 0.89, atZ + 0.52)
-  atScreen.rotation.x = -Math.PI / 3.4
+  atScreen.position.set(atX, 0.86, atZ + 0.665)
+  atScreen.rotation.x = -0.50
   group.add(atScreen)
 
   // Invisible hit volume for 3D click & hover inspection of the Holographic Analysis Table

@@ -19,6 +19,9 @@ export const archiveAnchor: Position = [-9.0, 0, -4.9]
 // Zone 3 · West/North Wing (Experimentation, Compute & Validation)
 export const COMPUTE_CORE_POS: Position = [-2.35, 0, -4.35]
 export const localAnchor: Position = [-8.5, 0, 1.55]
+// In the open floor of the test wing, turned to the overview: nothing stands between it and the camera
+export const scopeAnchor: Position = [-3.85, 0, 3.80]
+export const scopeYaw = .22
 export const mutationAnchor: Position = [-9.7, 0, 4.25]
 
 // Zone 1 · East Wing (Orchestration, Direction & Meeting)

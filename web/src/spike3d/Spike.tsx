@@ -391,6 +391,9 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   const [performanceSample, setPerformanceSample] = useState<FramePerformance | null>(null)
   const [fps, setFps] = useState<number | null>(null)
   const [renderError, setRenderError] = useState(false)
+  /** Sources that did not answer in the last reading: their consoles are not empty, they are unread. */
+  const [unread, setUnread] = useState<string[]>([])
+  const reload = useRef<() => void>(() => undefined)
 
   useEffect(() => {
     if (typeof document === 'undefined' || !document.fonts) return
@@ -421,6 +424,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     if (!host.current) return
     try {
       const created = createScene(host.current, {
+        onContextLost: () => setRenderError(true),
         onCharacter: queue => {
           if (publicRef.current) return
           setMenu(null)
@@ -503,6 +507,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         within(api.getProviders()),
       ])
       if (!alive) return
+      setUnread([['presence', signal], ['reports', labRes], ['activity', actRes], ['verification', ovRes], ['models', provRes]]
+        .filter(([, r]) => (r as PromiseSettledResult<unknown>).status === 'rejected').map(([name]) => name as string))
       if (board.status === 'rejected') setLostAt(prev => prev ?? Date.now() / 1000)
       if (board.status === 'fulfilled') {
         setLostAt(null)
@@ -543,8 +549,10 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       if (alive) setRuns(next?.runs ?? null)
     }
 
+    reload.current = () => { void load(); void loadMeetings() }
     let timer: number | undefined
     let meetingTimer: number | undefined
+    let burst: number | undefined
     let sse: ReturnType<typeof watchEvents> = null
 
     readBrowserSession()
@@ -554,9 +562,14 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         void load()
         void loadMeetings()
         sse = watchEvents(() => {
-          if (!alive) return
-          void load()
-          void loadMeetings()
+          if (!alive || burst) return
+          // A burst of changes is one refresh, not one per event
+          burst = window.setTimeout(() => {
+            burst = undefined
+            if (!alive) return
+            void load()
+            void loadMeetings()
+          }, 250)
         }, connected => {
           if (alive && !connected) void load()
         })
@@ -571,6 +584,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       sse?.close()
       window.clearInterval(timer)
       window.clearInterval(meetingTimer)
+      window.clearTimeout(burst)
     }
   }, [])
 
@@ -999,6 +1013,11 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
 
         <div className="spike-meta">
           <span className="spike-conn" data-on={!offline && Boolean(data)}>{offline ? 'No connection' : data ? 'Connected' : 'Connecting…'}</span>
+          {unread.length > 0 && !offline && !simMode && (
+            <button type="button" className="lab-stalled" data-testid="unread-retry" title={`Not read: ${unread.join(', ')}. Their consoles may look empty.`} onClick={() => reload.current()}>
+              {unread.length} not read · Retry
+            </button>
+          )}
           {stalled.length > 0 && !simMode && (
             <button type="button" className="lab-stalled" data-testid="stalled-toggle" aria-pressed={panel === 'stalled'} onClick={() => openPanel('stalled')}>
               {stalled.length} no response
@@ -1058,7 +1077,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         })()}
 
         {/* Sims-style floating labels projected from each character's 3D head */}
-        <div className="spike-sims-layer" data-enabled={showLabels ? 'true' : 'false'} aria-hidden={!showLabels}>
+        <div className="spike-sims-layer" data-enabled={showLabels ? 'true' : 'false'} aria-hidden={!showLabels} inert={!showLabels}>
           {seats.map(queue => {
             const { pose } = effectivePeople[queue]
             const m = labelMetrics[queue]
@@ -1180,7 +1199,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
           <p className="lab-offline" role="alert" data-testid="offline-banner">
             {everOnline
               ? `No connection to the engine since ${new Date(lostAt! * 1000).toLocaleTimeString('en-US', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}. You are seeing the last reading.`
-              : 'Could not read the engine. Check that it is running.'}
+              : 'Could not read the engine. Check that it is running.'}{' '}
+            <button type="button" onClick={() => reload.current()}>Retry</button>
           </p>
         )}
 

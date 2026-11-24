@@ -2,10 +2,13 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { DayPhase } from './Period'
 import type { PilotCost } from './Performance'
+import { addMachineDetail } from './Detail'
 
 const root = '/prueba3d/piloto/'
 const groups = ['suelo', 'consola', 'asientos', 'equipo', 'tecnologia', 'balcon', 'cristal'] as const
 const shadowCasters = new Set<(typeof groups)[number]>(['consola', 'asientos', 'equipo', 'tecnologia'])
+/** Groups that are machines or furniture: they get panel lines and edge light. */
+const detailed = new Set<(typeof groups)[number]>(['consola', 'equipo', 'tecnologia'])
 const labels = {
   suelo: 'Technical floor and conduits',
   consola: 'Console, tactical table, direction and core',
@@ -24,6 +27,7 @@ const retired: readonly T.Box3[] = ([
   [-4.32, 0, -4.84, -3.62, 1.92, -4.06],
   [.50, 0, -4.86, 1.40, 1.92, -4.04],
   [1.82, 0, -4.26, 2.68, 1.92, -3.44],
+  [-9.55, 0, -.10, -7.65, 1.95, .95], // the old oscilloscope bench: it stands now in the open floor
   [-6.26, 0, .48, -5.34, 1.12, 1.32], // two empty kiosks
   [-4.76, 0, 1.22, -3.86, 1.12, 1.96],
 ] as const).map(([x0, y0, z0, x1, y1, z1]) => new T.Box3(new T.Vector3(x0, y0, z0), new T.Vector3(x1, y1, z1)))
@@ -61,6 +65,7 @@ export async function loadPilot(excluded: ReadonlySet<string>) {
   model.userData.dynamic = true
   const owned = new Set<T.Texture>()
   const costs: PilotCost[] = []
+  const details: ReturnType<typeof addMachineDetail>[] = []
   const swaps: { id: (typeof groups)[number]; material: T.MeshBasicMaterial; night: T.Texture; day?: T.Texture }[] = []
   const dispose = () => {
     model.traverse(object => {
@@ -103,6 +108,7 @@ export async function loadPilot(excluded: ReadonlySet<string>) {
           materials.push(material)
           owned.add(material.map)
           material.toneMapped = false
+          if (detailed.has(id)) details.push(addMachineDetail(material))
         }
         let calls = 0, triangles = 0
         mesh.onBeforeRender = renderer => {
@@ -135,6 +141,7 @@ export async function loadPilot(excluded: ReadonlySet<string>) {
   return {
     model,
     phase(phase: DayPhase) {
+      for (const detail of details) detail.setPhase(phase === 'día' || phase === 'amanecer')
       for (const { id, material, night, day } of swaps) {
         if (phase === 'día') {
           material.map = day ?? night

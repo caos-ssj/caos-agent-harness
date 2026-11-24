@@ -10,6 +10,7 @@ import {
   brainReserve,
   localAnchor,
   mutationAnchor,
+  scopeAnchor,
 } from './LabLayout'
 import { mergeBakedGeometries, mergeColoredParts, type ColoredGeometryPart } from './Batch'
 import type { LocalServerState } from './localState'
@@ -41,7 +42,7 @@ export const INSTRUMENTS: readonly InstrumentInfo[] = [
   { id: 'local', code: '02', name: 'LOCAL ROOM', use: 'Models on this machine', sector: 'local',
     sign: [localAnchor[0] - .45, 1.98, localAnchor[2] + .55] },
   { id: 'osciloscopio', code: '03', name: 'OSCILLOSCOPE', use: 'Pulse of the agents', sector: 'qa',
-    sign: [-7.30, 1.52, -.05] },
+    sign: [scopeAnchor[0] - .10, 2.42, scopeAnchor[2] - .30] },
   { id: 'archivo', code: '04', name: 'ARCHIVE', use: 'Traces of every task', sector: 'local',
     sign: [archiveAnchor[0] - .10, 2.38, archiveAnchor[2] - .10] },
   { id: 'supercomputador', code: '05', name: 'REACTOR', use: 'Run queue', sector: 'computo',
@@ -102,7 +103,8 @@ interface Platform {
 
 const PLATFORMS: readonly Platform[] = [
   { sector: 'qa', x: mutationAnchor[0], z: mutationAnchor[2], w: 3.1, d: 2.9 },
-  { sector: 'local', x: localAnchor[0] - .1, z: localAnchor[2] - .35, w: 3.6, d: 2.75 },
+  { sector: 'local', x: localAnchor[0], z: localAnchor[2] + .05, w: 3.4, d: 2.3 },
+  { sector: 'qa', x: scopeAnchor[0], z: scopeAnchor[2], w: 3.3, d: 2.9 },
   { sector: 'local', x: archiveAnchor[0] + .05, z: archiveAnchor[2] + .05, w: 2.5, d: 2.3 },
   { sector: 'computo', x: -4.35, z: -4.1, w: 6.3, d: 3.5 },
   { sector: 'mando', x: -.45, z: -.5, w: 7.1, d: 3.5 },

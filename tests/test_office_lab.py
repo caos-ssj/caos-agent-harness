@@ -127,3 +127,13 @@ def test_one_local_model_can_be_asked_alone(tmp_path):
     from caos_harness import providers
     out = providers.compare("hi", [{"provider": "ollama", "model": "m:1b"}], root=tmp_path, transport=lambda *a, **k: (_ for _ in ()).throw(OSError("off")))
     assert len(out) == 1 and out[0]["model"] == "m:1b"
+
+
+def test_an_old_open_task_still_travels_on_a_long_board(tmp_path):
+    app.init(tmp_path)
+    api = Api(app.load(tmp_path / "harness.toml"))
+    first = api.p.board.add("old and still pending", "echo")
+    for i in range(420):
+        api.p.board.discard(api.p.board.add(f"task {i}", "echo"))
+    ids = {t["id"] for t in api.state()["tasks"]}
+    assert first in ids and len(ids) == 401

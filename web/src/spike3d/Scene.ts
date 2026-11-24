@@ -183,6 +183,7 @@ function seatPoint(
 
 export interface SceneCallbacks {
   onCharacter: (queue: Queue) => void
+  onContextLost: () => void
   onReview: () => void
   onTray: () => void
   onWhiteboard: () => void
@@ -227,6 +228,9 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
   host.appendChild(renderer.domElement)
+  // The GPU can drop the context (driver reset, sleep): say it instead of leaving a black canvas
+  const onContextLost = (e: Event) => { e.preventDefault(); callbacks.onContextLost() }
+  renderer.domElement.addEventListener('webglcontextlost', onContextLost)
 
   const qualityCtrl = new AdaptiveQualityController('alta', isSoftware, performance.now())
   const budget = new RenderBudget()
@@ -399,6 +403,18 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
   }
   host.dataset.quality = activeProfile.level
 
+  // Characters, furniture and batches have no owner of their own. Disposing twice is harmless
+  const disposeScene = () => {
+    scene.traverse(obj => {
+      if (!(obj instanceof T.Mesh || obj instanceof T.Sprite || obj instanceof T.Points || obj instanceof T.Line)) return
+      obj.geometry?.dispose()
+      for (const material of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+        for (const value of Object.values(material)) if (value instanceof T.Texture) value.dispose()
+        material.dispose()
+      }
+    })
+    scene.clear()
+  }
   const fail = () => {
     if (!disposed) host.dataset.assetError = 'true'
   }
@@ -434,7 +450,11 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
     scheduleFrame()
   })()
   const figures = loadFigures().then(loaded => {
-    if (disposed) return
+    if (disposed) {
+      for (const queue of queues) scene.add(loaded[queue].root)   // arrived late: the sweep below frees them
+      disposeScene()
+      return
+    }
     for (const seat of seats) {
       seat.figure = loaded[seat.queue]
       seat.head = seat.figure.model.getObjectByName('Head')
@@ -1476,7 +1496,9 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
         if (obj.name === 'caos-desk-leds' && obj.material instanceof T.Material) obj.material.dispose()
       })
       for (const seat of seats) seat.figure?.animationMixer.stopAllAction()
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost)
       postfx.dispose()
+      disposeScene()
       renderer.dispose()
       glowMap.dispose()
       renderer.domElement.remove()

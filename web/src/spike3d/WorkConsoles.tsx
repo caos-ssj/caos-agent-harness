@@ -98,6 +98,12 @@ export function TrayConsole({ tasks, blocked, initialId, onDecided }: {
   // Two steps on purpose: one key arms the verdict, Enter confirms it
   function onKey(e: KeyboardEvent) {
     if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, .lab-settings, .spike-header, .lab-equipment-bar, .spike-cast')) return
+    if (e.key === 'Escape' && armed) {   // the first Escape only withdraws the verdict
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      setArmed(null)
+      return
+    }
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat && e.key === 'Enter' || !current) return
     const step = e.key === 'j' || e.key === 'ArrowDown' ? 1 : e.key === 'k' || e.key === 'ArrowUp' ? -1 : 0
     if (step) {
@@ -121,8 +127,8 @@ export function TrayConsole({ tasks, blocked, initialId, onDecided }: {
   onKeyRef.current = onKey
   useEffect(() => {
     const listen = (e: KeyboardEvent) => onKeyRef.current(e)
-    window.addEventListener('keydown', listen)
-    return () => window.removeEventListener('keydown', listen)
+    window.addEventListener('keydown', listen, true)
+    return () => window.removeEventListener('keydown', listen, true)
   }, [])
 
   useEffect(() => {
@@ -364,6 +370,8 @@ export function MatchConsole({ tasks, agents, stalled, blocked, prompt, onPrompt
 
 // --- Archive -----------------------------------------------------------------------------
 
+/** How many recent deliveries are read in full for the search; older ones are searched by their title. */
+const SEARCHED = 80
 const NO_AGENTS: ReadonlySet<string> = new Set()
 
 export function ArchiveConsole({ tasks, blocked, onAsked, onCompare }: {
@@ -389,7 +397,7 @@ export function ArchiveConsole({ tasks, blocked, onAsked, onCompare }: {
   // Deliveries are read once, four at a time, so the search covers what they say and not only their titles
   useEffect(() => {
     let alive = true
-    const queue = [...delivered]
+    const queue = delivered.slice(0, SEARCHED)
     const worker = async () => {
       for (let task = queue.shift(); task && alive; task = queue.shift()) {
         await details.load(task.id).catch(() => undefined)
@@ -442,7 +450,7 @@ export function ArchiveConsole({ tasks, blocked, onAsked, onCompare }: {
       <div className="tech-form-head">
         <label className="tech-check"><input type="checkbox" checked={onlyRead} onChange={e => setOnlyRead(e.target.checked)} /> Read-only</label>
         <span className="spike-mono-id" role="status">
-          {hits.length} of {delivered.length}{read < delivered.length ? ` · reading ${read}` : ''}
+          {hits.length} of {delivered.length}{read < Math.min(SEARCHED, delivered.length) ? ` · reading ${read}` : delivered.length > SEARCHED ? ` · full text of the latest ${SEARCHED}` : ''}
         </span>
       </div>
       {hits.length === 0 && <p className="lab-empty">{delivered.length ? 'Nothing matches the search.' : 'No agent has delivered yet.'}</p>}

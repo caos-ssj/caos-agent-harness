@@ -1443,6 +1443,9 @@ class Api:
     def state(self) -> dict:
         b = self.p.board
         rows = b.rows(descending=True, limit=400)
+        if len(rows) == 400:   # a long board: what is still open always travels, however old
+            oldest = rows[-1]["id"]
+            rows += [r for r in b.rows(descending=True) if r["id"] < oldest and (r["status"] in ("pending", "sending") or (r["status"] == "sent" and r["review"] in (None, "verify")))]
         with (b.trace.lock if b.trace else b.lock):
             decisions = dict(b.trace.db.execute("SELECT run_id, json_extract(data,'$.tier') || '|' || COALESCE(name,'') || '|' || status || '|' || COALESCE(reason,'') FROM events WHERE source='router'").fetchall()) if b.trace else {}
             moved = {r[0] for r in b.trace.db.execute("SELECT DISTINCT run_id FROM events WHERE source='board' AND kind='requeue'").fetchall()} if b.trace else set()
