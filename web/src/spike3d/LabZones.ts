@@ -79,7 +79,7 @@ export function signReading(id: LabInstrumentId, r: ZoneReadings): string {
       if (r.activeAgents === null) return '—'
       return r.activeAgents === 1 ? '1 active agent' : `${r.activeAgents} active agents`
     case 'archivo':
-      return r.traceCount === null ? '—' : `${r.traceCount} traces`
+      return r.traceCount === null ? '—' : `${r.traceCount} ${r.traceCount === 1 ? 'delivery' : 'deliveries'}`
     case 'supercomputador':
       return r.running === null || r.queued === null ? '—' : `${r.running} running · ${r.queued} queued`
     case 'mesa-holografica':

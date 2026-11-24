@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, type ActivityEvent, type LabMutationGroup, type LabMutationItem, type OfficeLab, type OfficeOrchestration, type RouterResponse, type Task } from '../api'
+import { activeSeats } from './seats'
 import { BRAIN_REGIONS } from './Brain'
 import type { LabInstrumentId } from './Camera'
 import { cast, poses as poseLabel, queues, type FigureState, type Queue } from './Cast'
@@ -26,7 +27,7 @@ export const EXPLAIN: Record<LabInstrumentId, { what: string; takes: string; giv
   },
   archivo: {
     what: 'The memory of everything researched.',
-    takes: 'The deliveries on the board and your questions for Nova.',
+    takes: 'The deliveries on the board and your questions.',
     gives: 'A search over what each agent answered.',
   },
   supercomputador: {
@@ -302,12 +303,12 @@ export function BrainConsole({ people, runs, links: history, stalled, onAgent, o
   return (
     <div className="spike-rd-module" data-testid="brain-console">
       <div className="lab-bignum">
-        <strong>{working.length}<i>/{queues.length}</i></strong>
+        <strong>{working.length}<i>/{activeSeats().length}</i></strong>
         <span>agents working<small>{links.length ? `${links.filter(l => l.state === 'running').length} of ${links.length} delegations running` : 'nobody is delegating now'}</small></span>
       </div>
       <svg className="lab-brain" viewBox="24 14 316 240" data-testid="brain-node-map" role="group" aria-label="Brain regions by agent">
         <path d="M146 200C158 214 164 232 160 248L184 248C186 228 182 212 176 202Z" className="lab-stem" />
-        {queues.map(q => {
+        {activeSeats().map(q => {
           const on = isWorking(people[q].pose)
           const needs = people[q].pose === 'attention'
           const { d, x, y } = REGION_PATH[q]
@@ -395,7 +396,7 @@ export function WallConsole({ events, people, runs, review }: {
       {screen === 'red' && (
         <>
           <ul className="lab-people">
-            {queues.map(q => (
+            {activeSeats().map(q => (
               <li key={q} data-pose={people[q].pose} style={{ ['--hue' as string]: cast[q].accent }}>
                 <b>{cast[q].name}</b><small>{poseLabel[people[q].pose]}</small>
               </li>
@@ -427,6 +428,13 @@ export function WallConsole({ events, people, runs, review }: {
 
 // --- Equipment bar -----------------------------------------------------------------------
 
+/** The same machines, grouped by what the person comes to do. */
+const ZONES: readonly { id: string; name: string; use: string; items: readonly (LabInstrumentId | 'whiteboard' | 'tray')[] }[] = [
+  { id: 'test', name: 'Test', use: 'check an agent', items: ['mesa-holografica', 'mutacion', 'local'] },
+  { id: 'run', name: 'Run', use: 'give it work', items: ['whiteboard', 'supercomputador', 'cerebro'] },
+  { id: 'review', name: 'Review', use: 'decide with evidence', items: ['tray', 'muro-curvo', 'archivo', 'osciloscopio'] },
+]
+
 export function EquipmentBar({ active, review, onPick, onPlan, onTray }: {
   active: LabInstrumentId | 'whiteboard' | 'tray' | null
   review: number | null
@@ -436,16 +444,30 @@ export function EquipmentBar({ active, review, onPick, onPlan, onTray }: {
 }) {
   return (
     <nav className="lab-equipment-bar" data-testid="lab-equipment-bar" aria-label="Lab equipment">
-      {INSTRUMENTS.map(item => (
-        <button key={item.id} type="button" aria-pressed={active === item.id} title={item.use}
-          style={{ ['--sector' as string]: SECTOR_COLOR[item.sector] }} onClick={() => onPick(item.id)}>
-          <i aria-hidden="true" /><small>{item.code}</small>{item.name}
-        </button>
+      {ZONES.map(zone => (
+        <section key={zone.id} className="lab-zone" data-zone={zone.id} aria-label={`${zone.name}: ${zone.use}`}>
+          <header><b>{zone.name}</b><span>{zone.use}</span></header>
+          <div>
+            {zone.items.map(id => {
+              if (id === 'whiteboard') return (
+                <button key={id} type="button" data-vista="pizarra" aria-pressed={active === id} title="Build and launch a plan"
+                  style={{ ['--sector' as string]: SECTOR_COLOR.mando }} onClick={onPlan}><i aria-hidden="true" />PLAN</button>
+              )
+              if (id === 'tray') return (
+                <button key={id} type="button" data-vista="bandeja" aria-pressed={active === id} title="Decide pending deliveries"
+                  style={{ ['--sector' as string]: SECTOR_COLOR.mando }} onClick={onTray}><i aria-hidden="true" />INBOX{review ? <b>{review}</b> : null}</button>
+              )
+              const item = INSTRUMENTS.find(x => x.id === id)!
+              return (
+                <button key={id} type="button" aria-pressed={active === id} title={item.use}
+                  style={{ ['--sector' as string]: SECTOR_COLOR[item.sector] }} onClick={() => onPick(id)}>
+                  <i aria-hidden="true" />{item.name}
+                </button>
+              )
+            })}
+          </div>
+        </section>
       ))}
-      <button type="button" data-vista="pizarra" aria-pressed={active === 'whiteboard'} title="Build and launch a plan"
-        style={{ ['--sector' as string]: SECTOR_COLOR.mando }} onClick={onPlan}><i aria-hidden="true" />PLAN</button>
-      <button type="button" data-vista="bandeja" aria-pressed={active === 'tray'} title="Decide pending deliveries"
-        style={{ ['--sector' as string]: SECTOR_COLOR.mando }} onClick={onTray}><i aria-hidden="true" />INBOX{review ? <b>{review}</b> : null}</button>
     </nav>
   )
 }
@@ -462,7 +484,7 @@ export function PlanGraph({ orchestrator, subtasks }: {
   const hue = (a: string) => cast[a as Queue]?.accent ?? '#EBD3BB'
   return (
     <svg className="lab-plan" viewBox={`0 0 360 ${height}`} data-testid="plan-graph" role="img"
-      aria-label={`${agentName(orchestrator)} reparte ${subtasks.length} subtareas`}>
+      aria-label={`${agentName(orchestrator)} splits ${subtasks.length} subtasks`}>
       {subtasks.map((sub, i) => {
         const y = 27 + i * 40 + (height - 14 - rows * 40) / 2
         return (

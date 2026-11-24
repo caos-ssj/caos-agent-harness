@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { api, type Task } from '../api'
+import type { Task } from '../api'
+import { api, toAgent } from './seats'
 import { BRAIN_REGIONS } from './Brain'
 import { cast, poses, type FigureState, type Queue } from './Cast'
 import { agentName, taskTitle, type AgentLink } from './labData'
@@ -60,7 +61,7 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
         <b aria-hidden="true">{member.name[0]}</b>
         <div>
           <strong>{simulated ? `${poses[state.pose]} (simulated)` : poses[state.pose]}</strong>
-          <small>{BRAIN_REGIONS[queue].region} · {queue === 'person' ? 'you decide' : model ?? 'model not read'}</small>
+          <small>{BRAIN_REGIONS[queue].region} · {queue === 'person' ? 'you decide' : `${toAgent(queue)} · ${model ?? 'model not read'}`}</small>
         </div>
       </div>
       <dl className="lab-counts">

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { api, type ModelDetail, type ProvidersResponse, type Task, type TaskDetail, type WorkspaceDiffResponse } from '../api'
-import { cast, queues, type Queue } from './Cast'
+import type { ModelDetail, ProvidersResponse, Task, TaskDetail, WorkspaceDiffResponse } from '../api'
+import { api, readerSeat, seatOptions } from './seats'
+import { cast, type Queue } from './Cast'
 import { age, agentName, compareText, digest, isReadOnly, matches, taskTitle, tookSeconds, type Match } from './labData'
 import type { LocalServerState } from './localState'
 import { useKept } from './kept'
@@ -257,9 +258,11 @@ export function MatchConsole({ tasks, agents, stalled, blocked, prompt, onPrompt
   onLaunched: (queues: [string, string]) => Promise<void>
   onTray: (id: number) => void
 }) {
-  const options = queues.filter(q => q !== 'person' && (agents.size === 0 || agents.has(q)))
-  const [a, setA] = useKept<Queue>('ab:a', 'claude')
-  const [b, setB] = useKept<Queue>('ab:b', 'codex')
+  const options = seatOptions(agents)
+  const [keptA, setA] = useKept<string>('ab:a', 'claude')
+  const [keptB, setB] = useKept<string>('ab:b', 'codex')
+  const a = options.includes(keptA) ? keptA : options[0] ?? ''
+  const b = options.includes(keptB) && keptB !== a ? keptB : options.find(o => o !== a) ?? ''
   const [readOnly, setReadOnly] = useKept('ab:lectura', true)
   const [armed, setArmed] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -268,7 +271,7 @@ export function MatchConsole({ tasks, agents, stalled, blocked, prompt, onPrompt
   const details = useDetails()
   const found = useMemo(() => matches(tasks), [tasks])
   const current: Match | null = found.find(m => m.a.id === open) ?? found[0] ?? null
-  const same = a === b
+  const same = !a || !b || a === b
 
   useEffect(() => {
     if (!current) return
@@ -308,18 +311,19 @@ export function MatchConsole({ tasks, agents, stalled, blocked, prompt, onPrompt
   return (
     <div className="spike-rd-module" data-testid="ab-experiment-module">
       <form onSubmit={e => void launch(e)} data-testid="ab-experiment-form">
+        {options.length < 2 && <p className="lab-empty" role="status">A match needs two agents; this project has {options.length}. Add another one to harness.toml.</p>}
         <label>The same task for both
           <textarea data-testid="ab-hypothesis-input" value={prompt} onChange={e => onPrompt(e.target.value)} required />
         </label>
         <div className="spike-rd-grid2">
           <label>Side A
-            <select data-testid="ab-agent-a" value={a} onChange={e => setA(e.target.value as Queue)}>
-              {options.map(q => <option key={q} value={q}>{cast[q].name}</option>)}
+            <select data-testid="ab-agent-a" value={a} onChange={e => setA(e.target.value)}>
+              {options.map(q => <option key={q} value={q}>{agentName(q)}</option>)}
             </select>
           </label>
           <label>Side B
-            <select data-testid="ab-agent-b" value={b} onChange={e => setB(e.target.value as Queue)}>
-              {options.map(q => <option key={q} value={q}>{cast[q].name}</option>)}
+            <select data-testid="ab-agent-b" value={b} onChange={e => setB(e.target.value)}>
+              {options.map(q => <option key={q} value={q}>{agentName(q)}</option>)}
             </select>
           </label>
         </div>
@@ -327,7 +331,7 @@ export function MatchConsole({ tasks, agents, stalled, blocked, prompt, onPrompt
         <div className="lab-actions">
           {same && <p role="status" data-ok={false}>Pick two different agents.</p>}
           {said && <p role="status" data-ok={said.ok}>{said.text}</p>}
-          {armed && <p>This creates and starts two real tasks: {cast[a].name} and {cast[b].name}, {readOnly ? 'read-only' : 'with write access'}. It spends quota.</p>}
+          {armed && <p>This creates and starts two real tasks: {agentName(a)} and {agentName(b)}, {readOnly ? 'read-only' : 'with write access'}. It spends quota.</p>}
           <button type="submit" className="btn-accept" data-testid="ab-launch-btn" disabled={busy || same || Boolean(blocked) || !prompt.trim()}>
             {busy ? 'Creating…' : armed ? 'Confirm' : 'Launch both…'}
           </button>
@@ -358,6 +362,8 @@ export function MatchConsole({ tasks, agents, stalled, blocked, prompt, onPrompt
 
 // --- Archive -----------------------------------------------------------------------------
 
+const NO_AGENTS: ReadonlySet<string> = new Set()
+
 export function ArchiveConsole({ tasks, blocked, onAsked, onCompare }: {
   tasks: readonly Task[]
   blocked: string | null
@@ -368,6 +374,8 @@ export function ArchiveConsole({ tasks, blocked, onAsked, onCompare }: {
   const [onlyRead, setOnlyRead] = useKept('archivo:lectura', true)
   const [open, setOpen] = useKept<number | null>('archivo:abierta', null)
   const [question, setQuestion] = useKept('archivo:pregunta', '')
+  const reader = readerSeat(NO_AGENTS)
+  const readerName = reader ? agentName(reader) : 'an agent'
   const [armed, setArmed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
@@ -407,16 +415,16 @@ export function ArchiveConsole({ tasks, blocked, onAsked, onCompare }: {
   async function ask(event: FormEvent) {
     event.preventDefault()
     const text = question.trim()
-    if (!text || busy || blocked) return
+    if (!text || busy || blocked || !reader) return
     if (!armed) return setArmed(true)
     setArmed(false)
     setBusy(true)
     setSaid(null)
     try {
-      const created = await api.addTask({ text, queue: 'opencode', research: true })
+      const created = await api.addTask({ text, queue: reader, research: true })
       const started = await api.runTask(created.id).then(() => true, () => false)
       setQuestion('')
-      setSaid({ ok: started, text: started ? `Nova started task #${created.id}.` : `Task #${created.id} created, but it did not start: still queued.` })
+      setSaid({ ok: started, text: started ? `${readerName} started task #${created.id}.` : `Task #${created.id} created, but it did not start: still queued.` })
       await onAsked()
     } catch {
       setSaid({ ok: false, text: 'The task was not created. Your question is still here.' })
@@ -454,13 +462,13 @@ export function ArchiveConsole({ tasks, blocked, onAsked, onCompare }: {
         ))}
       </ul>
       <form onSubmit={e => void ask(e)} data-testid="archive-quick-research">
-        <label>New question for Nova
+        <label>New question for {readerName}
           <input type="text" value={question} onChange={e => setQuestion(e.target.value)} required />
         </label>
         <div className="lab-actions">
           {said && <p role="status" data-ok={said.ok}>{said.text}</p>}
-          {armed && <p>Nova will receive a real read-only task and start now. It spends quota.</p>}
-          <button type="submit" className="btn-accept" disabled={busy || Boolean(blocked) || !question.trim()}>{busy ? 'Sending…' : armed ? 'Confirm' : 'Ask Nova…'}</button>
+          {armed && <p>{readerName} will receive a real read-only task and start now. It spends quota.</p>}
+          <button type="submit" className="btn-accept" disabled={busy || Boolean(blocked) || !reader || !question.trim()}>{busy ? 'Sending…' : armed ? 'Confirm' : `Ask ${readerName}…`}</button>
           {armed && <button type="button" onClick={() => setArmed(false)}>Cancel</button>}
           {blocked && <small className="lab-note">{blocked}</small>}
         </div>

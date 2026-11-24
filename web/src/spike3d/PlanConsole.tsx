@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { OrchestrationPlan, OrchestrationSubtask } from '../api'
-import { cast, queues, type Queue } from './Cast'
+import { cast, type Queue } from './Cast'
 import { Explainer, PlanGraph } from './InstrumentConsole'
+import { agentName } from './labData'
+import { seatOptions } from './seats'
 
 export const EMPTY_PLAN: OrchestrationPlan = {
   goal: '', orchestrator: 'claude', pool: [], scout: null, summary: '', recommended_orchestrator: 'claude', subtasks: [], source: 'edited', note: '',
@@ -44,7 +46,9 @@ export function PlanConsole({ plan, onPlan, agents, blocked, busy, message, onPr
   onLaunch: () => void
 }) {
   const [armed, setArmed] = useState(false)
-  const options = queues.filter(q => q !== 'person' && (agents.size === 0 || agents.has(q)))
+  const options = seatOptions(agents)
+  const lead = options.includes(plan.orchestrator) ? plan.orchestrator : options[0] ?? plan.orchestrator
+  useEffect(() => { if (lead !== plan.orchestrator) onPlan({ ...plan, orchestrator: lead }) }, [lead, plan.orchestrator])
   const problems = planProblems(plan)
   const edit = (patch: Partial<OrchestrationPlan>) => { setArmed(false); onPlan({ ...plan, ...patch, source: 'edited' }) }
   const editSub = (id: string, patch: Partial<OrchestrationSubtask>) =>
@@ -63,7 +67,7 @@ export function PlanConsole({ plan, onPlan, agents, blocked, busy, message, onPr
       </label>
       <label>Orchestrator
         <select value={plan.orchestrator} onChange={e => edit({ orchestrator: e.target.value })}>
-          {options.map(q => <option key={q} value={q}>{cast[q].name}</option>)}
+          {options.map(q => <option key={q} value={q}>{agentName(q)}</option>)}
         </select>
       </label>
       <div className="spike-plan-subhead">
@@ -83,7 +87,7 @@ export function PlanConsole({ plan, onPlan, agents, blocked, busy, message, onPr
           </label>
           <div className="spike-subtask-meta">
             <select value={sub.agent} onChange={e => editSub(sub.id, { agent: e.target.value })} aria-label={`Agent of subtask ${i + 1}`}>
-              {options.map(q => <option key={q} value={q}>{cast[q].name}</option>)}
+              {options.map(q => <option key={q} value={q}>{agentName(q)}</option>)}
             </select>
             <select value={sub.mode} onChange={e => editSub(sub.id, { mode: e.target.value as OrchestrationSubtask['mode'] })} aria-label={`Mode of subtask ${i + 1}`}>
               <option value="readonly">Read-only</option>

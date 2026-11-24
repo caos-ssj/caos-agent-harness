@@ -13,7 +13,7 @@ export const EVENT_LABEL: Record<ActivityEvent['kind'], string> = {
   intent: 'created', delegated: 'delegated', done: 'delivered', blocked: 'blocked', returned: 'returned',
 }
 
-const LOCAL_AGENTS = new Set(['qwen', 'llama', 'echo', 'local'])
+export const LOCAL_AGENTS = new Set(['qwen', 'llama', 'echo', 'local'])
 
 /** Every event belongs to exactly one channel. */
 export function channelOf(ev: ActivityEvent): BusChannel {

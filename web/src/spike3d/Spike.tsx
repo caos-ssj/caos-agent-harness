@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import {
-  api,
   setBackendConnection,
   watchEvents,
   type ActivityEvent,
@@ -32,9 +31,13 @@ import { SettingsMenu, type Ambience } from './SettingsMenu'
 import { delegationHistory, stalledTasks } from './labData'
 import { BrainConsole, EXPLAIN, EquipmentBar, Explainer, MutationConsole, OscilloscopeConsole, ReactorConsole, WallConsole } from './InstrumentConsole'
 import type { FramePerformance } from './Performance'
+import { activeSeats, api, extraAgents, readerSeat, simulateSeats } from './seats'
 import './spike.css'
 
 export { choosePose } from './Cast'
+
+/** Sources that watch the agents' terminals; with one of them, no signal really means nobody is there. */
+const MONITORS = new Set(['Herdr', 'agent-board'])
 
 type Panel = 'agent' | 'assign' | 'research' | 'delivery' | 'trace' | 'review' | 'tray' | 'whiteboard' | 'instrument' | 'stalled'
 
@@ -74,7 +77,7 @@ function chipFor(item: Exclude<CameraPick, null>) {
   if (item === 'review' || item === 'tray' || item === 'whiteboard') {
     return { ...FIXED_CHIPS[item], color: SECTOR_COLOR.mando, action: 'Click to open' }
   }
-  return { name: cast[item].name, use: cast[item].role, color: cast[item].accent, action: 'Clic: ficha · doble clic: enfocar' }
+  return { name: cast[item].name, use: cast[item].role, color: cast[item].accent, action: 'Click: card · double click: focus' }
 }
 
 /** Keeps the chip beside the pointer and inside the stage. */
@@ -591,6 +594,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   const offline = lostAt !== null && !simMode
   // One reason, used by every control that writes
   const writeBlock = simMode ? 'Simulated mode: nothing is sent.' : offline ? 'No connection to the engine: nothing can be sent.' : null
+  simulateSeats(simMode)
+  const seats = activeSeats()
   const agentNames = useMemo(() => new Set((data?.agents ?? []).map(a => a.name)), [data?.agents])
   const stalled = useMemo(() => stalledTasks(data, runs ?? [], Date.now() / 1000), [data, runs])
   const stalledIds = useMemo(() => new Set(stalled.map(t => t.id)), [stalled])
@@ -601,6 +606,16 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     () => resolveLocalServers({ data, presence, providers, overview, runs, simLocalMode, stalled: stalledIds }),
     [data, presence, providers, overview, runs, simLocalMode, stalledIds],
   )
+
+  // Without a terminal monitor nobody reports presence: an installed agent with no work is ready, not missing
+  const ready = useMemo(() => {
+    const out = new Set<Queue>()
+    if (simMode || !data) return out
+    out.add('person')
+    if (!presence || MONITORS.has(presence.herdr)) return out
+    for (const a of data.agents) if (a.installed && queues.includes(a.name as Queue)) out.add(a.name as Queue)
+    return out
+  }, [simMode, data?.agents, presence?.herdr])
 
   const effectivePeople = useMemo(() => {
     const map = {} as Record<Queue, FigureState>
@@ -619,11 +634,12 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
           && !tasks.some(t => (t.agent ?? t.queue) === queue && t.status === 'sending' && !stalledIds.has(t.id))
           && !(runs ?? []).some(run => run.orchestrator === queue || run.subtasks.some(sub => sub.agent === queue && sub.state === 'running'))
         const status = onlyStalled ? (reviewTasks.some(t => t.queue === queue) ? 'te_necesita' : 'libre') : signal?.status
-        map[queue] = { pose: choosePose(status, runningFor(queue)?.research === true), since: signal?.since ?? null }
+        const pose = choosePose(status, runningFor(queue)?.research === true)
+        map[queue] = { pose: pose === 'absent' && ready.has(queue) ? 'idle' : pose, since: signal?.since ?? null }
       }
     }
     return map
-  }, [presence, simMode, vistaActive, tasks, byRunning, stalled, stalledIds, runs, reviewTasks])
+  }, [presence, simMode, vistaActive, tasks, byRunning, stalled, stalledIds, runs, reviewTasks, ready])
 
   const activeHandoff: HandoffPair | null = useMemo(() => {
     if (simMode && vistaActive === 'interaccion') {
@@ -680,7 +696,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     const eventsToShow = shownEvents.length > 0 ? shownEvents : simMode ? SIM_EVENTS : []
     const deliveryCount =
       reviewTasks.length > 0 ? reviewTasks.length : simMode && (vistaActive === 'bandeja' || vistaActive === 'noche') ? 3 : 0
-    const traceCount = data ? (presence?.transitions?.length ?? 0) + activityEvents.length : null
+    const traceCount = data ? tasks.filter(t => t.delivered).length : null   // what the archive really holds
 
     scene.current?.update({
       participants: simMode ? new Set<Queue>() : participants,
@@ -1044,7 +1060,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
 
         {/* Sims-style floating labels projected from each character's 3D head */}
         <div className="spike-sims-layer" data-enabled={showLabels ? 'true' : 'false'} aria-hidden={!showLabels}>
-          {queues.map(queue => {
+          {seats.map(queue => {
             const { pose } = effectivePeople[queue]
             const m = labelMetrics[queue]
             const onBalcony = simMode && vistaActive === 'balcon' && (queue === 'codex' || queue === 'haiku')
@@ -1249,7 +1265,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                 )}
                 {activeInstrument === 'archivo' && (
                   <ArchiveConsole tasks={tasks} blocked={writeBlock}
-                    onAsked={async () => { scene.current?.triggerTaskCreated('opencode'); await refreshBoard() }}
+                    onAsked={async () => { scene.current?.triggerTaskCreated(readerSeat(agentNames) ?? 'person'); await refreshBoard() }}
                     onCompare={text => { setAbPrompt(text); openInstrument('mesa-holografica') }} />
                 )}
               </div>
@@ -1319,13 +1335,14 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       </div>
 
       {!publicView && <nav className="spike-cast" aria-label="Office desks">
-        {queues.map(queue => {
+        {seats.map(queue => {
           const { pose } = effectivePeople[queue]
           const isHandoff = activeHandoff && (activeHandoff.from === queue || activeHandoff.to === queue)
           const activeTask = runningFor(queue)
           const baseLabel = isHandoff ? 'Handing off' : !simMode && participants.has(queue) ? 'Orchestrating' : poses[pose]
+          const quiet = ready.has(queue) && pose === 'idle' && presence?.queues[queue]?.status === 'sin_senal'
           const mine = simMode ? [] : stalled.filter(t => (t.agent ?? t.queue) === queue)
-          const label = activeTask ? `${baseLabel} · #${activeTask.id}` : mine.length && pose === 'idle' ? 'No response' : baseLabel
+          const label = activeTask ? `${baseLabel} · #${activeTask.id}` : mine.length && pose === 'idle' ? 'No response' : quiet ? (queue === 'person' ? 'Here' : 'Ready') : baseLabel
           return (
             <button
               key={queue}
@@ -1357,6 +1374,9 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
             </button>
           )
         })}
+        {!simMode && extraAgents().length > 0 && (
+          <span className="spike-cast-more" title={extraAgents().join(', ')}>+{extraAgents().length} without a desk</span>
+        )}
         {(() => {
           const anyNeeds = localServers.some(s => Boolean(s.needsYou))
           const workingCount = localServers.reduce((acc, s) => acc + (s.working || 0), 0)

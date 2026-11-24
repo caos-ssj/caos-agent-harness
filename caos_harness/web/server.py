@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1463,6 +1464,7 @@ class Api:
                 "model": providers.model_of(a.command, a.provider, a.model, a.system),
                 "family": orchestrator.family(a),
                 "command": " ".join(a.command),
+                "installed": bool(a.command) and shutil.which(a.command[0]) is not None,
                 "timeout": a.timeout,
                 "pending": sum(1 for t in tasks if t["queue"] == a.name and t["status"] == "pending"),
                 "working": sum(1 for t in tasks if t["agent"] == a.name and t["status"] == "sending") + console_working.get(a.name, 0),

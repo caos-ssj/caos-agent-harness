@@ -12,6 +12,8 @@ export interface Agent {
   model?: string | null
   family?: string | null
   command: string
+  /** Its command was found on this machine. Says nothing about quota or sign-in. */
+  installed?: boolean
   timeout: number
   pending: number
   working: number

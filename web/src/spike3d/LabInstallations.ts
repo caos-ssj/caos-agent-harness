@@ -1729,7 +1729,7 @@ function createTraceArchive(parent: T.Group, anchor: T.Vector3, shared: SharedLa
     ctx.fillText('TRACE ARCHIVE', 18, 34)
     ctx.fillStyle = '#EDEAE5'
     ctx.font = '700 32px "JetBrains Mono", monospace'
-    ctx.fillText(traceCount === null ? '—' : `${traceCount} regs`, 18, 82)
+    ctx.fillText(traceCount === null ? '—' : `${traceCount} kept`, 18, 82)
     ctx.fillStyle = novaPresent ? '#D8B4FE' : '#5CE1E6'
     ctx.font = '500 14px "JetBrains Mono", monospace'
     ctx.fillText(novaPresent ? 'NOVA READING' : 'IDLE', 18, 118)
@@ -2950,14 +2950,14 @@ function createCheckpoint1bInstallations(parent: T.Group, shared: SharedLabMater
     atCtx.font = '600 15px "JetBrains Mono", monospace'
     atCtx.fillText(
       projecting
-        ? (researchers.length ? `INVESTIGA: ${researchers.join(', ').toUpperCase()}` : 'SIMULATED PROJECTION')
+        ? (researchers.length ? `RESEARCH: ${researchers.join(', ').toUpperCase()}` : 'SIMULATED PROJECTION')
         : 'NO ACTIVE RESEARCH',
       14,
       54,
     )
     atCtx.fillStyle = '#DCD8D2'
     atCtx.font = '500 14px "JetBrains Mono", monospace'
-    atCtx.fillText(traceCount === null ? 'NO READING' : `${traceCount} TRACES ON RECORD`, 14, 80)
+    atCtx.fillText(traceCount === null ? 'NO READING' : `${traceCount} DELIVERIES KEPT`, 14, 80)
     atTex.needsUpdate = true
   }
   drawAnalysisScreen([], null, false)
