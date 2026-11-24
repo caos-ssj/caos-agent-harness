@@ -942,6 +942,7 @@ Object.assign(EN, {
   'CAOS · Entrega lista': 'CAOS · Delivery ready', 'No se pudo abrir ese proyecto': 'That project could not be opened', 'Repartir y revisar': 'Assign and review',
   'Tablero': 'Board', 'Equipo': 'Team', 'Sistema': 'System', 'Repartir': 'Assign', 'Laboratorio 3D': '3D lab', 'EJEC': 'RUN',
   'Todas': 'All', 'Copiar': 'Copy', 'modelos, router y servidores MCP': 'models, router and MCP servers', 'Conexiones y Suscripciones': 'Connections and subscriptions', 'Modelos Locales': 'Local models', 'Gates repo': 'Harness self-check', 'Gates Repo': 'Harness self-check', 'GATES REPO': 'HARNESS SELF-CHECK',
+  'Conexiones y Suscripciones (': 'Connections and subscriptions (', 'Modelos Locales (': 'Local models (',
   'Por revisar ·': 'To review ·', 'con clave activa': 'with an active key', 'Actualizar proveedores': 'Refresh providers',
   'Endpoint compatible con OpenAI o Anthropic (vLLM, LiteLLM, proxy)': 'Endpoint compatible with OpenAI or Anthropic (vLLM, LiteLLM, proxy)',
   'implementación, interfaz y arquitectura': 'implementation, interface and architecture', 'pruebas, verificación y cobertura': 'tests, verification and coverage',
