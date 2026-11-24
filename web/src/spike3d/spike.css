@@ -1427,3 +1427,4 @@
 .spike-stage:has(.spike-panel) .lab-zone { padding: 0 4px; }
 .spike-stage:has(.spike-panel) .lab-zone > div { flex-wrap: nowrap; gap: 4px; }
 .spike-stage:has(.spike-panel) .lab-equipment-bar button { padding: 4px 6px; gap: 4px; }
+.spike-stage:has(.spike-panel[data-wide='true']) .lab-equipment-bar { flex-wrap: wrap; }
