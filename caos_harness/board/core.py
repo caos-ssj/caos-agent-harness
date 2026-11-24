@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS transitions (t REAL, task_id INTEGER, frm TEXT, too T
 """
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")  # a newline would send half a message to a terminal; Ctrl-C would cut it
 BUSY_MS = 30_000   # how long a write waits for another connection to release the file
+SIDE_LABEL = re.compile(r"^\[(?:A/B MATCH · SIDE|TORNEO A/B · LADO) [AB]\]\s*")
 VERDICTS = ("verify", "ok", "superseded", "redo")
 
 
@@ -60,6 +61,7 @@ class SafeDispatchError(Exception):
 class Board:
     def __init__(self, path: str | Path = ":memory:", clock=time.time, trace=None):
         self.on_change = None  # optional callable, run after every committed write
+        self.skill_rules = None  # optional callable: name of a skill -> its rules as text, sent with the tasks that use it
         self.trace = trace  # optional traces.Trace: every transition and verdict is also written there as run "task:<id>"
         # One connection shared by the server threads, guarded by `self.lock`. Another process (the CLI, a second `serve`) may write the
         # same file: it gets BUSY_MS to finish before sqlite gives up with "database is locked".
@@ -133,13 +135,15 @@ class Board:
             return Assigned(False, "not_pending")
         if not dispatcher.is_idle(agent):
             return Assigned(False, "agent_busy")
-        text = row["text"]
+        text = SIDE_LABEL.sub("", row["text"])   # which side of an A/B match it is stays on the board: an agent that knows it is not compared blind
         if row["review"] == "redo" and row["review_note"]:  # what to fix goes first
             note = " ".join(CONTROL_RE.sub(" ", re.sub(r"\s*\n\s*", " | ", row["review_note"].strip())).split())   # several notes, one per line, travel as one line
             text = f"Returned by the reviewer, fix this and keep what was already right: {note} — Original task: {text}"
         crit = row["criteria"] if "criteria" in row.keys() else None
-        if row["skill"]:  # the pointer to the skill goes first, so the agent starts from the same rules every time
-            text = f"Load the skill '{row['skill']}' before starting. " + (f"Acceptance criteria: {crit}. " if crit else "") + f"Task: {text}"
+        if row["skill"]:  # the rules of the skill go first, so the agent starts from the same ones every time
+            rules = self.skill_rules(row["skill"]) if self.skill_rules else ""
+            head = f"{rules}\n\n" if rules else f"Load the skill '{row['skill']}' before starting. "   # no rules at hand: at least its name
+            text = head + (f"Acceptance criteria: {crit}. " if crit else "") + f"Task: {text}"
         elif crit:
             text = f"Acceptance criteria: {crit}. Task: {text}"
         with self._write():  # claim before sending: atomic, only one caller wins

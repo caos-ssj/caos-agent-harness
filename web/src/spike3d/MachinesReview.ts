@@ -132,6 +132,7 @@ export function createArchive(parent: T.Group, anchor: T.Vector3, shared: Machin
 
 export interface WallInput {
   events: readonly ActivityEvent[]
+  week?: readonly number[] | null
   runs: readonly OfficeOrchestration[]
   poses: Record<Queue, Pose>
   review: number | null
@@ -313,7 +314,7 @@ export function createWallRibbon(parent: T.Group, center: readonly [number, numb
     c.textAlign = 'left'
 
     title(2, 'EVENTS PER DAY', '#A78BFA')
-    const perDay = eventsPerDay(input.events, Date.now() / 1000)
+    const perDay = eventsPerDay(input.week ? input.week.map(ts => ({ ts })) : input.events, Date.now() / 1000)
     const top = Math.max(1, ...perDay)
     const x0 = third * 2 + 40, step = (third - 80) / 7, floor = H_PX - 84
     perDay.forEach((n, i) => {

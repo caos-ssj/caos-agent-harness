@@ -376,14 +376,16 @@ export function BrainConsole({ people, runs, links: history, stalled, onAgent, o
 
 type Screen = 'actividad' | 'red' | 'ritmo'
 
-export function WallConsole({ events, people, runs, review }: {
+export function WallConsole({ events, week, people, runs, review }: {
   events: readonly ActivityEvent[]
+  /** Every moment of the last days, when the engine counts them; the listed events stop at sixty. */
+  week?: readonly number[] | null
   people: Record<Queue, FigureState>
   runs: readonly OfficeOrchestration[]
   review: number | null
 }) {
   const [screen, setScreen] = useKept<Screen>('muro:pantalla', 'actividad')
-  const perDay = eventsPerDay(events, Date.now() / 1000)
+  const perDay = eventsPerDay(week ? week.map(ts => ({ ts })) : events, Date.now() / 1000)
   const top = Math.max(1, ...perDay)
   const links = delegations(runs)
   return (

@@ -23,7 +23,7 @@ from pathlib import Path
 
 from .board.core import Board, DispatchTimeout, SafeDispatchError
 from .router.route import choose, load_profiles, load_tiers
-from .skills import known
+from .skills import injection, known
 from .traces.store import Trace
 
 CONFIG = "harness.toml"
@@ -88,6 +88,8 @@ class Project:
             if self._board is None:
                 self.db.parent.mkdir(parents=True, exist_ok=True)
                 self._board = Board(self.db, trace=Trace(self.trace_path))
+                # Every agent receives the rules themselves: most of them have no copy of this project's SKILL.md to load by name
+                self._board.skill_rules = lambda name: injection(name, project_root=self.root)
             return self._board
 
 
@@ -309,10 +311,11 @@ def clean_terminal_output(text: str) -> str:
 
 class CommandDispatcher:
     """Runs the agent's command with the task on stdin. What it prints is kept until the board accepts the delivery."""
-    def __init__(self, project: Project, runner=subprocess.run, transport=None, cwd: Path | None = None, override: dict | None = None):
+    def __init__(self, project: Project, runner=subprocess.run, transport=None, cwd: Path | None = None, override: dict | None = None, note: str = ""):
         from .providers import http
         self.project, self.runner, self.outputs, self.transport = project, runner, {}, transport or http
         self.cwd = cwd   # where the command runs: the project folder, or an isolated checkout for a subtask that edits
+        self.note = note   # said after the task, such as the read-only instruction
         self.override = override or {}   # agent name -> Agent to run instead (the orchestrator asks its agent in a read-only form)
 
     def is_idle(self, agent: str) -> bool:
@@ -334,6 +337,8 @@ class CommandDispatcher:
                     self.project._busy.discard(agent)
 
     def _send(self, agent: str, text: str) -> None:
+        if self.note:
+            text = f"{text} ({self.note})"
         a = self.override.get(agent) or self.project.agents[agent]
         if a.provider:   # an API agent: call that provider, falling back cleanly if failover is enabled
             from . import providers
@@ -394,7 +399,7 @@ def add_task(p: Project, text: str, queue: str | None = None, skill: str | None 
              effort: str | None = None, research: bool = False) -> tuple[int, str, str]:
     """Returns (task id, queue, why). With `tier`, the router decides: the agent that runs the chosen system, or a person.
     `effort` is refused when the agent that gets the task has no way to take it: it is never stored as a setting that does nothing."""
-    if skill and not known(skill):
+    if skill and not known(skill, project_root=p.root):
         raise ConfigError(f"unknown skill: {skill}")
     if effort:
         from .providers import EFFORTS
@@ -430,12 +435,22 @@ def add_task(p: Project, text: str, queue: str | None = None, skill: str | None 
 
 
 def _for_task(p: Project, d, row, agent: str):
-    """The dispatcher one task is sent with: the given one, or a copy that asks the agent for the effort this task carries."""
-    eff = row["effort"] if "effort" in row.keys() else None
-    if not eff or not isinstance(d, CommandDispatcher) or agent not in p.agents or (d.override.get(agent) or p.agents[agent]).effort == eff:
+    """The dispatcher one task is sent with: the given one, or a copy that asks the agent for the effort this task carries and, for a
+    read-only task, runs the agent in its read-only form. An agent without an enforced form is told not to touch anything, which is
+    all that can be done for it: `readonly_enforced` says which ones those are."""
+    if not isinstance(d, CommandDispatcher) or agent not in p.agents:
         return d
     base = d.override.get(agent) or p.agents[agent]
-    return CommandDispatcher(p, d.runner, d.transport, cwd=d.cwd, override={**d.override, agent: replace(base, effort=eff)})
+    eff = row["effort"] if "effort" in row.keys() else None
+    want = replace(base, effort=eff) if eff and base.effort != eff else base
+    note = ""
+    if "research" in row.keys() and row["research"]:
+        from . import orchestrator
+        want = orchestrator.readonly_agent(want)
+        note = orchestrator.READONLY_NOTE
+    if want == base and not note:
+        return d
+    return CommandDispatcher(p, d.runner, d.transport, cwd=d.cwd, override={**d.override, agent: want}, note=note)
 
 
 def run_pending(p: Project, only: str | None = None, dispatcher: CommandDispatcher | None = None, max_workers: int = 4, on_active=None) -> list[dict]:

@@ -281,6 +281,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   const [providers, setProviders] = useState<ProvidersResponse | null>(null)
   const [lab, setLab] = useState<OfficeLab | null>(null)
   const [activityEvents, setActivityEvents] = useState<ActivityEvent[]>([])
+  const [week, setWeek] = useState<number[] | null>(null)
   // null = never reached. A number = the second the engine stopped answering
   const [lostAt, setLostAt] = useState<number | null>(null)
   const [everOnline, setEverOnline] = useState(false)
@@ -529,7 +530,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       }
       if (signal.status === 'fulfilled') setPresence(signal.value)
       if (labRes.status === 'fulfilled') setLab(labRes.value)
-      if (actRes.status === 'fulfilled') setActivityEvents(actRes.value.events ?? [])
+      if (actRes.status === 'fulfilled') { setActivityEvents(actRes.value.events ?? []); setWeek(actRes.value.week ?? null) }
       if (ovRes.status === 'fulfilled') {
         const nextOv = ovRes.value
         setOverview(nextOv)
@@ -726,6 +727,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       tasks,
       runningTaskIds: running,
       activityEvents: eventsToShow,
+      week: simMode && !shownEvents.length ? null : week,
+      stalledIds,
       lab,
       handoffPair: activeHandoff,
       runs: shownRuns ?? [],
@@ -1273,19 +1276,19 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                   />
                 )}
                 {activeInstrument === 'muro-curvo' && (
-                  <WallConsole events={roomEvents} people={effectivePeople} runs={shownRuns ?? []} review={data?.summary?.needs_you ?? null} />
+                  <WallConsole week={simMode && !shownEvents.length ? null : week} events={roomEvents} people={effectivePeople} runs={shownRuns ?? []} review={data?.summary?.needs_you ?? null} />
                 )}
                 {activeInstrument === 'local' && (
                   <LocalConsole providers={providers} servers={localServers} simulated={simMode || simLocalMode}
                     onSimulate={() => { if (simMode) { setSimMode(false); setSimLocalMode(false) } else setSimLocalMode(v => !v) }} onAsked={() => scene.current?.triggerTaskCreated('local')} />
                 )}
                 {activeInstrument === 'mesa-holografica' && (
-                  <MatchConsole tasks={tasks} agents={agentNames} stalled={stalledIds} blocked={writeBlock}
+                  <MatchConsole tasks={tasks} agents={agentNames} roster={data?.agents ?? []} skills={data?.skills ?? []} stalled={stalledIds} blocked={writeBlock}
                     prompt={abPrompt} onPrompt={setAbPrompt} onTray={openTray}
                     onLaunched={async pair => { pair.forEach(q => scene.current?.triggerTaskCreated(q)); await refreshBoard() }} />
                 )}
                 {activeInstrument === 'archivo' && (
-                  <ArchiveConsole tasks={tasks} blocked={writeBlock}
+                  <ArchiveConsole tasks={tasks} agents={agentNames} roster={data?.agents ?? []} blocked={writeBlock}
                     onAsked={async () => { scene.current?.triggerTaskCreated(readerSeat(agentNames) ?? 'person'); await refreshBoard() }}
                     onCompare={text => { setAbPrompt(text); openInstrument('mesa-holografica') }} />
                 )}
@@ -1296,7 +1299,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
           {/* Agent Technical Sheet ("Presentación técnica") with interactive portrait visor, real telemetry, direct task assignment & quick actions */}
           {panel === 'agent' && (
             <AgentCard key={agent} queue={agent} state={effectivePeople[agent]} tasks={tasks} running={byRunning} stalled={simMode ? [] : stalled}
-              links={links} blocked={writeBlock} simulated={simMode}
+              links={links} blocked={writeBlock} simulated={simMode} skills={data?.skills ?? []} agents={data?.agents ?? []}
               model={data?.agents.find(a => a.name === agent)?.model ?? data?.agents.find(a => a.name === agent)?.system ?? null}
               onFocus={() => scene.current?.focus(agent)} onTray={openTray} onStalled={() => openPanel('stalled')}
               onCreated={async id => { knownTaskIdsRef.current?.add(id); scene.current?.triggerTaskCreated(agent); await refreshBoard() }} />
@@ -1313,7 +1316,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
 
           {/* Plan Whiteboard Editable Panel */}
           {panel === 'whiteboard' && (
-            <PlanConsole plan={draftPlan} onPlan={setDraftPlan} agents={agentNames} blocked={writeBlock} busy={planBusy} message={planSaid}
+            <PlanConsole plan={draftPlan} onPlan={setDraftPlan} agents={agentNames} skills={data?.skills ?? []} blocked={writeBlock} busy={planBusy} message={planSaid}
               onPropose={() => void proposePlan()} onLaunch={() => void launchWhiteboardPlan()} />
           )}
 

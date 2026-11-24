@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import type { ModelDetail, ProvidersResponse, Task, TaskDetail, WorkspaceDiffResponse } from '../api'
+import type { Agent, ModelDetail, ProvidersResponse, SkillInfo, Task, TaskDetail, WorkspaceDiffResponse } from '../api'
 import { api, readerSeat, seatOptions } from './seats'
 import { cast, type Queue } from './Cast'
 import { age, agentName, compareText, digest, isReadOnly, matches, taskTitle, tookSeconds, type Match } from './labData'
 import type { LocalServerState } from './localState'
 import { useKept } from './kept'
+import { ExpertSelect, readOnlyNote } from './ExpertSelect'
 
 const STATE: Record<Task['state'], string> = {
   pending: 'Queued', person: 'Waits for a person', sending: 'Running', sent: 'Sent', to_review: 'To review',
@@ -33,10 +34,11 @@ function useDetails() {
 
 // --- Decision tray -----------------------------------------------------------------------
 
-type Verdict = 'ok' | 'redo' | 'superseded'
+type Verdict = 'ok' | 'redo' | 'verify' | 'superseded'
 const VERDICT: Record<Verdict, { label: string; done: string; key: string }> = {
   ok: { label: 'Accept', done: 'accepted', key: 'A' },
   redo: { label: 'Return', done: 'returned', key: 'R' },
+  verify: { label: 'Ask for proof', done: 'kept open until it is proved', key: 'V' },
   superseded: { label: 'No longer applies', done: 'closed as not applicable', key: 'X' },
 }
 
@@ -206,7 +208,7 @@ export function TrayConsole({ tasks, blocked, initialId, onDecided }: {
           </footer>
         </article>
       )}
-      <small className="lab-note lab-tray-help">J and K move · A, R or X choose · Enter confirms</small>
+      <small className="lab-note lab-tray-help">J and K move · A, R, V or X choose · Enter confirms</small>
     </div>
   )
 }
@@ -256,9 +258,11 @@ function Side({ label, task, detail, stalled, shared }: {
   )
 }
 
-export function MatchConsole({ tasks, agents, stalled, blocked, prompt, onPrompt, onLaunched, onTray }: {
+export function MatchConsole({ tasks, agents, roster = [], skills = [], stalled, blocked, prompt, onPrompt, onLaunched, onTray }: {
   tasks: readonly Task[]
   agents: ReadonlySet<string>
+  roster?: readonly Agent[]
+  skills?: readonly SkillInfo[]
   stalled: ReadonlySet<number>
   blocked: string | null
   prompt: string
@@ -272,6 +276,9 @@ export function MatchConsole({ tasks, agents, stalled, blocked, prompt, onPrompt
   const a = options.includes(keptA) ? keptA : options[0] ?? ''
   const b = options.includes(keptB) && keptB !== a ? keptB : options.find(o => o !== a) ?? ''
   const [readOnly, setReadOnly] = useKept('ab:lectura', true)
+  const [expert, setExpert] = useKept('ab:experto', '')
+  const skill = skills.some(s => s.name === expert) ? { skill: expert } : {}
+  const asked = readOnly ? readOnlyNote(roster, [a, b], agentName) : null
   const [armed, setArmed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
@@ -296,9 +303,9 @@ export function MatchConsole({ tasks, agents, stalled, blocked, prompt, onPrompt
     setSaid(null)
     let first: number | null = null
     try {
-      const left = await api.addTask({ text: `[A/B MATCH · SIDE A] ${text}`, queue: a, research: readOnly })
+      const left = await api.addTask({ text: `[A/B MATCH · SIDE A] ${text}`, queue: a, research: readOnly, ...skill })
       first = left.id
-      const right = await api.addTask({ text: `[A/B MATCH · SIDE B] ${text}`, queue: b, research: readOnly })
+      const right = await api.addTask({ text: `[A/B MATCH · SIDE B] ${text}`, queue: b, research: readOnly, ...skill })
       const started = await Promise.allSettled([api.runTask(left.id), api.runTask(right.id)])
       const failed = [left, right].filter((_, i) => started[i].status === 'rejected')
       setOpen(left.id)
@@ -336,10 +343,12 @@ export function MatchConsole({ tasks, agents, stalled, blocked, prompt, onPrompt
           </label>
         </div>
         <label className="tech-check"><input type="checkbox" checked={readOnly} onChange={e => setReadOnly(e.target.checked)} /> Read-only: they touch no files</label>
+        {asked && <small className="lab-note">{asked}</small>}
+        <ExpertSelect skills={skills} value={expert} onChange={setExpert} label="Both work as" />
         <div className="lab-actions">
           {same && <p role="status" data-ok={false}>Pick two different agents.</p>}
           {said && <p role="status" data-ok={said.ok}>{said.text}</p>}
-          {armed && <p>This creates and starts two real tasks: {agentName(a)} and {agentName(b)}, {readOnly ? 'read-only' : 'with write access'}. It spends quota.</p>}
+          {armed && <p>This creates and starts two real tasks: {agentName(a)} and {agentName(b)}, {readOnly ? (asked ? 'asked not to write' : 'read-only') : 'with write access'}. It spends quota.</p>}
           <button type="submit" className="btn-accept" data-testid="ab-launch-btn" disabled={busy || same || Boolean(blocked) || !prompt.trim()}>
             {busy ? 'Creating…' : armed ? 'Confirm' : 'Launch both…'}
           </button>
@@ -372,10 +381,11 @@ export function MatchConsole({ tasks, agents, stalled, blocked, prompt, onPrompt
 
 /** How many recent deliveries are read in full for the search; older ones are searched by their title. */
 const SEARCHED = 80
-const NO_AGENTS: ReadonlySet<string> = new Set()
 
-export function ArchiveConsole({ tasks, blocked, onAsked, onCompare }: {
+export function ArchiveConsole({ tasks, agents, roster = [], blocked, onAsked, onCompare }: {
   tasks: readonly Task[]
+  agents: ReadonlySet<string>
+  roster?: readonly Agent[]
   blocked: string | null
   onAsked: () => Promise<void>
   onCompare: (text: string) => void
@@ -384,7 +394,9 @@ export function ArchiveConsole({ tasks, blocked, onAsked, onCompare }: {
   const [onlyRead, setOnlyRead] = useKept('archivo:lectura', false)
   const [open, setOpen] = useKept<number | null>('archivo:abierta', null)
   const [question, setQuestion] = useKept('archivo:pregunta', '')
-  const reader = readerSeat(NO_AGENTS)
+  // A reader that is really held to reading, if the project has one
+  const reader = seatOptions(agents).find(o => roster.find(r => r.name === o)?.readonly_enforced) ?? readerSeat(agents)
+  const asked = reader ? readOnlyNote(roster, [reader], agentName) : null
   const readerName = reader ? agentName(reader) : 'an agent'
   const [armed, setArmed] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -477,7 +489,7 @@ export function ArchiveConsole({ tasks, blocked, onAsked, onCompare }: {
         </label>
         <div className="lab-actions">
           {said && <p role="status" data-ok={said.ok}>{said.text}</p>}
-          {armed && <p>{readerName} will receive a real read-only task and start now. It spends quota.</p>}
+          {armed && <p>{readerName} will receive a real task, {asked ? 'asked not to write' : 'read-only'}, and start now. It spends quota.</p>}
           <button type="submit" className="btn-accept" disabled={busy || Boolean(blocked) || !reader || !question.trim()}>{busy ? 'Sending…' : armed ? 'Confirm' : `Ask ${readerName}…`}</button>
           {armed && <button type="button" onClick={() => setArmed(false)}>Cancel</button>}
           {blocked && <small className="lab-note">{blocked}</small>}

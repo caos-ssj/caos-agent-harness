@@ -718,7 +718,8 @@ class Api:
         return out
 
     def metrics_snapshot(self, scope: str = "project") -> dict:
-        return team_ops.metrics_payload(self.p, scope, app_reports())
+        own = self.p.root / "reports"   # the figures of the project when it has its own, the same file `office_lab` reads
+        return team_ops.metrics_payload(self.p, scope, own if (own / "validation" / "mutation.md").is_file() else app_reports())
 
     def metrics_demote(self, body: dict) -> dict:
         return team_ops.metrics_demote(self.p, body)
@@ -1475,6 +1476,7 @@ class Api:
                 "pending": sum(1 for t in tasks if t["queue"] == a.name and t["status"] == "pending"),
                 "working": sum(1 for t in tasks if t["agent"] == a.name and t["status"] == "sending") + console_working.get(a.name, 0),
                 "test": orchestrator.family(a) is None,   # a plain command (cat, a script): a test engine, hidden from the pickers until it has work
+                "readonly_enforced": orchestrator.readonly_enforced(a),   # False: a read-only task is only asked not to touch anything
                 "effort": a.effort,
                 "effort_support": dict(zip(("supported", "reason"), providers.effort_support(a.command, a.provider))),
             }

@@ -22,13 +22,15 @@ const rackX = (i: number) => -7.55 + i * .74
 export interface RackModule { name: string; model: string; working: number; pending: number; needsYou: boolean }
 
 /** The agents that reach a model outside this machine; local ones live in the local room. */
-export function rackModules(agents: readonly Agent[], poses: Record<Queue, Pose>): RackModule[] {
+export function rackModules(agents: readonly Agent[], poses: Record<Queue, Pose>, tasks: readonly Task[] = [], stalled: ReadonlySet<number> = new Set()): RackModule[] {
+  // Claimed long ago with nobody running it is not work
+  const dead = (name: string) => tasks.filter(t => stalled.has(t.id) && t.agent === name).length
   return agents
     .filter(a => a.name !== 'person' && !LOCAL_AGENTS.has(a.name))
     .slice(0, MODULES)
     .map(a => ({
       name: agentName(a.name), model: a.model ?? a.provider ?? (a.test ? 'plain command' : 'model not set'),
-      working: a.working, pending: a.pending, needsYou: poses[a.name as Queue] === 'attention',
+      working: Math.max(0, a.working - dead(a.name)), pending: a.pending, needsYou: poses[a.name as Queue] === 'attention',
     }))
 }
 
@@ -467,11 +469,11 @@ export function createFlights(parent: T.Group, from: T.Vector3, local: T.Vector3
       pulses.push({ target: targetOf(queue), at: clock })
       if (pulses.length > 4) pulses.shift()
     },
-    update(elapsed: number, tasks: readonly Task[], runningIds: ReadonlySet<number>, simVista: string | null, reducedMotion: boolean) {
+    update(elapsed: number, tasks: readonly Task[], runningIds: ReadonlySet<number>, stalled: ReadonlySet<number>, simVista: string | null, reducedMotion: boolean) {
       clock = elapsed
       n = 0
       const running: { id: number; target: Queue | 'local' }[] = tasks
-        .filter(t => t.status === 'sending' || runningIds.has(t.id)).slice(0, MAX_FLIGHTS).map(t => ({ id: t.id, target: targetOf(t.queue) }))
+        .filter(t => runningIds.has(t.id) || (t.status === 'sending' && !stalled.has(t.id))).slice(0, MAX_FLIGHTS).map(t => ({ id: t.id, target: targetOf(t.queue) }))
       if (simVista && simVista !== 'live' && !running.length) queues.forEach((q, i) => { if (q !== 'person') running.push({ id: i * 7, target: q }) })
       for (const { id, target } of running) {
         const t = reducedMotion ? .55 : (elapsed * .16 + id * .37) % 1

@@ -645,6 +645,8 @@ export interface LabInstallationsUpdate {
   agents: readonly Agent[]
   runningIds: ReadonlySet<number>
   events: ActivityEvent[]
+  week: readonly number[] | null
+  stalledIds: ReadonlySet<number>
   lab: OfficeLab | null
   poses: Record<Queue, Pose>
   tv: WallTVInput
@@ -724,7 +726,7 @@ export function createLabInstallations(
       landingPulse.trigger()
     },
     update(input: LabInstallationsUpdate) {
-      flights.update(input.elapsed, input.tasks, input.runningIds, input.simVista, input.reducedMotion)
+      flights.update(input.elapsed, input.tasks, input.runningIds, input.stalledIds, input.simVista, input.reducedMotion)
       landingPulse.update(input.elapsed, input.simVista, input.reducedMotion)
       genome.update(input.elapsed, input.lab, input.reducedMotion)
       oscilloscope.update(input.elapsed, input.events, input.poses, input.reducedMotion)
@@ -735,10 +737,10 @@ export function createLabInstallations(
       reactor.update(input.elapsed, input.tv.running, input.tv.pending, input.reducedMotion)
       arena.update(input.elapsed, input.tasks, input.reducedMotion)
       wall.update(input.elapsed, {
-        events: input.events, runs: input.runs, poses: input.poses, review: input.tv.review,
+        events: input.events, week: input.week, runs: input.runs, poses: input.poses, review: input.tv.review,
         running: input.tv.running, queued: input.tv.pending, reducedMotion: input.reducedMotion,
       }, input.quality.tvUpdateSec)
-      racks.update(input.elapsed, rackModules(input.agents, input.poses), input.reducedMotion)
+      racks.update(input.elapsed, rackModules(input.agents, input.poses, input.tasks, input.stalledIds), input.reducedMotion)
       capsules.update(input.elapsed, input.poses, activeSeats(), input.reducedMotion)
       river.update(input.elapsed, input.tv.running, input.phase === 'día', input.reducedMotion)
       steam.update(input.elapsed, input.reducedMotion)

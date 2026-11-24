@@ -17,6 +17,8 @@ export interface Agent {
   timeout: number
   pending: number
   working: number
+  /** False: a read-only task is only asked not to touch anything, this agent has no read-only form to enforce. */
+  readonly_enforced?: boolean
   /** A plain command, not an AI agent: kept out of the pickers unless it has work. */
   test?: boolean
   /** The effort written for this agent in harness.toml, or null for the tool's own default. */
@@ -395,6 +397,8 @@ export interface ActivityEvent {
 
 export interface ActivityResponse {
   events: ActivityEvent[]
+  /** When everything of the last days happened, beyond the listed events. */
+  week?: number[]
   summary: { needs_you: number; running: number; pending: number; to_review: number; with_person: number; closed: number }
 }
 

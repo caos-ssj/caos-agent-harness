@@ -67,6 +67,8 @@ export type SceneState = {
   agents?: readonly Agent[]
   runningTaskIds?: ReadonlySet<number>
   activityEvents?: ActivityEvent[]
+  week?: readonly number[] | null
+  stalledIds?: ReadonlySet<number>
   lab?: OfficeLab | null
   handoffPair?: HandoffPair | null
   runs?: OfficeOrchestration[]
@@ -507,7 +509,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
 
   const isBalconyDest = (d: Destination) => d === 'balcony_seat' || d === 'balcony_seat2' || d === 'balcony_rail' || d === 'sleep'
   const isLifeDest = (d: Destination) => isBalconyDest(d) || isMachineDest(d) || isChatDest(d)
-  const canRoam = (pose: Pose) => pose === 'idle' || pose === 'attention'
+  const canRoam = (pose: Pose) => pose === 'idle'   // whoever needs you stays where you can find them
 
   function go(seat: Seat, to: Destination, snap = false) {
     const handoffPair = latestState.handoffPair ?? null
@@ -1244,6 +1246,8 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       runningIds: latestState.runningTaskIds ?? emptyTaskIds,
       screenDetail: camera.position.distanceToSquared(room.tvAnchor.position) < 13.2 ** 2,
       events: latestState.activityEvents ?? [],
+      week: latestState.week ?? null,
+      stalledIds: latestState.stalledIds ?? emptyTaskIds,
       lab: latestState.lab ?? null,
       poses: posesByQueue,
       tv: {

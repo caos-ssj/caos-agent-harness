@@ -45,6 +45,11 @@ describe('hung racks', () => {
     expect(modules.map(m => m.model)).toEqual(['m1', 'plain command'])
     expect(modules[0].needsYou).toBe(true)
   })
+  it('does not count as work what nobody is running', () => {
+    const dead = [task({ id: 7, agent: 'claude', status: 'sending', state: 'sending' })]
+    expect(rackModules([agent({ working: 1 })], poses, dead, new Set([7]))[0].working).toBe(0)
+    expect(rackModules([agent({ working: 1 })], poses, dead, new Set())[0].working).toBe(1)
+  })
   it('never shows more than six', () => {
     expect(rackModules(Array.from({ length: 9 }, (_, i) => agent({ name: `a${i}` })), poses)).toHaveLength(6)
   })

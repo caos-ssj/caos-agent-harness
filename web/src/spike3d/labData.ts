@@ -26,7 +26,7 @@ export function channelOf(ev: ActivityEvent): BusChannel {
 const DAY = 86400
 
 /** Events per calendar day of the viewer, oldest first. Days without events stay at zero. */
-export function eventsPerDay(events: readonly ActivityEvent[], nowSec: number, days = 7): number[] {
+export function eventsPerDay(events: readonly Pick<ActivityEvent, 'ts'>[], nowSec: number, days = 7): number[] {
   const day = (ts: number) => Math.floor((ts - new Date(ts * 1000).getTimezoneOffset() * 60) / DAY)
   const today = day(nowSec)
   const out = new Array<number>(days).fill(0)

@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react'
-import type { Task } from '../api'
+import type { Agent, SkillInfo, Task } from '../api'
 import { api, toAgent } from './seats'
 import { BRAIN_REGIONS } from './Brain'
 import { cast, poses, type FigureState, type Queue } from './Cast'
 import { agentName, taskTitle, type AgentLink } from './labData'
 import { useKept } from './kept'
+import { ExpertSelect, readOnlyNote } from './ExpertSelect'
 
 /** What you can decide about an agent: its state, what it owes you, what it is doing and what to ask next. */
-export function AgentCard({ queue, state, model, tasks, running, stalled, links, blocked, simulated, onFocus, onTray, onStalled, onCreated }: {
+export function AgentCard({ queue, state, model, tasks, running, stalled, links, blocked, simulated, skills = [], agents = [], onFocus, onTray, onStalled, onCreated }: {
   queue: Queue
   state: FigureState
   model: string | null
@@ -17,6 +18,8 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
   links: readonly AgentLink[]
   blocked: string | null
   simulated: boolean
+  skills?: readonly SkillInfo[]
+  agents?: readonly Agent[]
   onFocus: () => void
   onTray: (id: number | null) => void
   onStalled: () => void
@@ -32,10 +35,27 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
   const gave = links.filter(l => l.from === queue)
   const got = links.filter(l => l.to === queue)
   const [draft, setDraft] = useKept(`agent:${queue}`, '')
+  const [expert, setExpert] = useKept(`experto:${queue}`, '')
   const [readOnly, setReadOnly] = useState(true)
+  const [next, setNext] = useState(false)
   const [busy, setBusy] = useState(false)
   const [armed, setArmed] = useState(false)
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
+  const asked = readOnly ? readOnlyNote(agents, [queue], agentName) : null
+  const skill = skills.some(s => s.name === expert) ? expert : ''
+  const first = waiting[0] ? waiting.reduce((a, b) => ((b.position ?? b.id) < (a.position ?? a.id) ? b : a)) : null
+
+  async function runNext() {
+    if (!first || busy || blocked) return
+    if (!next) return setNext(true)
+    setNext(false)
+    setBusy(true)
+    const started = await api.runTask(first.id).then(() => true, () => false)
+    setSaid({ ok: started, text: started ? `${member.name} started task #${first.id}.` : `Task #${first.id} did not start: still queued.` })
+    await onCreated(first.id).catch(() => undefined)
+    setBusy(false)
+  }
+
   const color = state.pose === 'attention' ? '#FFB000' : member.accent
 
   async function send(event: FormEvent, run = false) {
@@ -47,7 +67,7 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
     setBusy(true)
     setSaid(null)
     try {
-      const out = await api.addTask({ text, queue, research: readOnly })
+      const out = await api.addTask({ text, queue, research: readOnly, ...(skill ? { skill } : {}) })
       setDraft('')
       const started = run && await api.runTask(out.id).then(() => true, () => false)
       setSaid(run
@@ -84,6 +104,10 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
       )}
       <div className="tech-sheet-actions">
         {review.length > 0 && <button type="button" className="btn-accept" onClick={() => onTray(review[0].id)}>Decide {review.length}</button>}
+        {first && queue !== 'person' && (
+          <button type="button" data-testid="run-next" disabled={busy || Boolean(blocked)} onClick={() => void runNext()}
+            title={taskTitle(first.text)}>{next ? `Confirm: run #${first.id}` : `Run next (#${first.id})…`}</button>
+        )}
         {stuck.length > 0 && <button type="button" onClick={onStalled}>View no response</button>}
         <button type="button" onClick={onFocus}>Go to desk</button>
       </div>
@@ -92,10 +116,12 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
           <label>New task for {member.name}
             <textarea value={draft} onChange={e => setDraft(e.target.value)} required />
           </label>
+          <ExpertSelect skills={skills} value={skill} onChange={setExpert} label={`${member.name} works as`} />
           <label className="tech-check"><input type="checkbox" checked={readOnly} onChange={e => setReadOnly(e.target.checked)} /> Read-only research</label>
+          {asked && <small className="lab-note" data-testid="readonly-asked">{asked}</small>}
           <div className="lab-actions">
             {(blocked || said) && <p role="status" data-ok={blocked ? false : said!.ok}>{blocked ?? said!.text}</p>}
-            {armed && <p>{member.name} will start now{readOnly ? ', read-only' : ' and may write files'}. It spends quota.</p>}
+            {armed && <p>{member.name} will start now{skill ? ` as ${skill}` : ''}{readOnly ? (asked ? ', asked not to write' : ', read-only') : ' and may write files'}. It spends quota.</p>}
             <button type="button" className="btn-accept" disabled={busy || Boolean(blocked) || !draft.trim()} onClick={e => void send(e as unknown as FormEvent, true)}>{busy ? 'Sending…' : armed ? 'Confirm run' : 'Run now…'}</button>
             {armed
               ? <button type="button" onClick={() => setArmed(false)}>Cancel</button>

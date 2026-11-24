@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { OrchestrationPlan, OrchestrationSubtask } from '../api'
+import type { OrchestrationPlan, OrchestrationSubtask, SkillInfo } from '../api'
+import { ExpertSelect } from './ExpertSelect'
 import { cast, type Queue } from './Cast'
 import { Explainer, PlanGraph } from './InstrumentConsole'
 import { agentName } from './labData'
@@ -34,10 +35,11 @@ export function withoutSubtask(subtasks: readonly OrchestrationSubtask[], id: st
   return subtasks.filter(s => s.id !== id).map(s => ({ ...s, depends_on: s.depends_on.filter(d => d !== id) }))
 }
 
-export function PlanConsole({ plan, onPlan, agents, blocked, busy, message, onPropose, onLaunch }: {
+export function PlanConsole({ plan, onPlan, agents, skills = [], blocked, busy, message, onPropose, onLaunch }: {
   plan: OrchestrationPlan
   onPlan: (next: OrchestrationPlan) => void
   agents: ReadonlySet<string>
+  skills?: readonly SkillInfo[]
   /** Why nothing can be sent right now, or null. */
   blocked: string | null
   busy: boolean
@@ -86,6 +88,19 @@ export function PlanConsole({ plan, onPlan, agents, blocked, busy, message, onPr
           <label>What it must prove
             <input type="text" value={sub.criteria} onChange={e => editSub(sub.id, { criteria: e.target.value })} aria-label={`Criteria of subtask ${i + 1}`} />
           </label>
+          <ExpertSelect skills={skills} value={sub.skill ?? ''} onChange={name => editSub(sub.id, { skill: name || null })} label="Works as" />
+          {i > 0 && (
+            <fieldset className="lab-waits">
+              <legend>Waits for</legend>
+              {plan.subtasks.slice(0, i).map((before, j) => (
+                <label key={before.id} className="tech-check">
+                  <input type="checkbox" checked={sub.depends_on.includes(before.id)}
+                    onChange={e => editSub(sub.id, { depends_on: e.target.checked ? [...sub.depends_on, before.id] : sub.depends_on.filter(d => d !== before.id) })} />
+                  {' '}{before.title || `Subtask ${j + 1}`}
+                </label>
+              ))}
+            </fieldset>
+          )}
           <div className="spike-subtask-meta">
             <select value={sub.agent} onChange={e => editSub(sub.id, { agent: e.target.value })} aria-label={`Agent of subtask ${i + 1}`}>
               {options.map(q => <option key={q} value={q}>{agentName(q)}</option>)}

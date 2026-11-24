@@ -738,7 +738,8 @@ class OrchestrationRun:
                 s["note"] = (s["note"] + " · " if s["note"] else "") + (f"read-only by instruction only: {s['agent']} has no read-only "
                                                                       "form the harness can enforce, and it runs in the project folder")
             text = s["task"] + (f" ({READONLY_NOTE})" if s["mode"] == "readonly" else "")   # the task first: the board shows its first words
-            s["task_id"] = b.add(text, queue=s["agent"], skill=s["skill"], parent_id=self.parent_id, criteria=s["criteria"] or None, worktree_key=key)
+            s["task_id"] = b.add(text, queue=s["agent"], skill=s["skill"], parent_id=self.parent_id, criteria=s["criteria"] or None, worktree_key=key,
+                                 research=s["mode"] == "readonly")   # returned for a fix, it goes out read-only again
             self.project._reserved.add(s["task_id"])
         with self._lock:
             self._changed()
