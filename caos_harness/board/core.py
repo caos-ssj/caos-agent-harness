@@ -24,7 +24,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -76,7 +76,7 @@ class Board:
         written by an older version. Idempotent: only what is missing is added. A task with no `position` is ordered by its id."""
         have = {r[1] for r in self.conn.execute("PRAGMA table_info(tasks)").fetchall()}
         for col, kind in (("parent_id", "INTEGER"), ("criteria", "TEXT"), ("worktree_key", "TEXT"),
-                          ("position", "REAL"), ("effort", "TEXT")):
+                          ("position", "REAL"), ("effort", "TEXT"), ("research", "INTEGER NOT NULL DEFAULT 0")):
             if col not in have:
                 self.conn.execute(f"ALTER TABLE tasks ADD COLUMN {col} {kind}")
         self.conn.commit()
@@ -113,7 +113,7 @@ class Board:
             self.trace.event(f"task:{task_id}", "board", "transition", agent or "", too, f"from:{frm}" if frm else "")
 
     def add(self, text: str, queue: str | None = None, skill: str | None = None, parent_id: int | None = None,
-            criteria: str | None = None, worktree_key: str | None = None, effort: str | None = None) -> int:
+            criteria: str | None = None, worktree_key: str | None = None, effort: str | None = None, research: bool = False) -> int:
         """`skill` names the role skill the agent must load first (see `caos_harness.skills`). `parent_id` groups a subtask under the task
         that split it; `criteria` is what the delivery must demonstrate; `worktree_key` names the isolated checkout it works in;
         `effort` (low, medium or high) is how hard its agent is asked to think, where the agent's tool takes that setting."""
@@ -122,12 +122,12 @@ class Board:
             raise ValueError("empty task")
         criteria = " ".join(CONTROL_RE.sub(" ", criteria or "").split()) or None
         with self._write():
-            cur = self.conn.execute("INSERT INTO tasks (text, created, queue, skill, parent_id, criteria, worktree_key, effort) VALUES (?,?,?,?,?,?,?,?)",
-                                    (text, self.clock(), queue, skill, parent_id, criteria, worktree_key, effort or None))
+            cur = self.conn.execute("INSERT INTO tasks (text, created, queue, skill, parent_id, criteria, worktree_key, effort, research) VALUES (?,?,?,?,?,?,?,?,?)",
+                                    (text, self.clock(), queue, skill, parent_id, criteria, worktree_key, effort or None, int(research)))
             self._move(cur.lastrowid, "", "pending")
         return cur.lastrowid
 
-    def assign(self, task_id: int, agent: str, dispatcher: Dispatcher) -> Assigned:
+    def assign(self, task_id: int, agent: str, dispatcher: Dispatcher, on_active: Callable[[int, bool], None] | None = None) -> Assigned:
         row = self.get(task_id)
         if not row or row["status"] != "pending":
             return Assigned(False, "not_pending")
@@ -149,7 +149,16 @@ class Board:
                 self._move(task_id, "pending", "sending", agent)
         if not claimed:
             return Assigned(False, "not_pending")
+        def notify_active(active: bool) -> None:
+            # A UI observer must never decide whether a dispatch succeeds.
+            if on_active:
+                try:
+                    on_active(task_id, active)
+                except Exception:
+                    pass
+
         try:
+            notify_active(True)
             dispatcher.send(agent, text)
         except DispatchTimeout:
             return Assigned(False, "dispatch_unconfirmed")  # stays in `sending`: resending could duplicate the work
@@ -158,6 +167,8 @@ class Board:
                 self.conn.execute("UPDATE tasks SET status='pending', agent=NULL WHERE id=? AND status='sending'", (task_id,))
                 self._move(task_id, "sending", "pending", agent)
             return Assigned(False, f"dispatch_failed:{e}" if isinstance(e, SafeDispatchError) else f"dispatch_failed:{type(e).__name__}")
+        finally:
+            notify_active(False)
         with self._write():
             self.conn.execute("UPDATE tasks SET status='sent', review=NULL, result=NULL WHERE id=? AND status='sending'", (task_id,))
             self._move(task_id, "sending", "sent", agent)

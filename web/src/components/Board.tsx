@@ -26,9 +26,19 @@ import { useFresh } from '../hooks'
 import { FamilyEmblem } from '../emblems'
 import { useRunOverview } from '../runData'
 import { steps } from './RunView'
+import { OfficeMap, officeTitle } from './OfficeMap'
 import { exportJson, exportMarkdown } from '../exportTrace'
+import { openLab3DInBrowser } from '../desktop'
+
+function deliverySummary(result: string): string {
+  const first = result.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s/)[0] || result
+  if (first.length <= 90) return first
+  const cut = first.slice(0, 87).replace(/\s+\S*$/, '').trimEnd()
+  return `${cut || first.slice(0, 87)}…`
+}
 
 interface BoardProps {
+  office?: boolean
   router: RouterResponse | null
   state: StateResponse | null
   selectedId: number | null
@@ -53,6 +63,7 @@ function extractDiffBlocks(text?: string | null): string {
 }
 
 export const Board: React.FC<BoardProps> = ({
+  office = false,
   router: _router,
   state,
   selectedId,
@@ -66,6 +77,8 @@ export const Board: React.FC<BoardProps> = ({
   scope: boardScope = 'project',
   onOpenWorkspaceTask,
 }) => {
+  const [officeTab, setOfficeTab] = useState<'repartir' | 'review'>('repartir')
+  const [officePanel, setOfficePanel] = useState(false)
   const [layout, setLayout] = useState<'list' | 'kanban'>(() => {
     try { return localStorage.getItem('caos_board_layout') === 'kanban' ? 'kanban' : 'list' } catch { return 'list' }
   })
@@ -74,11 +87,18 @@ export const Board: React.FC<BoardProps> = ({
   const [globalBoard, setGlobalBoard] = useState<GlobalBoardResponse | null>(null)
   const [showNew, setShowNew] = useState(false)
   const [newText, setNewText] = useState('')
+  const [newResearch, setNewResearch] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [createdId, setCreatedId] = useState<number | null>(null)
   const [newQueue, setNewQueue] = useState('')
   const [detail, setDetail] = useState<TaskDetail | null>(null)
   const [detailTab, setDetailTab] = useState<'delivery' | 'diff' | 'trace'>('delivery')
   const [wsDiff, setWsDiff] = useState('')
+  const [diffError, setDiffError] = useState(false)
+  const [diffLoading, setDiffLoading] = useState(false)
+  const [diffAttempt, setDiffAttempt] = useState(0)
   const [note, setNote] = useState('')
+  const [keyboardVerdict, setKeyboardVerdict] = useState<'ok' | 'redo' | null>(null)
   const [notes, setNotes] = useState<ReviewNote[]>([])       // inline notes on the delivery and on diff lines: they leave together, as one return
   const [focusNote, setFocusNote] = useState<number | null>(null)
   const noteSeq = useRef(0)
@@ -92,6 +112,8 @@ export const Board: React.FC<BoardProps> = ({
   const [starting, setStarting] = useState<Set<number>>(() => new Set())              // "Run now" pressed, the board has not answered yet
   const [flash, setFlash] = useState<{ kind: 'ok' | 'redo' | 'verify' | 'superseded'; id: number; n: number } | null>(null)
   const noteRef = useRef<HTMLInputElement>(null)
+  const officeNoteRef = useRef<HTMLTextAreaElement>(null)
+  const focusNoteInput = () => (office ? officeNoteRef.current : noteRef.current)?.focus()
   const deliveredRef = useRef<HTMLPreElement>(null)
 
   const tasks = state?.tasks ?? []
@@ -112,7 +134,7 @@ export const Board: React.FC<BoardProps> = ({
     const t = window.setInterval(load, 10000)
     return () => { alive = false; window.clearInterval(t) }
   }, [boardScope])
-  useEffect(() => { setNote(''); setNotes([]); setFocusNote(null); setErr(null); setDetailTab('delivery') }, [selectedId])
+  useEffect(() => { setKeyboardVerdict(null); setNote(''); setNotes([]); setFocusNote(null); setErr(null); setDetailTab('delivery') }, [selectedId])
   useEffect(() => {
     if (!flash) return
     const t = window.setTimeout(() => setFlash(null), 3200)
@@ -125,13 +147,21 @@ export const Board: React.FC<BoardProps> = ({
   }, [movedId])
   useEffect(() => {
     if (selectedId == null) { setDetail(null); return }
-    api.getTask(selectedId).then(setDetail).catch((e) => setErr(e.message))
+    let active = true
+    setDetail(null)
+    api.getTask(selectedId).then((d) => { if (active) setDetail(d) }).catch((e) => { if (active) setErr(e.message) })
+    return () => { active = false }
   }, [selectedId, sel?.state, sel?.review, sel?.delivered])
   useEffect(() => {
-    if (selectedId != null && detailTab === 'diff') {
-      api.getWorkspaceDiff(sel?.worktree_key || undefined).then((d) => setWsDiff(d.diff || '')).catch(() => setWsDiff(''))
-    }
-  }, [selectedId, detailTab, sel?.worktree_key])
+    setWsDiff('')
+    setDiffError(false)
+    setDiffLoading(false)
+    if (selectedId == null || detailTab !== 'diff' || !sel?.worktree_key) return
+    let active = true
+    setDiffLoading(true)
+    api.getTaskDiff(selectedId).then((d) => { if (active) setWsDiff(d.diff || '') }).catch(() => { if (active) setDiffError(true) }).finally(() => { if (active) setDiffLoading(false) })
+    return () => { active = false }
+  }, [selectedId, detailTab, sel?.worktree_key, diffAttempt])
 
   const switchLayout = (next: 'list' | 'kanban') => {
     setLayout(next)
@@ -140,6 +170,7 @@ export const Board: React.FC<BoardProps> = ({
 
   const rows = useMemo(() => {
     const pick = (t: Task) =>
+      office && officeTab === 'review' ? t.state === 'to_review' || t.state === 'verify' :
       filter === 'needs' ? NEEDS.has(t.state)
         : filter === 'person' ? t.state === 'person'
           : filter === 'review' ? t.state === 'to_review' || t.state === 'verify'
@@ -149,9 +180,9 @@ export const Board: React.FC<BoardProps> = ({
     const inScope = (t: Task) => scope === 'all' || group(t) === scope
     // Tasks that wait to be sent are listed in the order they will run (their place in the queue); everything else, newest first.
     const waiting = (t: Task) => t.state === 'pending' || t.state === 'person'
-    const order = (a: Task, b: Task) => (waiting(a) && waiting(b) && a.state === b.state ? (a.position ?? a.id) - (b.position ?? b.id) || a.id - b.id : byNeed(a, b))
+    const order = (a: Task, b: Task) => (waiting(a) && waiting(b) && a.state === b.state ? (a.position ?? a.id) - (b.position ?? b.id) || a.id - b.id : office && officeTab === 'review' ? ((a.state === 'to_review' ? 0 : 1) - (b.state === 'to_review' ? 0 : 1) || (a.sent_at ?? a.created) - (b.sent_at ?? b.created)) : byNeed(a, b))
     return [...tasks].filter(pick).filter(hit).filter(inScope).sort(order)
-  }, [tasks, filter, q, scope])
+  }, [tasks, filter, q, scope, office, officeTab])
 
   /** The tasks of one queue that have not been sent, in the order they will run. */
   const laneOf = (queue: string) => tasks.filter((t) => t.status === 'pending' && t.queue === queue).sort((a, b) => (a.position ?? a.id) - (b.position ?? b.id) || a.id - b.id)
@@ -169,6 +200,13 @@ export const Board: React.FC<BoardProps> = ({
     return `${ready}/${k.length} listas`
   }
 
+  const officeReviewRows = useMemo(() => {
+    const term = q.trim().toLowerCase()
+    return tasks.filter(t => (t.state === 'to_review' || t.state === 'verify') &&
+      (!term || t.text.toLowerCase().includes(term) || String(t.id) === term.replace(/^#/, '') || t.queue.toLowerCase().includes(term)) &&
+      (scope === 'all' || group(t) === scope))
+      .sort((a, b) => (a.state === 'to_review' ? 0 : 1) - (b.state === 'to_review' ? 0 : 1) || (a.sent_at ?? a.created) - (b.sent_at ?? b.created))
+  }, [tasks, q, scope])
   const openRows = useMemo(() => rows.filter((t) => !CLOSED.has(t.state)), [rows])
   const closedRows = useMemo(() => rows.filter((t) => CLOSED.has(t.state)), [rows])
   const freshIds = useFresh(openRows.map((t) => t.id))
@@ -185,7 +223,7 @@ export const Board: React.FC<BoardProps> = ({
     const full = (quickReason || composeReason(note, notes)).trim()
     if ((v === 'redo' || v === 'ok') && !full) {
       setErr(v === 'ok' ? 'Indica un motivo breve para aceptar.' : 'Indica qué corregir al devolver.')
-      noteRef.current?.focus()
+      focusNoteInput()
       return
     }
     if (full.length > NOTE_MAX || full.split('\n').length > NOTE_LINES_MAX) {
@@ -209,36 +247,45 @@ export const Board: React.FC<BoardProps> = ({
     }
   }
 
+  useEffect(() => { if (office && selectedId != null) setOfficePanel(true) }, [office, selectedId])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || isSpecialKey(e)) return
-      const i = openRows.findIndex((t) => t.id === selectedId)
-      if (e.key === 'j') { const n = openRows[Math.min(openRows.length - 1, i + 1)]; if (n) onSelect(n.id) }
-      else if (e.key === 'k') { const n = openRows[Math.max(0, i - 1)]; if (n) onSelect(n.id) }
-      else if (e.key === 'n') { e.preventDefault(); setShowNew(true) }
-      else if (e.key === 'a' && sel && (sel.state === 'to_review' || sel.state === 'verify')) { void verdict(sel.id, 'ok', 'Revisado con j/k/a') }
-      else if (e.key === 'r' && sel && (sel.state === 'to_review' || sel.state === 'verify')) { e.preventDefault(); noteRef.current?.focus() }
+      if (office && e.key.toLowerCase() === 'f') { e.preventDefault(); if (document.fullscreenElement) void document.exitFullscreen?.(); else void document.documentElement.requestFullscreen?.(); return }
+      if (office && (e.key === 'j' || e.key === 'k')) { setOfficeTab('review'); setOfficePanel(true) }
+      const keyboardRows = office ? officeReviewRows : openRows
+      const i = keyboardRows.findIndex((t) => t.id === selectedId)
+      if (e.key === 'j') { const n = keyboardRows[Math.min(keyboardRows.length - 1, i + 1)]; if (n) onSelect(n.id) }
+      else if (e.key === 'k') { const n = keyboardRows[Math.max(0, i - 1)]; if (n) onSelect(n.id) }
+      else if (e.key === 'n') { e.preventDefault(); setShowNew(true); if (office) { setOfficeTab('repartir'); setOfficePanel(true) } }
+      else if (e.key === 'a' && selReviewable && sel) { e.preventDefault(); if (office) { setKeyboardVerdict('ok'); setErr('Escribe el motivo para aceptar y pulsa Enter.'); focusNoteInput() } else void verdict(sel.id, 'ok', 'Revisado con j/k/a') }
+      else if (office && e.key === 'e' && sel && selReviewable) { e.preventDefault(); void verdict(sel.id, 'verify') }
+      else if ((e.key === 'r' || (office && e.key === 'd')) && sel && (sel.state === 'to_review' || sel.state === 'verify')) { e.preventDefault(); if (office) { setKeyboardVerdict('redo'); setErr('Escribe qué corregir y pulsa Enter para devolver.') }; focusNoteInput() }
       else if (e.key === 'Escape') onSelect(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [openRows, selectedId, sel])
+  }, [openRows, officeReviewRows, selectedId, sel, office, note, notes])
 
   const createTask = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!newText.trim()) return
+    if (!newText.trim() || creating) return
+    setCreating(true)
     const targetQ = newQueue || agents[0]?.name || 'person'
     try {
-      const res = await api.addTask({ text: newText.trim(), queue: targetQ, effort: newEffortOff ? '' : newEffort })
+      const res = await api.addTask({ text: newText.trim(), queue: targetQ, effort: newEffortOff ? '' : newEffort, ...(newResearch ? { research: true } : {}) })
       setNewText('')
+      setNewResearch(false)
+      setCreatedId(res.id)
       setNewEffort('')
       setShowNew(false)
       setErr(null)
       onChanged()
       onSelect(res.id)
     } catch (e2: any) {
-      setErr(e2.message || 'No se pudo crear la tarea')
-    }
+      setErr(`No se confirmó la creación: ${e2.message || 'error de conexión'}. Consulta la cola antes de repetir.`)
+    } finally { setCreating(false) }
   }
   // The effort a new task can ask for depends on the tool behind its queue: where the tool takes none, the selector says why.
   const newAgent = agents.find((a) => a.name === (newQueue || agents[0]?.name))
@@ -286,7 +333,7 @@ export const Board: React.FC<BoardProps> = ({
     state?.running ? 'Hay una ejecución de todas las pendientes en curso'
       : busyAgents.has(t.queue) ? `${t.queue} está ocupado con otra tarea`
         : null
-  const isRunning = (t: Task) => t.state === 'sending' || runningIds.has(t.id) || starting.has(t.id)
+  const isRunning = (t: Task) => runningIds.has(t.id) || starting.has(t.id)
 
   const reorder = async (id: number, before: number | null) => {
     setDragId(null)
@@ -385,7 +432,7 @@ export const Board: React.FC<BoardProps> = ({
           <span className="board-row-title">
             {t.parent_id != null && <span className="group-badge child" title={`Subtarea de #${pad(t.parent_id)}`}>↳ #{pad(t.parent_id)}</span>}
             {groupLabel(t.id) && <span className="group-badge parent" title="Subtareas entregadas de esta orquestación">{groupLabel(t.id)}</span>}
-            {t.text}
+            {office ? officeTitle(t.text) : t.text}
           </span>
           <span className="board-row-right">
             <span className={`fam fam-${fam} row-who`}>
@@ -399,7 +446,7 @@ export const Board: React.FC<BoardProps> = ({
             )}
             <span className={`pill-mini ${NEEDS.has(t.state) ? 'amber' : t.state === 'ok' ? 'sage' : t.state === 'redo' ? 'coral' : 'steel'}`}>
               {running && <span className="run-dot" aria-hidden="true" />}
-              {running && t.state !== 'sending' ? 'sending' : stateLabel(t)}
+              {office ? ({to_review:'Por revisar', verify:'Evidencia solicitada', pending:'Pendiente', sending: running ? 'Trabajando' : 'Envío sin confirmar', sent:'Sin entrega', person:'Te necesita', ok:'Aceptada', redo:'Devuelta', superseded:'Superada', discarded:'Descartada'} as Record<string,string>)[t.state] || t.state : running && t.state !== 'sending' ? 'sending' : stateLabel(t)}
             </span>
             <span className="mono muted row-age">{age(t.created, now)}</span>
           </span>
@@ -427,7 +474,7 @@ export const Board: React.FC<BoardProps> = ({
     const d = detail && detail.id === t.id ? detail : null
     const reviewable = t.state === 'to_review' || t.state === 'verify'
     const deliveryDiff = extractDiffBlocks(d?.result)
-    const running = isRunning(t)
+    const running = runningIds.has(t.id) || starting.has(t.id)
     const blocked = cannotRun(t)
     const agent = (state?.agents ?? []).find((a) => a.name === t.queue)
     const effortOff = t.effort && agent && agent.effort_support && !agent.effort_support.supported ? agent.effort_support.reason : null
@@ -438,8 +485,9 @@ export const Board: React.FC<BoardProps> = ({
             <span className="mono muted">#{pad(t.id)} · {queueName(t.queue)}</span>
             {t.parent_id != null && <button type="button" className="group-badge child linkish" onClick={() => onSelect(t.parent_id)} title="Ir a la tarea que la repartió">↳ subtarea de #{pad(t.parent_id)}</button>}
             {groupLabel(t.id) && <span className="group-badge parent">{groupLabel(t.id)}</span>}
-            <h3>{t.text}</h3>
-            {t.criteria && <p className="criteria-line"><span className="mono">Criterio</span> {t.criteria}</p>}
+            {office ? <><h3>{officeTitle(t.text)}</h3><details className="office-request"><summary>Ver encargo completo</summary><p>{t.text}</p></details></> : <h3>{t.text}</h3>}
+            {t.criteria && (office && t.criteria.length > 180 ? <details className="office-request"><summary>Criterio de aceptación · mostrar</summary><p>{t.criteria}</p></details> : <p className="criteria-line"><span className="mono">Criterio</span> {t.criteria}</p>)}
+            {t.research && <p className="criteria-line">Investigación</p>}
             {t.worktree_key && <p className="mono muted criteria-line">worktree {t.worktree_key}</p>}
             {t.effort && (
               <p className="criteria-line effort-line" title={effortOff ?? undefined}>
@@ -447,13 +495,11 @@ export const Board: React.FC<BoardProps> = ({
                 {effortOff && <span className="muted"><span>· no se aplica:</span> {effortOff}</span>}
               </p>
             )}
-            {(kids.get(t.id) ?? []).length > 0 && (
-              <ul className="kids-list" aria-label="Subtareas">
-                {kids.get(t.id)!.map((c) => (
-                  <li key={c.id}><button type="button" className="linkish" onClick={() => onSelect(c.id)}><span className="mono">#{pad(c.id)}</span> {queueName(c.queue)} · {stateLabel(c)}</button></li>
-                ))}
-              </ul>
-            )}
+            {(kids.get(t.id) ?? []).length > 0 && (office ? <details><summary>{kids.get(t.id)!.length} subtareas · mostrar</summary>
+              <ul className="kids-list" aria-label="Subtareas">{kids.get(t.id)!.map(c => <li key={c.id}><button type="button" className="linkish" onClick={() => onSelect(c.id)}><span className="mono">#{pad(c.id)}</span> {queueName(c.queue)} · {stateLabel(c)}</button></li>)}</ul>
+            </details> : <ul className="kids-list" aria-label="Subtareas">
+              {kids.get(t.id)!.map(c => <li key={c.id}><button type="button" className="linkish" onClick={() => onSelect(c.id)}><span className="mono">#{pad(c.id)}</span> {queueName(c.queue)} · {stateLabel(c)}</button></li>)}
+            </ul>)}
           </div>
           <div className="seg" role="tablist" aria-label="Inspección">
             <button type="button" role="tab" aria-selected={detailTab === 'delivery'} onClick={() => setDetailTab('delivery')}>Entrega</button>
@@ -465,8 +511,9 @@ export const Board: React.FC<BoardProps> = ({
 
         {detailTab === 'delivery' && (
           <div className="split-detail-body delivered-host">
+            {t.state === 'sending' && !running && <p className="muted">Envío sin confirmar · no hay señal actual de ejecución.</p>}
             {running && <p className="run-line" role="status"><span className="run-dot" aria-hidden="true" />{queueName(t.queue)} está trabajando en esta tarea…</p>}
-            <pre className="delivered" ref={deliveredRef} tabIndex={reviewable ? 0 : undefined} aria-label={reviewable ? 'Resultado entregado. Selecciona texto para anotarlo.' : undefined}>{d?.result ?? (t.state === 'person' ? 'Esperando decisión humana.' : 'Sin entrega todavía.')}</pre>
+            {office && d?.result ? <div className="office-evidence"><b>Resumen de la entrega</b><p>{deliverySummary(d.result)}</p><span>Cumplimiento del criterio: pendiente de tu revisión.</span><details><summary>Ver todo el resultado</summary><pre className="delivered" ref={deliveredRef} tabIndex={reviewable ? 0 : undefined} aria-label={reviewable ? 'Resultado entregado. Selecciona texto para anotarlo.' : undefined}>{d.result}</pre></details></div> : <pre className="delivered" ref={deliveredRef} tabIndex={reviewable ? 0 : undefined} aria-label={reviewable ? 'Resultado entregado. Selecciona texto para anotarlo.' : undefined}>{d?.result ?? (t.state === 'person' ? 'Esperando decisión humana.' : 'Sin entrega todavía.')}</pre>}
             {reviewable && picked && (
               <button
                 type="button"
@@ -487,11 +534,12 @@ export const Board: React.FC<BoardProps> = ({
 
         {detailTab === 'diff' && (
           <div className="split-detail-body">
-            <DiffViewer
-              diffText={deliveryDiff || wsDiff}
-              onAnnotateLine={reviewable ? (ln) => addNote(ln, 'diff') : undefined}
-              annotateLabel="Anotar esta línea"
-            />
+            {!deliveryDiff && diffError ? <div role="alert">No se pudo cargar el diff del árbol asignado. <button type="button" className="btn btn-xs" onClick={() => setDiffAttempt(n => n + 1)}>Reintentar</button></div> :
+              !deliveryDiff && diffLoading ? <p role="status">Cargando diff del árbol asignado…</p> : <>
+              <p className="muted">{deliveryDiff ? 'Parche incluido en la entrega' : wsDiff ? `Cambios del árbol asignado · ${t.worktree_key}` : 'Sin diff atribuible a esta tarea.'}</p>
+              <DiffViewer diffText={deliveryDiff || wsDiff} onAnnotateLine={reviewable ? (ln) => addNote(ln, 'diff') : undefined} annotateLabel="Anotar esta línea" />
+              </>}
+
           </div>
         )}
 
@@ -505,7 +553,7 @@ export const Board: React.FC<BoardProps> = ({
               {d.timeline.map((e) => (
                 <li key={e.seq} className={e.source}>
                   <span className="src">{e.source}</span>
-                  <span className="what">{e.status || e.kind}{e.name ? ` · ${e.name}` : ''}</span>
+                  <span className="what">{e.status || e.kind}{e.name ? ` · ${e.name}` : ''}{e.reason ? ` · ${e.reason}` : ''}</span>
                   <span className="at">{clock(e.ts)}</span>
                 </li>
               ))}
@@ -522,9 +570,9 @@ export const Board: React.FC<BoardProps> = ({
                   focusId={focusNote}
                   onChange={(id, text) => setNotes((p) => p.map((n) => (n.id === id ? { ...n, note: text } : n)))}
                   onRemove={(id) => setNotes((p) => p.filter((n) => n.id !== id))}
-                  onDone={() => noteRef.current?.focus()}
+                  onDone={() => focusNoteInput()}
                 />
-                <input ref={noteRef} className="field field-sm" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1200} placeholder={notes.length ? 'Nota general (opcional)…' : 'Motivo o qué corregir…'} aria-label="Motivo del veredicto" />
+                {office ? <textarea ref={officeNoteRef} className="field field-sm office-verdict-note" rows={3} value={note} onChange={e => setNote(e.target.value)} maxLength={1200} placeholder={notes.length ? 'Nota general (opcional)…' : 'Motivo o qué corregir…'} aria-label="Motivo del veredicto" onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && keyboardVerdict && sel) { e.preventDefault(); void verdict(sel.id, keyboardVerdict); setKeyboardVerdict(null) } }} /> : <input ref={noteRef} className="field field-sm" value={note} onChange={e => setNote(e.target.value)} maxLength={1200} placeholder={notes.length ? 'Nota general (opcional)…' : 'Motivo o qué corregir…'} aria-label="Motivo del veredicto" />}
                 <div className="verdict-row">
                   <button type="button" className="btn btn-sage btn-xs" disabled={busy} onClick={() => verdict(t.id, 'ok')}><CheckCircle2 className="icon icon-sm" />Aceptar (a)</button>
                   <button type="button" className="btn btn-xs" disabled={busy} onClick={() => verdict(t.id, 'redo')}><RotateCcw className="icon icon-sm" />{notes.length ? `Devolver con notas (${notes.length})` : 'Devolver'}</button>
@@ -536,6 +584,9 @@ export const Board: React.FC<BoardProps> = ({
             ) : (
               <div className="verdict-row">
                 <span className="muted mono">{running ? `Enviándose a ${queueName(t.queue)}` : `Pendiente en cola ${queueName(t.queue)}`}</span>
+                {t.status === 'pending' && <label>Destino <select aria-label="Mover tarea a otra cola" className="select select-sm" value={t.queue} onChange={e => void moveToQueue(t.id, e.target.value)}>
+                  {agents.map(a => <option key={a.name} value={a.name}>{a.name}</option>)}<option value="person">Persona</option>
+                </select></label>}
                 <span className="spacer" />
                 {t.state === 'pending' && !running && (
                   <button type="button" className="btn btn-amber btn-xs" onClick={() => void runNow(t.id)} disabled={!!blocked} title={blocked ?? 'Ejecuta solo esta tarea; las demás pendientes no se tocan'}>
@@ -593,7 +644,8 @@ export const Board: React.FC<BoardProps> = ({
           <div className="ov-tile steel"><b className="mono">{wsList.reduce((n, w) => n + w.counts.open, 0)}</b><span>Abiertas</span></div>
           <div className="ov-tile"><b className="mono">{wsList.filter((w) => w.error).length}</b><span>Sin tablero</span></div>
         </div>
-        <div className={`board-split ${layout}`}>
+        <div className={`board-split ${layout} ${office && officePanel ? "office-panel-open" : ""}`}>
+        {office && <button type="button" className="office-close office-board-close" aria-label="Cerrar panel" onClick={() => setOfficePanel(false)}>×</button>}
           <div className="board-left">
             {!globalBoard && <p className="muted mono">Leyendo los proyectos registrados…</p>}
           {wsList.map((w) => (
@@ -644,19 +696,32 @@ export const Board: React.FC<BoardProps> = ({
 
   return (
     <div className="board-page">
-      {header}
+      {office ? <>
+        <div className="office-heading"><div><h1>Oficina</h1><p>Reparte trabajo y decide sobre las entregas de {state?.project || 'este proyecto'}.</p></div>
+          <div className="seg" role="group" aria-label="Sección de oficina">
+            <button type="button" aria-pressed={officeTab === 'repartir'} onClick={() => { setOfficeTab('repartir'); setOfficePanel(true); onFilter(null) }}>Repartir</button>
+            <button type="button" aria-pressed={officeTab === 'review'} onClick={() => { setOfficeTab('review'); setOfficePanel(true); onFilter(null) }}>Por revisar · {tasks.filter(t => t.state === 'to_review' || t.state === 'verify').length}</button>
+            <button type="button" onClick={() => void openLab3DInBrowser()} title="Abrir Laboratorio 3D en el navegador (Brave/Chromium a 60 fps)">Laboratorio 3D</button>
+          </div></div>
+        <OfficeMap project={state?.root ?? ""} agents={agents} tasks={tasks} selected={newQueue} runningIds={state?.running_tasks ?? []} onReview={() => { setOfficeTab('review'); setOfficePanel(true); onFilter(null) }} onOpenTask={id => { onSelect(id); setOfficePanel(true) }} onCompose={queue => { setNewQueue(queue); setOfficeTab('repartir'); setShowNew(true); setOfficePanel(true) }} onSelect={(queue) => { setNewQueue(queue) }} />
+        <div className="office-action"><strong>{officeTab === 'repartir' ? 'Repartir un encargo' : 'Entregas por decidir'}</strong>
+          {officeTab === 'repartir' && <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowNew(v => !v)}>Nuevo encargo</button>}
+        </div>
+      </> : header}
       <div className="ov-tiles board-counters" aria-label="Contadores del Board">
         {tiles.map(([label, n, cls]) => (
           <div key={label} className={`ov-tile ${cls} ${n ? 'has' : ''}`}><b className="mono">{n ?? '—'}</b><span>{label}</span></div>
         ))}
       </div>
-      <div className={`board-split ${layout}`}>
+      <div className={`board-split ${layout} ${office && officePanel ? "office-panel-open" : ""}`}>
+        {office && <button type="button" className="office-close office-board-close" aria-label="Cerrar panel" onClick={() => setOfficePanel(false)}>×</button>}
         <div className="board-left">
 
+        {office && createdId != null && <p role="status" className="office-created">Encargo #{pad(createdId)} creado en la cola.</p>}
         {showNew && (
           <form className="card compact-card inline-form" onSubmit={createTask}>
-            <input className="field field-sm" autoFocus value={newText} onChange={(e) => setNewText(e.target.value)} placeholder="Describe la tarea concreta…" required />
-            <select className="select select-sm" value={newQueue} onChange={(e) => setNewQueue(e.target.value)}>
+            <input className="field field-sm" autoFocus value={newText} onChange={(e) => setNewText(e.target.value)} placeholder="Describe la tarea concreta…" aria-label="Describe la tarea concreta" required />
+            <select aria-label="Cola de destino" className="select select-sm" value={newQueue} onChange={(e) => setNewQueue(e.target.value)}>
               <option value="">Auto ({agents[0]?.name || 'person'})</option>
               {agents.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
               <option value="person">Persona</option>
@@ -667,7 +732,8 @@ export const Board: React.FC<BoardProps> = ({
               <option value="medium">Esfuerzo: medium</option>
               <option value="high">Esfuerzo: high</option>
             </select>
-            <button type="submit" className="btn btn-sage btn-sm">Crear</button>
+            {office && <label><input type="checkbox" checked={newResearch} onChange={e => setNewResearch(e.target.checked)} /> Investigación</label>}
+            <button type="submit" disabled={creating} className="btn btn-sage btn-sm">{creating ? 'Creando…' : office ? 'Crear en cola' : 'Crear'}</button>
             <button type="button" className="btn btn-quiet btn-sm" onClick={() => setShowNew(false)}>Cancelar</button>
             <p className="hint new-effort-why" id="new-effort-why">
               {newEffortOff ? <><span>{`Sin selector de esfuerzo para ${newQueue === 'person' || !newAgent ? 'esta cola' : newAgent.name}:`}</span> <span>{newEffortOff}</span></> : <><span>Esfuerzo:</span> <span>{newAgent?.effort_support?.reason}</span></>}
@@ -795,7 +861,7 @@ export const Board: React.FC<BoardProps> = ({
       </div>
 
       <div className="board-right">
-        {sel ? renderDetailPane(sel) : <BoardOverview tasks={tasks} root={state?.root ?? ''} onSelect={(id) => onSelect(id)} />}
+        {sel ? renderDetailPane(sel) : <BoardOverview office={office} tasks={tasks} root={state?.root ?? ''} onSelect={(id) => onSelect(id)} />}
       </div>
       </div>
     </div>

@@ -59,3 +59,7 @@
 .fam i { width: 8px; height: 8px; border-radius: 2px; background: var(--fam, var(--ink-3)); }
 .fam-claude { --fam: var(--fam-claude); } .fam-agy { --fam: var(--fam-gemini); } .fam-codex { --fam: var(--fam-codex); }
 .fam-opencode { --fam: var(--fam-opencode); } .fam-local { --fam: var(--fam-local); } .fam-api { --fam: var(--fam-api); }
+
+/* Beside the console: with nothing recorded the panel is one line, not an empty card. */
+.run-quiet { margin: 0; padding: 8px 2px; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink-3); }
+.run-quiet b { color: var(--ink-2); font-weight: 600; }

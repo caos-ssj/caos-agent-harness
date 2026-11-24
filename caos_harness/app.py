@@ -391,7 +391,7 @@ class CommandDispatcher:
 
 
 def add_task(p: Project, text: str, queue: str | None = None, skill: str | None = None, tier: str | None = None,
-             effort: str | None = None) -> tuple[int, str, str]:
+             effort: str | None = None, research: bool = False) -> tuple[int, str, str]:
     """Returns (task id, queue, why). With `tier`, the router decides: the agent that runs the chosen system, or a person.
     `effort` is refused when the agent that gets the task has no way to take it: it is never stored as a setting that does nothing."""
     if skill and not known(skill):
@@ -423,7 +423,7 @@ def add_task(p: Project, text: str, queue: str | None = None, skill: str | None 
         can, reason = effort_support(p.agents[queue].command, p.agents[queue].provider) if queue in p.agents else (False, "a person takes no effort setting")
         if not can:
             raise ConfigError(f"{queue} cannot take an effort level: {reason}")
-    tid = p.board.add(text, queue=queue, skill=skill, effort=effort or None)
+    tid = p.board.add(text, queue=queue, skill=skill, effort=effort or None, research=research)
     if decision and p.board.trace:
         p.board.trace.event(f"task:{tid}", "router", "decision", decision.system or "", "route" if queue != PERSON else "human_review", why, tier=tier)
     return tid, queue, why
@@ -438,7 +438,7 @@ def _for_task(p: Project, d, row, agent: str):
     return CommandDispatcher(p, d.runner, d.transport, cwd=d.cwd, override={**d.override, agent: replace(base, effort=eff)})
 
 
-def run_pending(p: Project, only: str | None = None, dispatcher: CommandDispatcher | None = None, max_workers: int = 4) -> list[dict]:
+def run_pending(p: Project, only: str | None = None, dispatcher: CommandDispatcher | None = None, max_workers: int = 4, on_active=None) -> list[dict]:
     """Sends every pending task to its agent and stores what the agent printed as the delivery. Different agents work at the same time
     (up to `max_workers`); the tasks of one agent go one after the other, so an agent is never asked twice at once. A dispatcher that is
     not the harness's own may not be thread-safe, so it keeps the old one-at-a-time order."""
@@ -463,7 +463,7 @@ def run_pending(p: Project, only: str | None = None, dispatcher: CommandDispatch
                 if wt:
                     dd = CommandDispatcher(p, d.runner, d.transport, cwd=Path(wt["path"]))
             dd = _for_task(p, dd, p.board.get(tid), agent)
-            res = p.board.assign(tid, agent, dd)
+            res = p.board.assign(tid, agent, dd, on_active=on_active)
             if res.ok:
                 p.board.deliver(tid, dd.outputs.pop(agent, ""))
             out.append({"id": tid, "agent": agent, "ok": res.ok, "reason": res.reason})

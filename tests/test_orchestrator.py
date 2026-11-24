@@ -99,9 +99,9 @@ def git_repo(root: Path):
 
 def test_agy_is_a_known_cli_that_takes_the_prompt_as_an_argument(project):
     c = providers.CLIS["agy"]
-    assert c["command"] == ["agy", "--mode", "accept-edits", "--output-format", "text", "-p", "{prompt}"] and "gemini-4-argon-high" in c["models"]
+    assert c["command"] == ["agy", "--mode", "accept-edits", "--output-format", "text", "-p", "{prompt}"] and "gemini-4-hydrogen-high" in c["models"]
     info = {x["id"]: x for x in providers.detect_clis()}
-    assert info["agy"]["installed"] and info["agy"]["orchestrator_capable"] and "claude-opus-5-5-high" in info["agy"]["models"]
+    assert info["agy"]["installed"] and info["agy"]["orchestrator_capable"] and "gemini-4-hydrogen-high" in info["agy"]["models"] and "claude-opus-5-5-high" in info["agy"]["models"]
     assert info["opencode"]["orchestrator_capable"] and info["opencode"]["models"] == providers.CLIS["opencode"]["free_models"]
 
 
@@ -485,6 +485,43 @@ def live(project, monkeypatch):
     th.start()
     yield api, f"http://127.0.0.1:{srv.server_address[1]}"
     srv.shutdown(); srv.server_close()
+
+
+def test_office_orchestration_tracks_active_runs_and_minimizes_subtask_data(live, project):
+    api, url = live
+    release = threading.Event()
+    fake = Fake(plan=plan_json([sub(1, "opencode"), sub(2, "agy")]))
+
+    def agent_run(cmd, input="", **kwargs):
+        if "Plan only" not in input and fake.agent_of(cmd) in {"opencode", "agy"}:
+            assert release.wait(12), "test did not release the suspended subtasks"
+        return fake(cmd, input=input, **kwargs)
+
+    def read_office():
+        with urllib.request.urlopen(url + "/api/office/orchestration", timeout=3) as response:
+            return json.load(response)["runs"]
+
+    api.orch_factory = factory(project, agent_run)
+    assert read_office() == []
+    plan = api.orchestrate_plan({"goal": "verify the two independent pieces", "orchestrator": "claude",
+                                "pool": ["opencode", "agy"]})
+    session = api.session_create({})["id"]
+    run_id = api.orchestrate_launch({"session_id": session, "plan": plan})["run_id"]
+    try:
+        assert wait_for(lambda: len(project.board.rows()) == 3)
+        [run] = read_office()
+        assert (run["id"], run["orchestrator"], run["phase"]) == (run_id, "claude", "delegating")
+        assert [(sub["agent"], sub["title"]) for sub in run["subtasks"]] == [
+            ("opencode", "part 1"), ("agy", "part 2"),
+        ]
+        for subtask in run["subtasks"]:
+            assert set(subtask) == {"id", "agent", "title", "state", "task_id"}
+            assert subtask["state"] in {"queued", "running"}
+            assert type(subtask["task_id"]) is int
+    finally:
+        release.set()
+    assert wait_for(lambda: api.runs[run_id].snapshot()["status"] in server.TERMINAL_RUN)
+    assert read_office() == []
 
 
 def read_events(url, until, timeout=8):

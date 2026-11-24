@@ -54,6 +54,7 @@ export interface Task {
   position?: number
   /** The effort this task asks its agent for, or null for the agent's own. */
   effort?: Effort | null
+  research?: boolean
 }
 
 export interface TraceEvent {
@@ -103,6 +104,18 @@ export interface SkillInfo {
   body?: string
 }
 
+export interface ActiveLocalRun {
+  id: string
+  model: string
+  provider: string
+  status: string
+  agent: string | null
+  target_kind?: string
+  intent?: string
+  step?: string
+  started_at?: number | null
+}
+
 export interface StateResponse {
   project: string
   root?: string
@@ -116,6 +129,7 @@ export interface StateResponse {
   running: boolean
   /** Tasks started one by one with "Run now" that have not come back yet. */
   running_tasks?: number[]
+  active_local_runs?: ActiveLocalRun[]
   sample?: boolean
   last_run: Array<{ id: number; ok: boolean; reason: string }>
   skills: SkillInfo[]
@@ -169,6 +183,14 @@ export interface WorkspacesResponse {
   items: Workspace[]
 }
 
+export interface OllamaRunningModel {
+  name: string
+  model?: string
+  size?: number
+  size_vram?: number
+  expires_at?: string
+}
+
 export interface ProviderItem {
   id: string
   name: string
@@ -178,6 +200,7 @@ export interface ProviderItem {
   cost_per_m: string
   models: string[]
   model_details?: ModelDetail[]
+  running_models?: Array<string | OllamaRunningModel>
   default_model: string
   description: string
   is_fallback?: boolean
@@ -201,6 +224,7 @@ export interface OllamaHost {
   online?: boolean
   latency_ms?: number
   models?: string[]
+  running_models?: Array<string | OllamaRunningModel>
   error?: string
 }
 
@@ -241,6 +265,7 @@ export interface CliAgent {
 export interface ProvidersResponse {
   providers: ProviderItem[]
   ollama_hosts?: OllamaHost[]
+  running_models?: Array<string | OllamaRunningModel>
   intents?: Record<string, IntentResolution>
   active_failover: FailoverPolicy
   clis?: CliAgent[]
@@ -531,6 +556,13 @@ export interface SubtaskRun extends OrchestrationSubtask {
   diff: string
   error: string
   note: string
+}
+
+export interface OfficeOrchestration {
+  id: string
+  phase: "delegating" | "synthesizing"
+  orchestrator: string
+  subtasks: Pick<SubtaskRun, "id" | "title" | "agent" | "state" | "task_id">[]
 }
 
 export interface OrchestrationState {
@@ -1056,8 +1088,16 @@ export const api = {
   shareUpload: (path: string, parent_id?: string) =>
     request<ShareUploadResponse>('/api/share/upload', { method: 'POST', body: JSON.stringify({ path, parent_id }) }),
   getShareExports: () => request<ShareExportsResponse>('/api/share/exports'),
+  getOfficeOrchestration: () => request<{ runs: OfficeOrchestration[] }>('/api/office/orchestration'),
+  getOfficePresence: () => request<{ queues: Record<string, OfficePresenceItem>; herdr: string; observed_at: number; history: Array<{name: string; status: string; at: number; stay?: {room: string; start: number; end: number}}>; transitions?: Array<{at: number; queue: string; from: string | null; to: string; source: string | null}>  }>('/api/office/presence'),
+  getOfficeLab: () => request<OfficeLab>('/api/office/lab'),
+  getOfficeCharacters: () => request<{ characters: Record<string, string> }>('/api/office/characters'),
+  getOfficeArt: () => request<{ background: string | null }>('/api/office/art'),
+  getOfficePortrait: () => request<{ portrait: string | null }>('/api/office/portrait'),
+  getOfficeRoom: (period: 'dia' | 'noche') => request<{ background: string | null }>(`/api/office/room?period=${period}`),
+  getTaskDiff: (id: number) => request<WorkspaceDiffResponse>(`/api/task/${id}/diff`),
   getTask: (id: number) => request<TaskDetail>(`/api/task/${id}`),
-  addTask: (data: { text: string; queue?: string; skill?: string; tier?: string; effort?: Effort | '' }) =>
+  addTask: (data: { text: string; queue?: string; skill?: string; tier?: string; effort?: Effort | ''; research?: boolean }) =>
     request<{ id: number; queue: string; why: string }>('/api/task', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -1084,3 +1124,29 @@ export const api = {
       body: JSON.stringify({}),
     }),
 }
+
+export type LabMutationGroup = 'pipeline' | 'board' | 'router'
+
+export interface LabMutationItem {
+  id: number
+  group: LabMutationGroup
+  label: string
+  status: string
+}
+
+export interface OfficeLab {
+  mutation: {
+    caught: number
+    total: number
+    source: string
+    groups: Record<LabMutationGroup, number>
+    items: LabMutationItem[]
+  }
+  tests: {
+    pytest_count: number
+    vitest_count: number
+    source: string
+  }
+}
+
+export interface OfficePresenceItem { status: 'libre' | 'trabajando' | 'te_necesita' | 'sin_cuota' | 'sin_senal' | 'proceso' | 'indeterminado'; source: string | null; since: number | null; since_exact?: boolean; recorded?: boolean; sessions?: number; processes: number; quota_signal?: string; history: { at: number; status: string; room: string | null } | null }

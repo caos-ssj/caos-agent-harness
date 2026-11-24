@@ -160,11 +160,11 @@ describe('CAOS v2 unified Web UI', () => {
     vi.spyOn(api, 'getShareExports').mockResolvedValue({ exports: [], gdrive_connected: false })
   })
 
-  it('orders the header in 4 groups, Run first, correctly and persists sidebar collapse + scope toggle', async () => {
+  it('orders the header in 5 groups, Run first, correctly and persists sidebar collapse + scope toggle', async () => {
     render(<App />)
     const tablist = await screen.findByRole('tablist', { name: 'Vistas principales' })
     const tabs = within(tablist).getAllByRole('tab')
-    expect(tabs.map((t) => t.getAttribute('data-tab'))).toEqual(['run', 'board', 'team', 'system'])
+    expect(tabs.map((t) => t.getAttribute('data-tab'))).toEqual(['run', 'office', 'board', 'team', 'system'])
 
     expect(screen.queryByRole('complementary', { name: 'Contexto del proyecto' })).not.toBeInTheDocument()
 

@@ -6,9 +6,9 @@ const ATTRS = ['title', 'placeholder', 'aria-label', 'alt']
 
 export function getLang(): Lang {
   try {
-    return localStorage.getItem(KEY) === 'es' ? 'es' : 'en'   // English unless the person chose Spanish
+    return localStorage.getItem(KEY) === 'en' ? 'en' : 'es'   // Español por defecto; se respeta una elección previa de inglés
   } catch {
-    return 'en'
+    return 'es'
   }
 }
 

@@ -23,6 +23,11 @@ def providers_payload(project: app.Project, transport, profile: str | None = Non
     root = project.root
     hosts = providers.ollama_hosts(root)
     ollama_state = providers.probe_ollama(hosts)
+    online_hosts = [h for h in ollama_state.get("hosts", []) if h.get("online")]
+    try:
+        ps_state = providers.probe_ollama_ps(online_hosts, timeout=0.35) if online_hosts else {"online": False, "models": [], "details": []}
+    except Exception:
+        ps_state = {"online": False, "models": [], "details": []}
     models = ollama_state["models"]
     default_ol = "qwen2.5:7b" if "qwen2.5:7b" in models else (models[0] if models else "")
 
@@ -37,6 +42,8 @@ def providers_payload(project: app.Project, transport, profile: str | None = Non
             "cost_per_m": "local compute",
             "models": models,
             "model_details": ollama_state["details"],
+            "running_models": list(ps_state.get("models") or []),
+            "running_model_details": list(ps_state.get("details") or []),
             "default_model": default_ol,
             "base_url": hosts[0]["url"] if hosts else providers.default_ollama_url(),
             "description": "Local or remote LAN/Tailscale Ollama hosts.",

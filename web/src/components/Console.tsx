@@ -67,6 +67,10 @@ interface ConsoleProps {
   externalSessionId?: string | null
   initialSkill?: string | null
   focusSignal: number
+  /** The repository state the app keeps fresh; when given it replaces the copy this view loaded. */
+  workspaceStatus?: WorkspaceStatus | null
+  /** This view re-read the repository (a run ended, a worktree was discarded): the rest of the app should see it too. */
+  onWorkspaceChanged?: (w: WorkspaceStatus) => void
 }
 
 const isFinal = (status?: string) => status === 'completed' || status === 'failed' || status === 'stopped'
@@ -115,6 +119,8 @@ export const Console: React.FC<ConsoleProps> = ({
   externalSessionId,
   initialSkill,
   focusSignal,
+  workspaceStatus,
+  onWorkspaceChanged,
 }) => {
   const [sessions, setSessions] = useState<SessionItem[]>([])
   const [sid, setSid] = useState<string | null>(null)
@@ -170,6 +176,12 @@ export const Console: React.FC<ConsoleProps> = ({
   const [orchPlan, setOrchPlan] = useState<OrchestrationPlan | null>(null)
   const [orchPlanning, setOrchPlanning] = useState(false)
   const [orchAdding, setOrchAdding] = useState<string | null>(null)
+  const [orchBarMode, setOrchBarMode] = useState<'auto' | 'open' | 'hidden'>(() => {
+    try {
+      const v = localStorage.getItem('caos_orch_bar')
+      return v === 'open' || v === 'hidden' ? v : 'auto'
+    } catch { return 'auto' }
+  })
   const modeRef = useRef(mode)
   modeRef.current = mode
   const sidRef = useRef(sid)
@@ -232,8 +244,12 @@ export const Console: React.FC<ConsoleProps> = ({
     setModel((cur) => (cur && models.includes(cur) ? cur : (ollama?.default_model && models.includes(ollama.default_model) ? ollama.default_model : models[0])))
   }, [models, ollama?.default_model])
 
+  // The app keeps the repository state fresh (git init, a new worktree): what it reads replaces what this view read on its own.
+  useEffect(() => { if (workspaceStatus) setWsStatus(workspaceStatus) }, [workspaceStatus])
+  const wsChangedRef = useRef(onWorkspaceChanged)
+  wsChangedRef.current = onWorkspaceChanged
   const loadWorkspaceMeta = useCallback(() => {
-    api.getWorkspaceStatus().then(setWsStatus).catch(() => undefined)
+    api.getWorkspaceStatus().then((w) => { setWsStatus(w); wsChangedRef.current?.(w) }).catch(() => undefined)
     api.getWorkspaceFiles().then((r) => setWsFiles(r.files || [])).catch(() => undefined)
   }, [])
 
@@ -766,6 +782,14 @@ export const Console: React.FC<ConsoleProps> = ({
     }
   }, [busy, orchPlanning, mode, orchestrator, effectiveTarget.provider, effectiveTarget.label])
   void [coreData, onCoreNode, starters, skillCats, CAT_ACCENT, StageRow, Sparkles, wide]
+  // One place to choose who works: while a plan is on the desk (or its run is live) the composer does not repeat the pickers.
+  const orchDeskBusy = !!orchPlan || orchPlanning || (busy && !!activeRun?.orchestration)
+  const orchBarCollapsed = orchBarMode === 'hidden' || (orchBarMode === 'auto' && (messages.length > 0 || ctxPresence.mounted))
+  const toggleOrchBar = () => {
+    const next = orchBarCollapsed ? 'open' : 'hidden'
+    setOrchBarMode(next)
+    try { localStorage.setItem('caos_orch_bar', next) } catch { /* ignore */ }
+  }
   const lastAssistantRun = [...messages].reverse().find((m) => m.role === 'assistant')?.run_id
 
   return (
@@ -1187,7 +1211,14 @@ export const Console: React.FC<ConsoleProps> = ({
               </button>
             </div>
           )}
-          {mode === 'orchestrate' && orchOptions && (
+          {mode === 'orchestrate' && orchOptions && orchDeskBusy && (
+            <p className="orch-compose-note mono muted">
+              {orchPlan
+                ? 'El orquestador, los modelos y los subagentes de este plan se cambian arriba, en la mesa. Un objetivo nuevo aquí lo reemplaza.'
+                : 'Hay una orquestación en curso: lo que escribas aquí se planifica cuando termine.'}
+            </p>
+          )}
+          {mode === 'orchestrate' && orchOptions && !orchDeskBusy && (
             <OrchestrateBar
               options={orchOptions}
               orchestrator={orchestrator}
@@ -1204,6 +1235,8 @@ export const Console: React.FC<ConsoleProps> = ({
               onAddLocal={(mod) => void addLocalOrchAgent(mod)}
               adding={orchAdding}
               localModels={chatModels}
+              collapsed={orchBarCollapsed}
+              onToggleCollapse={toggleOrchBar}
             />
           )}
           <div className="composer">
@@ -1218,10 +1251,10 @@ export const Console: React.FC<ConsoleProps> = ({
             )}
             <textarea
               ref={fieldRef}
-              className="composer-field"
+              className={`composer-field ${mode === 'orchestrate' && orchDeskBusy ? 'is-slim' : ''}`}
               value={prompt}
               aria-label="Prompt"
-              placeholder={mode === 'orchestrate' ? 'Describe el objetivo que se repartirá entre los subagentes…' : `Escribe tu tarea en modo ${mode.toUpperCase()} (@archivo para adjuntar)…`}
+              placeholder={mode === 'orchestrate' ? (orchPlan ? 'Otro objetivo: reemplaza el plan de arriba…' : 'Describe el objetivo que se repartirá entre los subagentes…') : `Escribe tu tarea en modo ${mode.toUpperCase()} (@archivo para adjuntar)…`}
               onChange={(e) => { setPrompt(e.target.value); setSlashIdx(0) }}
               onKeyDown={(e) => {
                 if (slashOpen) {

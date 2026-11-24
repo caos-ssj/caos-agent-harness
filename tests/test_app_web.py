@@ -433,3 +433,38 @@ def test_effort_per_agent_and_per_task_reaches_the_command_that_runs(tmp_path):
     with pytest.raises(app.ConfigError, match="effort must be one of"):
         api.add({"text": "x", "queue": "think", "effort": "max"})
     assert cfg.read_text() == text.replace('effort = "high"\n', "")   # every refusal left the file as it was
+
+
+def test_research_flag_round_trips_through_api(project):
+    api = Api(project)
+    marked = api.add({'text': 'Consultar fuentes', 'queue': 'upper', 'research': True})['id']
+    plain = api.add({'text': 'Investigar sin etiqueta', 'queue': 'upper'})['id']
+    by_id = {task['id']: task for task in api.state()['tasks']}
+    assert by_id[marked]['research'] is True
+    assert by_id[plain]['research'] is False
+    with pytest.raises(app.ConfigError, match='research must be a boolean'):
+        api.add({'text': 'Rechazar tipo incorrecto', 'queue': 'upper', 'research': 'true'})
+
+
+def test_bulk_run_reports_only_actively_claimed_task(project):
+    import threading
+    from caos_harness.board.core import Board
+    started = threading.Event()
+    finish = threading.Event()
+    changes = []
+    class Dispatcher:
+        def is_idle(self, agent):
+            return True
+        def send(self, agent, text):
+            started.set()
+            assert finish.wait(2)
+    board = Board()
+    tid = board.add('x', queue='upper')
+    worker = threading.Thread(target=lambda: board.assign(tid, 'upper', Dispatcher(), on_active=lambda i, value: changes.append((i, value))))
+    worker.start()
+    assert started.wait(2)
+    assert changes == [(tid, True)]
+    finish.set()
+    worker.join(2)
+    assert changes == [(tid, True), (tid, False)]
+    board.close()

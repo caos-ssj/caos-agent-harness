@@ -218,6 +218,11 @@ p { text-wrap: pretty; }
 .sb-repo { display: grid; gap: 3px; padding: 7px 9px; font-size: var(--fs-sm); color: var(--ink-2); }
 .sb-repo-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .sb-repo-row .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-repo-row .sb-branch { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.sb-repo-refresh { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-sm); color: var(--ink-3); }
+.sb-repo-refresh:hover:not(:disabled) { color: var(--ink); background: var(--card-3); }
+.sb-repo-hint { margin: 0; font-size: var(--fs-xs); line-height: 1.45; }
+.sb-repo-hint code { font: 500 var(--fs-xs) var(--mono); white-space: nowrap; color: var(--ink-2); }
 .sb-repo-bar { display: flex; gap: 6px; padding-top: 6px; margin-top: 4px; border-top: 1px solid var(--edge); }
 .sb-repo-bar .btn { flex: 1; justify-content: center; }
 

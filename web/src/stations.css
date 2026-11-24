@@ -109,11 +109,14 @@
 .stn-live-what {
   flex: 1;
   min-width: 0;
-  white-space: nowrap;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
   color: var(--fam);
 }
+.shift.is-quiet { grid-template-columns: 1fr; padding: 6px 12px; }
+.shift.is-quiet h2 { margin: 0; }
 .stn-live-line em { font-style: normal; color: var(--ink-2); flex-shrink: 0; }
 
 .stn-sweep { position: absolute; inset: 0 0 auto 0; height: 2px; pointer-events: none; opacity: 0; }

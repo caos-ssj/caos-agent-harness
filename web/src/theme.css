@@ -4,6 +4,7 @@
 @font-face { font-family: 'IBM Plex Sans'; src: url('/fonts/ibmplexsans.woff2') format('woff2'); font-weight: 100 700; font-style: normal; font-display: swap; }
 @font-face { font-family: 'JetBrains Mono'; src: url('/fonts/jetbrainsmono.woff2') format('woff2'); font-weight: 100 800; font-style: normal; font-display: swap; }
 @font-face { font-family: 'UnifrakturMaguntia'; src: url('/fonts/unifrakturmaguntia.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'EB Garamond'; src: url('/fonts/ebgaramond.woff2') format('woff2'); font-weight: 400 800; font-style: normal; font-display: swap; }
 
 :root {
   color-scheme: dark;

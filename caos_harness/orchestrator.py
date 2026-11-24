@@ -662,6 +662,22 @@ class OrchestrationRun:
                                   "summary": self.plan.get("summary", ""), "phase": self.phase, "parent_id": self.parent_id, "subtasks": subs, "synthesis": self.answer},
             }
 
+    def office_view(self) -> dict | None:
+        """Small snapshot for the office. Excludes prompts, output and worktree paths."""
+        with self._lock:
+            if self.status not in ("running", "finishing") or self.phase not in ("delegating", "synthesizing"):
+                return None
+            return {
+                "id": self.id,
+                "phase": self.phase,
+                "orchestrator": self.plan["orchestrator"],
+                "subtasks": [
+                    {"id": sub["id"], "title": sub["title"][:120], "agent": sub["agent"],
+                     "state": sub["state"], "task_id": sub["task_id"]}
+                    for sub in self.subs
+                ],
+            }
+
     def cancel(self) -> None:
         """Stops the run for real: what is in the queue is marked cancelled, and every command the run started is terminated (its whole
         process group), so nothing keeps working after the person said stop. A call to an API in flight cannot be interrupted: its

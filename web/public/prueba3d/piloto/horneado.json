@@ -1,0 +1,90 @@
+{
+  "origen_y_extraccion_s": 0.228,
+  "composicion_s": 20.331,
+  "uv_s": 1.851,
+  "atlas": {
+    "suelo": {
+      "ao_s": 3.292,
+      "noche_luz_s": 5.482,
+      "noche_textura_s": 2.047,
+      "dia_luz_s": 5.525,
+      "dia_textura_s": 2.052
+    },
+    "consola": {
+      "ao_s": 3.344,
+      "noche_luz_s": 5.83,
+      "noche_textura_s": 2.021,
+      "dia_luz_s": 6.389,
+      "dia_textura_s": 2.083
+    },
+    "asientos": {
+      "ao_s": 3.703,
+      "noche_luz_s": 6.982,
+      "noche_textura_s": 2.085,
+      "dia_luz_s": 7.124,
+      "dia_textura_s": 2.132
+    },
+    "equipo": {
+      "ao_s": 1.499,
+      "noche_luz_s": 2.058,
+      "noche_textura_s": 2.053,
+      "dia_luz_s": 1.966,
+      "dia_textura_s": 1.993
+    },
+    "tecnologia": {
+      "ao_s": 1.288,
+      "noche_luz_s": 1.711,
+      "noche_textura_s": 1.997,
+      "dia_luz_s": 1.652,
+      "dia_textura_s": 2.001
+    },
+    "balcon": {
+      "ao_s": 4.049,
+      "noche_luz_s": 8.064,
+      "noche_textura_s": 2.04,
+      "dia_luz_s": 8.137,
+      "dia_textura_s": 2.14
+    }
+  },
+  "export_s": 0.822,
+  "resolucion_atlas": 1024,
+  "muestras_cycles": 48,
+  "hilos": 8,
+  "assets": {
+    "suelo": {
+      "triangulos": 11660,
+      "bytes_atlas_noche": 317584,
+      "bytes_atlas_dia": 340972
+    },
+    "consola": {
+      "triangulos": 18028,
+      "bytes_atlas_noche": 359648,
+      "bytes_atlas_dia": 434081
+    },
+    "asientos": {
+      "triangulos": 12656,
+      "bytes_atlas_noche": 674659,
+      "bytes_atlas_dia": 821166
+    },
+    "equipo": {
+      "triangulos": 32320,
+      "bytes_atlas_noche": 214528,
+      "bytes_atlas_dia": 237522
+    },
+    "tecnologia": {
+      "triangulos": 53428,
+      "bytes_atlas_noche": 241268,
+      "bytes_atlas_dia": 261165
+    },
+    "balcon": {
+      "triangulos": 6970,
+      "bytes_atlas_noche": 679281,
+      "bytes_atlas_dia": 832351
+    },
+    "cristal": {
+      "triangulos": 3672,
+      "bytes_atlas_noche": 0,
+      "bytes_atlas_dia": 0
+    }
+  }
+}

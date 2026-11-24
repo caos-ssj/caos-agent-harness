@@ -1,0 +1,116 @@
+[
+  {
+    "file": "kenney-furniture.zip",
+    "page": "https://kenney.nl/assets/furniture-kit",
+    "url": "https://opengameart.org/sites/default/files/kenney_furniturePack.zip",
+    "license": "CC0 1.0",
+    "license_quote": "License: Creative Commons CC0 — You can use this content for personal, educational, and commercial purposes.",
+    "sha256": "68afa4e6dc8a53942379fb47f1e84ec735d46b77bb1c1ceb968e245693dde067"
+  },
+  {
+    "file": "kenney-space-station.zip",
+    "page": "https://kenney.nl/assets/space-station-kit",
+    "url": "https://kenney.nl/assets/space-station-kit",
+    "license": "CC0 1.0",
+    "license_quote": "License: (Creative Commons Zero, CC0) http://creativecommons.org/publicdomain/zero/1.0/ — You can use this content for personal, educational, and commercial purposes.",
+    "sha256": "215e79bd5415cff93665183390f0343ed9acf87780306331013b78520170c6d8"
+  },
+  {
+    "file": "kenney-space-kit.zip",
+    "page": "https://kenney.nl/assets/space-kit",
+    "url": "https://kenney.nl/assets/space-kit",
+    "license": "CC0 1.0",
+    "license_quote": "License: (Creative Commons Zero, CC0) http://creativecommons.org/publicdomain/zero/1.0/ — This content is free to use in personal, educational and commercial projects.",
+    "sha256": "d5d7cdf2635ed5a43a9187deaf409b6f47484e402321128341d3c3698e9ef4d9"
+  },
+  {
+    "file": "kenney-city-commercial.zip",
+    "page": "https://kenney.nl/assets/city-kit-commercial",
+    "url": "https://kenney.nl/assets/city-kit-commercial",
+    "license": "CC0 1.0",
+    "license_quote": "License: (Creative Commons Zero, CC0) http://creativecommons.org/publicdomain/zero/1.0/ — You can use this content for personal, educational, and commercial purposes.",
+    "sha256": "f8b09b081c2bb88bcc126e2dec1cb40fd0dad7e7e591b6c26aaefe96fb35276b"
+  },
+  {
+    "file": "kenney-nature-kit.zip",
+    "page": "https://kenney.nl/assets/nature-kit",
+    "url": "https://kenney.nl/assets/nature-kit",
+    "license": "CC0 1.0",
+    "license_quote": "License: (Creative Commons Zero, CC0) http://creativecommons.org/publicdomain/zero/1.0/ — This content is free to use in personal, educational and commercial projects.",
+    "sha256": "fa7974a0d342bfe63c38664ba9f8ec1a4aab8ea25f099bdc56870e33588c4d9d"
+  },
+  {
+    "file": "quaternius-characters.zip",
+    "page": "https://quaternius.itch.io/universal-base-characters",
+    "url": null,
+    "license": "CC0 1.0",
+    "license_quote": "Free to use in personal, educational and commercial projects. (CC0 License)",
+    "sha256": "fdbf1804c90dfc1ea03e992bff7da2dfd1a79318e13270a660180f9308455f40",
+    "uses_existing_runtime": true
+  },
+  {
+    "file": "quaternius-animations.zip",
+    "page": "https://quaternius.itch.io/universal-animation-library",
+    "url": null,
+    "license": "CC0 1.0",
+    "license_quote": "Free to use in personal, educational and commercial projects. (CC0 License)",
+    "sha256": "cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724",
+    "uses_existing_runtime": true
+  },
+  {
+    "file": "slate_floor_diff_1k.jpg",
+    "page": "https://polyhaven.com/a/slate_floor",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/slate_floor/slate_floor_diff_1k.jpg",
+    "license": "CC0 1.0",
+    "license_quote": "Our assets are all licensed as CC0",
+    "sha256": "ca47f5ba941cca29af7c7c16f7c6e7a8ba9dbdeb440e26c7a166d2f3bae9ace5"
+  },
+  {
+    "file": "slate_floor_nor_gl_1k.jpg",
+    "page": "https://polyhaven.com/a/slate_floor",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/slate_floor/slate_floor_nor_gl_1k.jpg",
+    "license": "CC0 1.0",
+    "license_quote": "Our assets are all licensed as CC0",
+    "sha256": "428be8ac8b4a389624eacfce2072754536949eca4323e7fd6ab0a5b5eb49ed7c"
+  },
+  {
+    "file": "slate_floor_rough_1k.jpg",
+    "page": "https://polyhaven.com/a/slate_floor",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/slate_floor/slate_floor_rough_1k.jpg",
+    "license": "CC0 1.0",
+    "license_quote": "Our assets are all licensed as CC0",
+    "sha256": "795037d7945b75410cbfc4a8af9088a53ec0efdff7eacf53701da22c16298b42"
+  },
+  {
+    "file": "blue_metal_plate_diff_1k.jpg",
+    "page": "https://polyhaven.com/a/blue_metal_plate",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/blue_metal_plate/blue_metal_plate_diff_1k.jpg",
+    "license": "CC0 1.0",
+    "license_quote": "Our assets are all licensed as CC0",
+    "sha256": "a0162bffce47d4a35613a12af22571b28c18412dc5805cbb69eac343554ef750"
+  },
+  {
+    "file": "blue_metal_plate_nor_gl_1k.jpg",
+    "page": "https://polyhaven.com/a/blue_metal_plate",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/blue_metal_plate/blue_metal_plate_nor_gl_1k.jpg",
+    "license": "CC0 1.0",
+    "license_quote": "Our assets are all licensed as CC0",
+    "sha256": "970f0273c9e2e3b4fc8338bfd58a28c413b70ac4d1734d9dc8a136724bde56e6"
+  },
+  {
+    "file": "blue_metal_plate_rough_1k.jpg",
+    "page": "https://polyhaven.com/a/blue_metal_plate",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/blue_metal_plate/blue_metal_plate_rough_1k.jpg",
+    "license": "CC0 1.0",
+    "license_quote": "Our assets are all licensed as CC0",
+    "sha256": "37168cf57144db28dd0743dab47fbebc09147fac919d5e2b5610b069c0b13a46"
+  },
+  {
+    "file": "studio_small_08_1k.hdr",
+    "page": "https://polyhaven.com/a/studio_small_08",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/studio_small_08_1k.hdr",
+    "license": "CC0 1.0",
+    "license_quote": "Our assets are all licensed as CC0",
+    "sha256": "f6a989f89432eb4eee3191364a9c1ceed195c4ec3544173a3c04fd96cb91d0ba"
+  }
+]

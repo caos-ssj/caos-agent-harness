@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ArrowRightLeft, CheckCircle2, CircleDot, RotateCcw, Send } from '../icons'
 import { ActivityEvent, ActivityResponse, api, Task } from '../api'
 import { ago, NEEDS, pad, stateLabel } from '../lib'
+import { officeTitle } from './OfficeMap'
 
 const KIND: Record<ActivityEvent['kind'], { label: string; Icon: React.ElementType; cls: string }> = {
   intent: { label: 'nueva', Icon: CircleDot, cls: 'steel' },
@@ -13,13 +14,14 @@ const KIND: Record<ActivityEvent['kind'], { label: string; Icon: React.ElementTy
 
 interface Props {
   tasks: Task[]
+  office?: boolean
   root: string
   onSelect: (id: number) => void
 }
 
 /* What the board looks like when nothing is selected: what is waiting for you, and what happened since you last looked.
    The feed is computed by the server from the board's own rows; "last visit" is a line this browser remembers per project. */
-export const BoardOverview: React.FC<Props> = ({ tasks, root, onSelect }) => {
+export const BoardOverview: React.FC<Props> = ({ tasks, root, onSelect, office = false }) => {
   const key = `caos_board_seen:${root}`
   const [feed, setFeed] = useState<ActivityResponse | null>(null)
   const [only, setOnly] = useState(false)
@@ -56,7 +58,7 @@ export const BoardOverview: React.FC<Props> = ({ tasks, root, onSelect }) => {
                 <button type="button" onClick={() => onSelect(t.id)}>
                   <span className="mono muted">#{pad(t.id)}</span>
                   <span className="pill-mini amber">{stateLabel(t)}</span>
-                  <span className="ov-need-text">{t.text}</span>
+                  <span className="ov-need-text">{office ? officeTitle(t.text) : t.text}</span>
                   <ArrowRightLeft className="icon icon-sm" aria-hidden="true" />
                 </button>
               </li>
@@ -85,7 +87,7 @@ export const BoardOverview: React.FC<Props> = ({ tasks, root, onSelect }) => {
                   <li className={`ov-event ${e.ts > lastSeen.current && lastSeen.current > 0 ? 'is-new' : ''}`}>
                     <K.Icon className={`icon ${K.cls} icon-sm`} aria-hidden="true" />
                     <button type="button" className="ov-event-main" disabled={!known.has(e.task_id)} onClick={() => onSelect(e.task_id)} title={known.has(e.task_id) ? 'Abrir la tarea' : 'La tarea ya no está en el Board'}>
-                      <span><b>{K.label}</b> <span className="mono muted">#{pad(e.task_id)}</span> {e.text}</span>
+                      <span><b>{K.label}</b> <span className="mono muted">#{pad(e.task_id)}</span> {office ? officeTitle(e.text) : e.text}</span>
                       {e.note && <small>{e.note}</small>}
                     </button>
                     <span className="mono muted ov-ago">{ago(e.ts)}</span>

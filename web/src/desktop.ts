@@ -106,11 +106,42 @@ export async function openExternalUrl(url: string): Promise<void> {
     return
   }
   try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('open_in_browser', { url })
+    return
+  } catch {
+    /* fallback to opener plugin below */
+  }
+  try {
     const { openUrl } = await import('@tauri-apps/plugin-opener')
     await openUrl(url)
   } catch {
     window.open(url, '_blank', 'noopener,noreferrer')
   }
+}
+
+export async function openLab3DInBrowser(search = ''): Promise<void> {
+  if (!isDesktop()) {
+    const target = new URL(window.location.href)
+    target.searchParams.set('prueba3d', '1')
+    window.location.assign(target.href)
+    return
+  }
+  const session = await waitForDesktopBackend()
+  if (!session || !/^[0-9a-f]{64}$/.test(session.token)) {
+    throw new Error('Sesión local inválida.')
+  }
+  const url = new URL(session.url)
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.port !== String(session.port)) {
+    throw new Error('Dirección local inválida.')
+  }
+  const currentParams = new URLSearchParams(search)
+  currentParams.forEach((v, k) => {
+    if (k !== 'embebido') url.searchParams.set(k, v)
+  })
+  url.searchParams.set('prueba3d', '1')
+  url.hash = new URLSearchParams({ 'sesion-laboratorio': session.token }).toString()
+  await openExternalUrl(url.href)
 }
 
 export async function onDesktopNavigate(onView: (view: string) => void): Promise<() => void> {

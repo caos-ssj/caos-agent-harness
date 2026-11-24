@@ -288,6 +288,7 @@ class Run:
                 failover_targets=failover_targets,
             )
         self.history = history or []
+        self.started_at = time.time()
         self.status = "queued"
         self.steps: list[dict] = []
         self.answer = ""

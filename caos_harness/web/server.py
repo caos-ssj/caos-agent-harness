@@ -6,10 +6,13 @@ Writes need the header `X-Harness: 1` and a loopback Host, so a page on another 
 """
 from __future__ import annotations
 
+import ast
+import base64
 import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -23,7 +26,7 @@ from ..board.core import VERDICTS
 from ..engines.workstation import Run
 from ..router.route import choose, load_profiles, load_tiers
 from ..skills import load_all
-from . import team_ops
+from . import office_log, office_presence, team_ops
 from .events import EventBus
 
 DIST = Path(__file__).resolve().parent / "dist"
@@ -76,6 +79,150 @@ def app_reports() -> Path:
     return Path(__file__).resolve().parent.parent.parent / "reports"
 
 
+_LAB_TESTS_LOCK = threading.Lock()
+_LAB_TESTS_CACHE: dict[str, tuple[tuple, dict[str, int]]] = {}
+
+
+def _parse_mutation_report(path: Path) -> dict:
+    groups = {"pipeline": 0, "board": 0, "router": 0}
+    items: list[dict] = []
+    caught = 0
+    total = 0
+    if path.is_file():
+        text = path.read_text(encoding="utf-8")
+        found = re.search(r"Detectadas:\s*\*\*(\d+)/(\d+)\*\*", text)
+        if found:
+            caught, total = int(found.group(1)), int(found.group(2))
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line.startswith("|") or not line.endswith("|"):
+                continue
+            parts = [p.strip() for p in line.strip("|").split("|")]
+            if len(parts) < 2:
+                continue
+            label, status = parts[0], parts[1]
+            if not label or label == "Mutación" or set(label) <= {"-", ":"}:
+                continue
+            if label.startswith("tablero:"):
+                group = "board"
+            elif label.startswith("router:"):
+                group = "router"
+            else:
+                group = "pipeline"
+            groups[group] += 1
+            items.append({
+                "id": len(items) + 1,
+                "group": group,
+                "label": label,
+                "status": status,
+            })
+        if not found:
+            total = len(items)
+            caught = sum(1 for item in items if item["status"] == "detectada")
+    return {
+        "caught": caught,
+        "total": total,
+        "source": "reports/validation/mutation.md",
+        "groups": groups,
+        "items": items,
+    }
+
+
+def _ast_pytest_count(tests_dir: Path) -> int:
+    count = 0
+    for test_file in sorted(tests_dir.glob("test_*.py")):
+        try:
+            tree = ast.parse(test_file.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            continue
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
+                count += 1
+            elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+                count += sum(
+                    1
+                    for sub in node.body
+                    if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)) and sub.name.startswith("test_")
+                )
+    return count
+
+
+def _collect_pytest_count(repo_root: Path) -> int:
+    tests_dir = repo_root / "tests"
+    if not tests_dir.is_dir():
+        return 0
+    candidates = [sys.executable]
+    venv_py = repo_root / ".venv" / "bin" / "python"
+    if venv_py.is_file() and str(venv_py) != sys.executable:
+        candidates.append(str(venv_py))
+    for py_exe in candidates:
+        try:
+            res = subprocess.run(
+                [py_exe, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            if res.returncode == 0:
+                m = re.search(r"(\d+)\s+tests?\s+collected", res.stdout)
+                if m:
+                    return int(m.group(1))
+                collected_lines = [ln for ln in res.stdout.splitlines() if "::" in ln]
+                if collected_lines:
+                    return len(collected_lines)
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return _ast_pytest_count(tests_dir)
+
+
+def _count_vitest_tests(web_src: Path) -> int:
+    if not web_src.is_dir():
+        return 0
+    total = 0
+    files = sorted(
+        p for pat in ("*.test.ts", "*.test.tsx", "*.test.js", "*.test.jsx")
+        for p in web_src.rglob(pat)
+        if "node_modules" not in p.parts and "dist" not in p.parts
+    )
+    pattern = re.compile(r"(?m)^\s*(?:it|test)(?:\.only|\.skip)?\s*\(")
+    for test_file in files:
+        try:
+            total += len(pattern.findall(test_file.read_text(encoding="utf-8")))
+        except OSError:
+            continue
+    return total
+
+
+def _repo_test_counts(repo_root: Path) -> dict[str, int]:
+    tests_dir = repo_root / "tests"
+    web_src = repo_root / "web" / "src"
+    py_files = sorted(tests_dir.glob("test_*.py")) if tests_dir.is_dir() else []
+    js_files = (
+        sorted(
+            p for pat in ("*.test.ts", "*.test.tsx", "*.test.js", "*.test.jsx")
+            for p in web_src.rglob(pat)
+            if "node_modules" not in p.parts and "dist" not in p.parts
+        )
+        if web_src.is_dir()
+        else []
+    )
+    sig = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in (*py_files, *js_files))
+    key = str(repo_root.resolve())
+    with _LAB_TESTS_LOCK:
+        cached = _LAB_TESTS_CACHE.get(key)
+        if cached is not None and cached[0] == sig:
+            return dict(cached[1])
+    counts = {
+        "pytest_count": _collect_pytest_count(repo_root),
+        "vitest_count": _count_vitest_tests(web_src),
+    }
+    with _LAB_TESTS_LOCK:
+        _LAB_TESTS_CACHE[key] = (sig, counts)
+    return dict(counts)
+
+
 def task_row(r) -> dict:
     if r["status"] == "sent":
         state = r["review"] if r["review"] in ("ok", "superseded", "verify") else ("to_review" if r["result"] is not None else "sent")
@@ -100,6 +247,7 @@ def task_row(r) -> dict:
         "worktree_key": r["worktree_key"],
         "position": r["position"] if "position" in r.keys() and r["position"] is not None else r["id"],   # the order inside its queue; trades places on reorder
         "effort": r["effort"] if "effort" in r.keys() else None,
+        "research": bool(r["research"]) if "research" in r.keys() else False,
     }
 
 
@@ -218,6 +366,8 @@ class Api:
                     r.cancel()
             except Exception:
                 pass
+        self._sampling.set()
+        self.office_log.close()
 
     """Everything the dashboard can read or do. Kept apart from HTTP so it is tested directly."""
 
@@ -234,6 +384,120 @@ class Api:
         self.task_dispatcher = None   # tests give "run now" a dispatcher with a fake runner
         self.running_tasks: set[int] = set()   # tasks started one by one with "run now" that have not come back yet
         self._watch_board()
+        self.office_log = office_log.StateLog(self.p.db)   # the harness's own record of each queue's state changes
+        self._sampling = threading.Event()
+        self._presence, self._presence_lock, self._presence_versions = None, threading.Lock(), None
+        threading.Thread(target=self._sample_presence, daemon=True).start()
+
+    def _local_queues(self) -> dict[str, str | None]:
+        return {
+            a.name: providers.model_of(a.command, a.provider, a.model, a.system)
+            for a in self.p.agents.values()
+            if orchestrator.family(a) == "local"
+        }
+
+    def _active_local_runs(self, local_queues: dict[str, str | None] | None = None) -> list[dict]:
+        qmap = local_queues if local_queues is not None else self._local_queues()
+        out: list[dict] = []
+        with self.session_lock:
+            runs = list(self.runs.values())
+        for r in runs:
+            if not isinstance(r, Run):
+                continue
+            snap = r.snapshot()
+            prov = snap.get("provider") or getattr(r, "provider", None)
+            tk = snap.get("target_kind", getattr(r, "target_kind", ""))
+            if prov != "ollama" or tk == "orchestrate":
+                continue
+            if snap.get("status") not in ACTIVE_RUN:
+                continue
+            model = snap.get("model") or ""
+            steps = snap.get("steps") or []
+            step_lbl = (steps[-1].get("name") or "") if steps else ""
+            out.append({
+                "id": snap["id"],
+                "model": model,
+                "provider": prov,
+                "status": snap["status"],
+                "agent": office_presence._match_local_queue(model, qmap),
+                "target_kind": getattr(r, "target_kind", "model"),
+                "intent": getattr(r, "intent", ""),
+                "step": step_lbl,
+                "started_at": getattr(r, "started_at", None),
+            })
+        return out
+
+    def office_presence(self, max_age: float = 8.0) -> dict:
+        """The sampler's latest reading (at most `max_age` s old), so the page never waits for the Herdr round trips."""
+        with self._presence_lock:
+            cached = self._presence
+            bus_versions = self.bus.versions("board", "runs")
+            if cached is not None and max_age > 0 and self._presence_versions == bus_versions and time.time() - cached["observed_at"] <= max_age:
+                return cached
+            rows = self.p.board.rows()
+            needs = {r["queue"] for r in rows if r["status"] == "sent" and r["result"] is not None and (r["review"] is None or r["review"] == "verify") and r["queue"]}
+            needs |= {r["queue"] for r in rows if r["status"] == "pending" and r["queue"] == "person"}
+            needs_sources: dict[str, str] = {}
+            by_id = {r["id"]: r for r in rows}
+            working = {by_id[i]["queue"] or by_id[i]["agent"] for i in self.running_tasks if i in by_id}
+            working |= {(r["queue"] or r["agent"]) for r in rows if r["status"] == "sending" and (r["queue"] or r["agent"])}
+            with self.p._mu:
+                working |= set(self.p._busy)
+            working_sources = {q: "ejecución del harness" for q in working}
+            local_queues = self._local_queues()
+            for lr in self._active_local_runs(local_queues):
+                ag = lr["agent"]
+                if not ag:
+                    continue
+                if lr["status"] == "awaiting_approval":
+                    needs.add(ag)
+                    needs_sources[ag] = "consola esperando aprobación"
+                else:
+                    working.add(ag)
+                    working_sources[ag] = "consola en curso"
+            self._presence = office_presence.read_presence(
+                [*self.p.agents.keys(), "person"],
+                log=self.office_log,
+                needs=needs,
+                working=working,
+                local_queues=local_queues,
+                working_sources=working_sources,
+                needs_sources=needs_sources,
+            )
+            self._presence_versions = bus_versions
+            return self._presence
+
+    def office_orchestration(self) -> dict:
+        with self.session_lock:
+            root = self.p.root
+            runs = [run for run in self.runs.values()
+                    if isinstance(run, orchestrator.OrchestrationRun) and run.project.root == root]
+        return {"runs": [view for run in runs if (view := run.office_view()) is not None]}
+
+    def office_lab(self) -> dict:
+        local_mutation = self.p.root / "reports" / "validation" / "mutation.md"
+        mutation_path = local_mutation if local_mutation.is_file() else (app_reports() / "validation" / "mutation.md")
+        repo_root = self.p.root if (self.p.root / "tests").is_dir() else app_reports().parent
+        counts = _repo_test_counts(repo_root)
+        return {
+            "mutation": _parse_mutation_report(mutation_path),
+            "tests": {
+                **counts,
+                "source": "tests/",
+            },
+        }
+
+    def _sample_presence(self) -> None:
+        """Looks at the queues every 10 s while the server lives, so 'time in state' is real and continuous, not only while a tab is open."""
+        while not self._sampling.wait(10):
+            try:
+                prev_statuses = {q: v.get("status") for q, v in (self._presence or {}).get("queues", {}).items()}
+                cur = self.office_presence(max_age=0)
+                cur_statuses = {q: v.get("status") for q, v in cur.get("queues", {}).items()}
+                if prev_statuses and cur_statuses != prev_statuses:
+                    self.bus.publish("presence")
+            except Exception:
+                pass
 
     def _watch_board(self) -> None:
         """Every committed write to the board wakes the event streams."""
@@ -527,13 +791,24 @@ class Api:
                 }
         except Exception:
             pass
+        for lr in self._active_local_runs():
+            ag_name = lr["agent"]
+            if ag_name and ag_name not in live_by_agent:
+                live_by_agent[ag_name] = {
+                    "task_id": None,
+                    "run_id": lr["id"],
+                    "model": lr["model"],
+                    "text": f"Consola · {lr['model']}"[:90],
+                    "step": lr["step"] or ("esperando aprobación" if lr["status"] == "awaiting_approval" else "consola en curso"),
+                    "started_at": lr["started_at"],
+                }
         stations = []
         for n in agents:
             a = self.p.agents[n]
             roles = [r for r, on in (("scout", bool(scouts) and scouts[0] == n), ("author", n in authors), ("reviewer", n in reviewers or cfg.get("verifier") == n)) if on]
             r = by_agent.get(n, {})
             is_running = (n in busy) or (n in live_by_agent)
-            stations.append({"name": n, "family": orchestrator.family(a), "tier": scouting.cost_tier(a), "model": a.model or a.system or (a.command[-1] if a.command and "/" in a.command[-1] else ""),
+            stations.append({"name": n, "family": orchestrator.family(a), "tier": scouting.cost_tier(a), "model": providers.model_of(a.command, a.provider, a.model, a.system) or (a.command[-1] if a.command and "/" in a.command[-1] else ""),
                              "roles": roles, "running": is_running, "live": live_by_agent.get(n), "last": last_call.get(n), "calls": r.get("calls", 0), "failed": r.get("failed", 0), "seconds": r.get("seconds", 0.0),
                              "caught": vstats[n]["caught"] if n in vstats else None, "reviewed_failing": vstats[n]["failed"] if n in vstats else None})
         with self.p.board.lock:
@@ -1177,6 +1452,11 @@ class Api:
                 tier, system, action, reason = d.split("|", 3)
                 t["router"] = {"tier": tier, "system": system or None, "action": action, "reason": reason}
             tasks.append(t)
+        local_runs = self._active_local_runs()
+        console_working: dict[str, int] = {}
+        for lr in local_runs:
+            if lr["agent"] and lr["status"] in ("queued", "running", "finishing"):
+                console_working[lr["agent"]] = console_working.get(lr["agent"], 0) + 1
         agents = [
             {
                 "name": a.name,
@@ -1187,7 +1467,7 @@ class Api:
                 "command": " ".join(a.command),
                 "timeout": a.timeout,
                 "pending": sum(1 for t in tasks if t["queue"] == a.name and t["status"] == "pending"),
-                "working": sum(1 for t in tasks if t["agent"] == a.name and t["status"] == "sending"),
+                "working": sum(1 for t in tasks if t["agent"] == a.name and t["status"] == "sending") + console_working.get(a.name, 0),
                 "test": orchestrator.family(a) is None,   # a plain command (cat, a script): a test engine, hidden from the pickers until it has work
                 "effort": a.effort,
                 "effort_support": dict(zip(("supported", "reason"), providers.effort_support(a.command, a.provider))),
@@ -1205,6 +1485,7 @@ class Api:
             "quality": self.quality(),
             "running": self.running.locked(),
             "running_tasks": sorted(self.running_tasks),
+            "active_local_runs": local_runs,
             "last_run": self.last_run,
             "sample": (self.p.root / ".harness" / "sample").is_file(),
             "skills": [
@@ -1230,6 +1511,21 @@ class Api:
         t["timeline"] = [{k: e[k] for k in ("seq", "ts", "source", "kind", "name", "status", "reason")} for e in self.p.board.trace.timeline(f"task:{tid}")]
         return t
 
+    def task_diff(self, tid: int) -> dict | None:
+        row = self.p.board.get(tid)
+        if row is None:
+            return None
+        key = row["worktree_key"]
+        try:
+            wt = worktrees.get(self.p.root, key) if key else None
+        except (app.ConfigError, ValueError):
+            wt = None
+        if not wt:
+            return {"diff": "", "worktree": None}
+        out = worktrees.workspace_diff(Path(wt["path"]))
+        out["worktree"] = wt
+        return out
+
     def add(self, body: dict) -> dict:
         text = body.get("text")
         if not isinstance(text, str) or not text.strip():
@@ -1237,7 +1533,10 @@ class Api:
         effort = body.get("effort") or None
         if effort is not None and effort not in providers.EFFORTS:
             raise app.ConfigError(f"effort must be one of {', '.join(providers.EFFORTS)}, or empty for the agent's default")
-        tid, queue, why = app.add_task(self.p, text, body.get("queue") or None, body.get("skill") or None, body.get("tier") or None, effort)
+        research = body.get("research", False)
+        if not isinstance(research, bool):
+            raise app.ConfigError("research must be a boolean")
+        tid, queue, why = app.add_task(self.p, text, body.get("queue") or None, body.get("skill") or None, body.get("tier") or None, effort, research)
         return {"id": tid, "queue": queue, "why": why}
 
     def review(self, tid: int, body: dict) -> dict:
@@ -1398,9 +1697,17 @@ class Api:
         if not self.running.acquire(blocking=False):
             raise app.ConfigError("a run is already in progress")
 
+        def active(tid: int, started: bool) -> None:
+            with self.p._mu:
+                if started:
+                    self.running_tasks.add(tid)
+                else:
+                    self.running_tasks.discard(tid)
+            self._changed("board")
+
         def work():
             try:
-                self.last_run = app.run_pending(self.p)
+                self.last_run = app.run_pending(self.p, on_active=active)
             finally:
                 self.running.release()
                 self._changed("board")
@@ -1550,7 +1857,7 @@ def make_handler(api: Api, token: str | None = None, desktop_mode: bool = False)
                     new = api.bus.wait_any(state["total"], timeout)
                     changed, state["total"] = new != state["total"], new
                     return changed
-                return self.stream(lambda: api.bus.versions("board", "runs", "sessions"), wait_any, event="change")
+                return self.stream(lambda: api.bus.versions("board", "runs", "sessions", "presence"), wait_any, event="change")
             m_ev = re.fullmatch(r"/api/runs/([a-f0-9]{32})/events", path)
             if m_ev:
                 rid = m_ev.group(1)
@@ -1563,6 +1870,50 @@ def make_handler(api: Api, token: str | None = None, desktop_mode: bool = False)
                     changed, seen["v"] = new != seen["v"], new
                     return changed
                 return self.stream(lambda: api.run_detail(rid), wait_run, lambda snap: snap is None or snap["status"] in TERMINAL_RUN, event="run")
+            if path == "/api/office/orchestration":
+                return self.send_json(200, api.office_orchestration())
+            if path == "/api/office/presence":
+                return self.send_json(200, api.office_presence())
+            if path == "/api/office/lab":
+                return self.send_json(200, api.office_lab())
+            if path == "/api/office/characters":
+                root = Path.home() / ".local/share/agent-board/arte"
+                names = ("Kira", "Nova", "Lía", "Teo", "Max", "Tú", "Anon1", "Anon2", "Cosita", "gata")
+                art = {}
+                for name in names:
+                    path = root / ("gata.png" if name == "gata" else f"pj-{name}.png")
+                    try:
+                        art[name] = base64.b64encode(path.read_bytes()).decode("ascii")
+                    except OSError:
+                        pass
+                return self.send_json(200, {"characters": art})
+            if path == "/api/office/portrait":
+                # Optional local-only illustration; never accept a user-supplied path.
+                art = Path(__file__).resolve().parents[2] / "web" / "src" / "assets" / "kira-ficha-local.png"
+                try:
+                    portrait = base64.b64encode(art.read_bytes()).decode("ascii")
+                except OSError:
+                    portrait = None
+                return self.send_json(200, {"portrait": portrait})
+            if path == "/api/office/room":
+                # The optional illustration is local checkout art; public packages ship the SVG fallback.
+                period = (query.get("period") or [""])[0]
+                if period not in ("dia", "noche"):
+                    return self.fail(400, "invalid room period")
+                art = Path(__file__).resolve().parents[2] / "web" / "src" / "assets" / f"oficina-sala-{period}.png"
+                try:
+                    background = base64.b64encode(art.read_bytes()).decode("ascii")
+                except OSError:
+                    background = None
+                return self.send_json(200, {"background": background})
+            if path == "/api/office/art":
+                # Only the installed background is exposed, never an arbitrary path.
+                art = Path.home() / ".local/share/agent-board/arte/fondo-dia.png"
+                try:
+                    background = base64.b64encode(art.read_bytes()).decode("ascii")
+                except OSError:
+                    background = None
+                return self.send_json(200, {"background": background})
             if path == "/api/state":
                 return self.send_json(200, api.state())
             if path == "/api/router":
@@ -1655,6 +2006,10 @@ def make_handler(api: Api, token: str | None = None, desktop_mode: bool = False)
             if m_sess:
                 s = api.session_get(m_sess.group(1))
                 return self.send_json(200, s) if s else self.send_json(404, {"error": "no such session"})
+            m_diff = re.fullmatch(r"/api/task/(\d+)/diff", path)
+            if m_diff:
+                result = api.task_diff(int(m_diff.group(1)))
+                return self.send_json(200, result) if result is not None else self.send_json(404, {"error": "no such task"})
             m = re.fullmatch(r"/api/task/(\d+)", path)
             if m:
                 t = api.task(int(m.group(1)))

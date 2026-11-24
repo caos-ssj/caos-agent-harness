@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, FolderGit2, FolderOpen, GitBranch, MessageSquare, Pencil, Plus, Search, Terminal, Trash2, Wrench } from '../icons'
+import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, FolderGit2, FolderOpen, GitBranch, MessageSquare, Pencil, Plus, RefreshCw, Search, Terminal, Trash2, Wrench } from '../icons'
 import { api, PreflightResponse, ProviderItem, SessionItem, Workspace, WorkspaceStatus } from '../api'
 import { isDesktop, openInFileManager, openInTerminal, pickWorkspaceFolder } from '../desktop'
 import { ago } from '../lib'
@@ -26,6 +26,8 @@ interface SidebarProps {
   onOpenPreflight: () => void
   onGoProviders: () => void
   onSwitchedWorkspace: (openSession?: string) => void
+  /** Re-read branch, changes and worktrees now (the app also does it on its own beat). */
+  onRefreshRepo?: () => Promise<void> | void
 }
 
 const VERDICT_DOT: Record<PreflightResponse['verdict'], string> = { ready: 'sage', warning: 'amber', blocked: 'coral' }
@@ -36,8 +38,14 @@ const readyProv = (p: ProviderItem) => p.status === 'online' || p.status === 'ke
    state of the engines and the preflight. Navigation lives in the header, never here. */
 export const Sidebar: React.FC<SidebarProps> = ({
   collapsed, onToggleCollapse, scope, project, rootPath, providers, wsStatus, toolsCount, sessions, activeSessionId, preflight,
-  onSelectSession, onNewSession, onRenameSession, onDeleteSession, onOpenPreflight, onGoProviders, onSwitchedWorkspace,
+  onSelectSession, onNewSession, onRenameSession, onDeleteSession, onOpenPreflight, onGoProviders, onSwitchedWorkspace, onRefreshRepo,
 }) => {
+  const [repoBusy, setRepoBusy] = useState(false)
+  const refreshRepo = async () => {
+    if (!onRefreshRepo || repoBusy) return
+    setRepoBusy(true)
+    try { await onRefreshRepo() } finally { setRepoBusy(false) }
+  }
   const [wsOpen, setWsOpen] = useState(false)
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [addingWs, setAddingWs] = useState(false)
@@ -66,6 +74,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const cloudReady = cloud.filter(readyProv).length
   const dirtyCount = wsStatus?.dirty_files?.length ?? 0
   const wtCount = wsStatus?.worktrees?.length ?? 0
+  const noGit = wsStatus?.git_repo === false
+  const noHead = wsStatus?.git_repo === true && wsStatus?.has_head === false
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -182,12 +192,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       <div className="sb-repo" aria-label="Estado del repositorio">
-        <span className="sb-repo-row"><GitBranch className="icon icon-sm" aria-hidden="true" /><span className="mono">{wsStatus?.git_repo === false ? 'sin git' : wsStatus?.branch || '—'}</span></span>
         <span className="sb-repo-row">
-          <i className={`dot ${dirtyCount > 0 ? 'amber' : 'sage'}`} />
-          <span>{dirtyCount > 0 ? `${dirtyCount} cambio(s) sin confirmar` : 'árbol limpio'}</span>
+          <GitBranch className="icon icon-sm" aria-hidden="true" />
+          <span className="mono sb-branch" title={wsStatus?.branch || undefined}>{noGit ? 'sin git' : wsStatus?.branch || '—'}</span>
+          {onRefreshRepo && (
+            <button type="button" className="sb-repo-refresh" onClick={() => void refreshRepo()} disabled={repoBusy} aria-label="Actualizar estado del repositorio" title="Leer ahora rama, cambios y worktrees (también se actualiza solo)">
+              <RefreshCw className={`icon icon-xs ${repoBusy ? 'spin' : ''}`} aria-hidden="true" />
+            </button>
+          )}
         </span>
-        <span className="sb-repo-row muted"><FolderGit2 className="icon icon-sm" aria-hidden="true" /><span>{wtCount > 0 ? `${wtCount} worktree(s) aislado(s)` : 'sin worktrees'}</span></span>
+        {noGit ? (
+          <p className="muted sb-repo-hint">Los worktrees aislados necesitan git. Tras <code>git init</code> y un commit, esto se actualiza solo.</p>
+        ) : noHead ? (
+          <p className="muted sb-repo-hint">Repositorio sin commits: falta el primero para aislar cambios.</p>
+        ) : (
+          <>
+            <span className="sb-repo-row">
+              <i className={`dot ${dirtyCount > 0 ? 'amber' : 'sage'}`} />
+              <span>{dirtyCount > 0 ? `${dirtyCount} cambio(s) sin confirmar` : 'árbol limpio'}</span>
+            </span>
+            {wtCount > 0 && <span className="sb-repo-row muted"><FolderGit2 className="icon icon-sm" aria-hidden="true" /><span>{`${wtCount} worktree(s) aislado(s)`}</span></span>}
+          </>
+        )}
         {desktop && rootPath && (
           <div className="sb-repo-bar">
             <button type="button" className="btn btn-quiet btn-xs" onClick={() => void openInFileManager(rootPath)} title="Abrir carpeta en el gestor de archivos"><ExternalLink className="icon icon-xs" aria-hidden="true" />Carpeta</button>
