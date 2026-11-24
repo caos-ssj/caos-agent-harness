@@ -12,7 +12,7 @@ import {
   mutationAnchor,
   scopeAnchor,
 } from './LabLayout'
-import { mergeBakedGeometries, mergeColoredParts, type ColoredGeometryPart } from './Batch'
+import { mergeBakedGeometries } from './Batch'
 import type { LocalServerState } from './localState'
 import type { DayPhase } from './Period'
 
@@ -38,21 +38,21 @@ export interface InstrumentInfo {
 /** One source of truth for the permanent signs, the hover chip and (later) the equipment bar. */
 export const INSTRUMENTS: readonly InstrumentInfo[] = [
   { id: 'mutacion', code: '01', name: 'MUTATION', use: 'Proves the tests can fail', sector: 'qa',
-    sign: [mutationAnchor[0] - .15, 2.48, mutationAnchor[2] + .1] },
+    sign: [mutationAnchor[0], 2.78, mutationAnchor[2]] },
   { id: 'local', code: '02', name: 'LOCAL ROOM', use: 'Models on this machine', sector: 'local',
-    sign: [localAnchor[0] - .45, 1.98, localAnchor[2] + .55] },
+    sign: [localAnchor[0], 1.68, localAnchor[2]] },
   { id: 'osciloscopio', code: '03', name: 'OSCILLOSCOPE', use: 'Pulse of the agents', sector: 'qa',
-    sign: [scopeAnchor[0] - .10, 2.42, scopeAnchor[2] - .30] },
+    sign: [scopeAnchor[0], 2.02, scopeAnchor[2]] },
   { id: 'archivo', code: '04', name: 'ARCHIVE', use: 'Traces of every task', sector: 'local',
-    sign: [archiveAnchor[0] - .10, 2.38, archiveAnchor[2] - .10] },
+    sign: [archiveAnchor[0], 2.52, archiveAnchor[2] - .30] },
   { id: 'supercomputador', code: '05', name: 'REACTOR', use: 'Run queue', sector: 'computo',
     sign: [COMPUTE_CORE_POS[0] - .15, 2.98, COMPUTE_CORE_POS[2] + .15] },
   { id: 'mesa-holografica', code: '06', name: 'A/B TABLE', use: 'Compares two agents', sector: 'computo',
-    sign: [ANALYSIS_TABLE_POS[0] - .55, 1.72, ANALYSIS_TABLE_POS[2] + .25] },
+    sign: [ANALYSIS_TABLE_POS[0], 2.22, ANALYSIS_TABLE_POS[2]] },
   { id: 'cerebro', code: '07', name: 'BRAIN', use: 'Who delegates to whom', sector: 'mando',
     sign: [brainReserve[0] + .22, 2.75, brainReserve[2]] },
   { id: 'muro-curvo', code: '08', name: 'WALL', use: 'State of the team', sector: 'mando',
-    sign: [DATA_WALL_POS[0] + .12, 2.65, DATA_WALL_POS[2] - .55] },
+    sign: [DATA_WALL_POS[0], 2.60, DATA_WALL_POS[2] - 1.4] },
 ]
 
 export interface ZoneReadings {
@@ -111,31 +111,6 @@ const PLATFORMS: readonly Platform[] = [
   { sector: 'mando', x: 5.2, z: -1.95, w: 5.2, d: 4.1 },
 ]
 
-const CHAMFER = .42
-const TRIM = .07
-
-/** Chamfered outline, counter-clockwise seen from above. */
-function outline({ w, d }: Platform, inset: number): [number, number][] {
-  const x = w / 2 - inset
-  const z = d / 2 - inset
-  const c = CHAMFER - inset * .41
-  return [[-x + c, -z], [x - c, -z], [x, -z + c], [x, z - c], [x - c, z], [-x + c, z], [-x, z - c], [-x, -z + c]]
-}
-
-function shape(points: [number, number][]) {
-  return new T.Shape(points.map(([x, z]) => new T.Vector2(x, -z)))
-}
-
-function flat(source: T.Shape, x: number, y: number, z: number, color: string): ColoredGeometryPart {
-  return {
-    geometry: new T.ShapeGeometry(source),
-    position: [x, y, z],
-    rotation: [-Math.PI / 2, 0, 0],
-    color,
-    disposeSource: true,
-  }
-}
-
 /** World width of a sign at a camera distance: constant on screen between two limits. */
 export const signWidth = (depth: number) => Math.min(2.05, Math.max(.36, depth * .088))
 
@@ -164,26 +139,6 @@ export function createLabZones(parent: T.Group, glowMap: T.Texture) {
   const poolMesh = new T.Mesh(pools, poolMat)
   poolMesh.renderOrder = 1
   group.add(poolMesh)
-
-  // 1 draw call: sector deck luminous outlines on the floor
-  const trims: ColoredGeometryPart[] = []
-  for (const p of PLATFORMS) {
-    const ring = shape(outline(p, 0))
-    ring.holes.push(shape(outline(p, TRIM)))
-    trims.push(flat(ring, p.x, .021, p.z, SECTOR_COLOR[p.sector]))
-  }
-  const trimGeo = mergeColoredParts(trims)
-  const trimMat = new T.MeshBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    opacity: .78,
-    depthWrite: false,
-    toneMapped: false,
-    side: T.DoubleSide,
-  })
-  const trimMesh = new T.Mesh(trimGeo, trimMat)
-  trimMesh.renderOrder = 2
-  group.add(trimMesh)
 
   function mergeGlow() {
     const color = new T.Color()
@@ -348,15 +303,12 @@ export function createLabZones(parent: T.Group, glowMap: T.Texture) {
     },
     /** Restrain additive floor glow pools in daylight so bright surfaces never wash out. */
     phase(time: DayPhase) {
-      poolMat.opacity = time === 'día' ? .26 : time === 'noche' ? .62 : .42
-      trimMat.opacity = time === 'día' ? .92 : time === 'noche' ? .78 : .85
+      poolMat.opacity = time === 'día' ? .16 : time === 'noche' ? .38 : .28
     },
     dispose() {
       disposed = true
       pools.dispose()
       poolMat.dispose()
-      trimGeo.dispose()
-      trimMat.dispose()
       signGeo.dispose()
       signMat.dispose()
       texture.dispose()

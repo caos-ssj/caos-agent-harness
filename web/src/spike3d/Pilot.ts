@@ -5,33 +5,21 @@ import type { PilotCost } from './Performance'
 import { addMachineDetail } from './Detail'
 
 const root = '/prueba3d/piloto/'
-const groups = ['suelo', 'consola', 'asientos', 'equipo', 'tecnologia', 'balcon', 'cristal'] as const
-const shadowCasters = new Set<(typeof groups)[number]>(['consola', 'asientos', 'equipo', 'tecnologia'])
+/** Baked groups still in the room. The long console, the racks, the video wall, the pipes and the floor corridors gave way to the machines. */
+const groups = ['asientos', 'balcon', 'cristal'] as const
+const replaced = ['Pilot_suelo', 'Pilot_consola', 'Pilot_equipo', 'Pilot_tecnologia']
+const shadowCasters = new Set<(typeof groups)[number]>(['asientos'])
 /** Groups that are machines or furniture: they get panel lines and edge light. */
-const detailed = new Set<(typeof groups)[number]>(['consola', 'equipo', 'tecnologia'])
+const detailed = new Set<(typeof groups)[number]>(['asientos'])
 const labels = {
-  suelo: 'Technical floor and conduits',
-  consola: 'Console, tactical table, direction and core',
   asientos: 'Seats',
-  equipo: 'Holographic stations and accessories',
-  tecnologia: 'Racks, local room, video wall and pipes',
   balcon: 'Rest balcony, lamp and plants',
   cristal: 'Vidrio ahumado',
 }
 
-/** Baked furniture with no function (world x/y/z boxes). The asset stays intact: triangles are skipped at load. */
+/** Baked glass of furniture that is gone (world x/y/z boxes). The asset stays intact: triangles are skipped at load. */
 const retired: readonly T.Box3[] = ([
-  [-9.95, 0, -5.60, -8.05, 2.55, -4.97], // shelf cabinet replaced by the trace carousel
-  [-9.45, 0, -2.50, -7.75, 1.12, -1.70], // bench with the loose teal block
-  [-6.98, 0, -2.04, -6.13, 1.92, -1.26], // four anonymous black towers
-  [-4.32, 0, -4.84, -3.62, 1.92, -4.06],
-  [.50, 0, -4.86, 1.40, 1.92, -4.04],
-  [1.82, 0, -4.26, 2.68, 1.92, -3.44],
-  [-9.55, 0, -.10, -7.65, 1.95, .95], // the old oscilloscope bench: it stands now in the open floor
-  [-9.90, 0, .95, -7.10, 1.95, 2.32], // local room: towers, bridge and fence, replaced by the capsules
-  [-3.30, 0, -5.30, -1.40, 2.98, -3.40], // compute tower, replaced by the reactor
-  [-6.26, 0, .48, -5.34, 1.12, 1.32], // two empty kiosks
-  [-4.76, 0, 1.22, -3.86, 1.12, 1.96],
+  [-12, 0, -6.2, 9, 3.2, 6],
 ] as const).map(([x0, y0, z0, x1, y1, z1]) => new T.Box3(new T.Vector3(x0, y0, z0), new T.Vector3(x1, y1, z1)))
 
 function retireFurniture(mesh: T.Mesh) {
@@ -79,12 +67,21 @@ export async function loadPilot(excluded: ReadonlySet<string>) {
     owned.forEach(texture => texture.dispose())
     model.removeFromParent()
   }
+  for (const name of replaced) {
+    const node = model.getObjectByName(name)
+    node?.traverse(mesh => {
+      if (!(mesh instanceof T.Mesh)) return
+      mesh.geometry.dispose()
+      for (const material of [mesh.material].flat()) { (material as T.MeshBasicMaterial).map?.dispose(); material.dispose() }
+    })
+    node?.removeFromParent()
+  }
   const loader = new T.TextureLoader()
   try {
     await Promise.allSettled(groups.map(async id => {
       const node = model.getObjectByName('Pilot_' + id)
       if (!node) {
-        if (id === 'tecnologia' || id === 'balcon') return
+        if (id === 'balcon') return
         throw new Error('Missing pilot geometry: ' + id)
       }
       node.visible = !excluded.has('piloto-' + id)
@@ -94,7 +91,7 @@ export async function loadPilot(excluded: ReadonlySet<string>) {
       const materials: T.MeshBasicMaterial[] = []
       node.traverse(mesh => {
         if (!(mesh instanceof T.Mesh)) return
-        if (id === 'tecnologia' || id === 'cristal') retireFurniture(mesh)
+        if (id === 'cristal') retireFurniture(mesh)
         if (shadowCasters.has(id)) mesh.castShadow = true
         if (id === 'cristal' && mesh.material instanceof T.MeshStandardMaterial) {
           mesh.material.color.set('#142230')
@@ -147,7 +144,7 @@ export async function loadPilot(excluded: ReadonlySet<string>) {
       for (const { id, material, night, day } of swaps) {
         if (phase === 'día') {
           material.map = day ?? night
-          material.color.set('#ffffff')
+          material.color.set(id === 'asientos' ? '#7f8aa0' : '#ffffff')
         } else if (phase === 'amanecer') {
           material.map = day ?? night
           material.color.set(id === 'balcon' ? '#e8c8b2' : '#dec6b8')
@@ -156,7 +153,7 @@ export async function loadPilot(excluded: ReadonlySet<string>) {
           material.color.set(id === 'balcon' ? '#d8b2a6' : '#cab0b8')
         } else {
           material.map = night
-          material.color.set('#ffffff')
+          material.color.set(id === 'asientos' ? '#8f9cb4' : '#ffffff')
         }
       }
     },

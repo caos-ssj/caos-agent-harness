@@ -29,7 +29,7 @@ import { publicEvents, publicRuns, publicTasks } from './publicView'
 import { createRecorder, FORMATS, type Format } from './Recorder'
 import { SettingsMenu, type Ambience } from './SettingsMenu'
 import { delegationHistory, stalledTasks } from './labData'
-import { BrainConsole, EXPLAIN, EquipmentBar, Explainer, MutationConsole, OscilloscopeConsole, ReactorConsole, WallConsole } from './InstrumentConsole'
+import { BrainConsole, EXPLAIN, EquipmentBar, Explainer, MutationConsole, OscilloscopeConsole, ReactorConsole, WallConsole, zoneOf } from './InstrumentConsole'
 import type { FramePerformance } from './Performance'
 import { activeSeats, api, extraAgents, readerSeat, simulateSeats } from './seats'
 import './spike.css'
@@ -287,7 +287,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   const [data, setData] = useState<StateResponse | null>(null)
   const [presence, setPresence] = useState<Presence | null>(null)
   const [menu, setMenu] = useState<Queue | null>(null)
-  const [ambience, setAmbience] = useState<Ambience>(initial.sim ? phaseForVista(initial.vista) : 'auto')
+  const [ambience, setAmbience] = useState<Ambience>(initial.sim ? phaseForVista(initial.vista) : 'noche')
   const [publicView, setPublicView] = useState(initial.publicView)
   const [format, setFormat] = useState<Format>('wide')
   const [touring, setTouring] = useState(false)
@@ -733,6 +733,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       deliveryCount,
       localServers,
       traceCount,
+      agents: data?.agents ?? [],
       showLabels,
       publicView,
       rainEnabled,
@@ -1173,8 +1174,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         />}
 
         {runs && runs.length > 0 && !simMode && !publicView && (
-          <section className="spike-meeting" ref={table} aria-label="Orquestaciones activas">
-            <strong>{runs.length === 1 ? 'Active orchestration' : `${runs.length} orquestaciones activas`}</strong>
+          <section className="spike-meeting" ref={table} aria-label="Active orchestrations">
+            <strong>{runs.length === 1 ? 'Active orchestration' : `${runs.length} active orchestrations`}</strong>
             {runs.map(run => (
               <div key={run.id}>
                 <span>
@@ -1231,8 +1232,9 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         )}
 
         {panel && (
-          <aside className="spike-panel" ref={panelRef} tabIndex={-1} aria-label={panelTitle[panel]} data-panel={panel} data-wide={wide}>
-          <div className="spike-panel-tools">
+          <aside className="spike-panel" ref={panelRef} tabIndex={-1} aria-label={panelTitle[panel]} data-panel={panel} data-wide={wide}
+            data-zone={zoneOf(panel === 'instrument' ? activeInstrument : panel === 'whiteboard' || panel === 'tray' ? panel : null)}>
+          <div className="spike-panel-tools" data-zone-name={zoneOf(panel === 'instrument' ? activeInstrument : panel === 'whiteboard' || panel === 'tray' ? panel : null)}>
             <button type="button" className="spike-expand" data-testid="panel-expand" aria-pressed={wide} onClick={() => setWide(v => !v)}>
               {wide ? 'Shrink' : 'Expand'}
             </button>

@@ -93,7 +93,7 @@ export function resolveHolograms(tasks: Pick<Task, 'id' | 'queue' | 'text' | 'de
     if (Object.prototype.hasOwnProperty.call(cast, run.orchestrator)) {
       cards.set(run.orchestrator as Queue, { id: null,
         title: run.phase === 'synthesizing' ? 'Team synthesis' : 'Team coordination',
-        progress: `${done} / ${run.subtasks.length} entregadas` })
+        progress: `${done} / ${run.subtasks.length} delivered` })
     }
     for (const sub of run.subtasks) {
       if (sub.state === 'running' && Object.prototype.hasOwnProperty.call(cast, sub.agent)) {
@@ -229,26 +229,22 @@ export function makeTaskHolograms(parent: T.Group, tray: T.Vector3) {
         const idTag = next.id !== null ? `#${next.id} · ` : ''
         ctx.fillText(`${idTag}${state.toUpperCase()}`, 18, 36)
 
-        // Radial holo gauge on the top-right corner
+        // Gauge only when there is a progress to read
         const gx = w - 38, gy = 42, gr = 18
-        ctx.strokeStyle = '#263445'
-        ctx.lineWidth = 4
-        ctx.beginPath()
-        ctx.arc(gx, gy, gr, 0, Math.PI * 2)
-        ctx.stroke()
-        let ratio = 0.65
+        let ratio = 0
         if (next.progress) {
           const [done, total] = next.progress.match(/\d+/g)?.map(Number) ?? [0, 0]
           if (total) ratio = done / total
+          ctx.strokeStyle = '#263445'
+          ctx.lineWidth = 4
+          ctx.beginPath()
+          ctx.arc(gx, gy, gr, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.strokeStyle = accent
+          ctx.beginPath()
+          ctx.arc(gx, gy, gr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio)
+          ctx.stroke()
         }
-        ctx.strokeStyle = accent
-        ctx.beginPath()
-        ctx.arc(gx, gy, gr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio)
-        ctx.stroke()
-        ctx.fillStyle = '#ebd3bb'
-        ctx.beginPath()
-        ctx.arc(gx, gy, 4, 0, Math.PI * 2)
-        ctx.fill()
 
         // Task title lines
         ctx.fillStyle = '#f2f6fc'

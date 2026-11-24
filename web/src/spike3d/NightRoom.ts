@@ -124,7 +124,6 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
   const silverCap = finished ? new T.MeshStandardMaterial({ color: '#cfd3da', metalness: .82, roughness: .22 }) : partition
   const wall = finished ? new T.MeshStandardMaterial({ color: '#6c7484', roughness: .84, metalness: .06 }) : structure
   const deck = finished ? new T.MeshStandardMaterial({ color: '#565e6c', roughness: .50, metalness: .16, envMapIntensity: .95 }) : partition
-  const rackFace = finished ? matte('#2c323d') : slab
   const glass = finished ? new T.MeshStandardMaterial({
     color: '#a8bfd4',
     transparent: true,
@@ -282,24 +281,6 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
   architecture.add(new T.Mesh(mergeBakedGeometries(staticGlassParts), glass))
   architecture.add(new T.Mesh(mergeBakedGeometries(balconyGlassParts), balconyGlass))
 
-  const fallbackTech: T.Mesh[] = []
-  const tbox = (size: [number, number, number], pos: [number, number, number], mat: T.Material, shadow = true) => {
-    const m = box(size, pos, mat)
-    m.castShadow = shadow
-    fallbackTech.push(m)
-    return m
-  }
-  for (const x of [-7.2, -5.96, -4.72]) {
-    tbox([.92, 2.60, .95], [x, 1.30, -5.0], frame, true)
-    tbox([.73, 2.34, .046], [x, 1.31, -4.50], rackFace, false)
-    for (const dx of [-.26, .26]) {
-      tbox([.065, 2.06, .064], [x + dx, 1.33, -4.442], partition, false)
-    }
-  }
-  tbox([3.33, .090, 1.22], [-5.96, .045, -5.0], slab, false)
-  tbox([3.42, .90, .060], [-8.50, .45, 2.46], partition, false)
-  tbox([.060, .90, 2.15], [-10.18, .45, 1.42], partition, false)
-
   // Neutral silver-white ambient & key lights inside + cooler softer balcony fill + ONE small warm champagne balcony lamp
   const ambient = new T.HemisphereLight('#eceae6', '#56585e', 1.88)
   const key = new T.DirectionalLight('#eae8e4', 2.02)
@@ -333,22 +314,6 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
     consolePatch.scale.set(6.40, 2.65, 1)
     architecture.add(consolePatch)
     consoleAo.push(consolePatch)
-
-    const staticAoGeo = mergeBakedGeometries([
-      {
-        geometry: aoPlane,
-        position: [DIRECTOR_DESK_POS[0], .002, DIRECTOR_DESK_POS[2]],
-        rotation: [-Math.PI / 2, 0, 0],
-        scale: [2.9, 1.60, 1],
-      },
-      {
-        geometry: aoPlane,
-        position: [-5.96, .002, -4.96],
-        rotation: [-Math.PI / 2, 0, 0],
-        scale: [4.18, 1.80, 1],
-      },
-    ])
-    architecture.add(new T.Mesh(staticAoGeo, material))
   }
   const backdrop = new T.Color()
   // Soft sunlit window-bay patches projected onto the architectural floor (1 draw call; hidden at night)
@@ -478,7 +443,7 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
         sunPatches.visible = finished
         sunPatches.rotation.y = 0
         sunPatchMat.color.set('#fff3dc')
-        sunPatchMat.opacity = .09
+        sunPatchMat.opacity = .04
         if (hero) hero.intensity = 18
       } else if (dawn) {
         ambient.color.set('#dac4d8')
@@ -515,20 +480,20 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
         sunPatchMat.opacity = .10
         if (hero) hero.intensity = 32
       } else {
-        ambient.color.set('#d2dced')
-        ambient.groundColor.set('#5a6476')
-        ambient.intensity = finished ? 1.80 : 2.05
+        ambient.color.set('#b4c6e2')
+        ambient.groundColor.set('#343e50')
+        ambient.intensity = finished ? 1.75 : 2.05
         key.color.set('#dae4f2')
         key.intensity = finished ? 1.64 : 1.85
         key.position.set(6, 12, 8)
         fog.color.set(finished ? '#152033' : '#181E2B')
         fog.density = finished ? .0150 : .0155
         balconyLamp.intensity = 2.65
-        floor.color.set('#7a8596')
-        wall.color.set('#626c7e')
+        floor.color.set('#566173')
+        wall.color.set('#4c576b')
         sunPatches.visible = false
         sunPatchMat.opacity = 0
-        if (hero) hero.intensity = 38
+        if (hero) hero.intensity = 20
       }
       if (environment) {
         const env = environment.forPhase(time)
@@ -544,7 +509,6 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
     },
     setPilot(active) {
       for (const patch of consoleAo) patch.visible = !active
-      for (const item of fallbackTech) item.visible = !active
     },
     setAttentionPos(pos) {
       attention.intensity = pos ? .85 : 0
@@ -582,7 +546,7 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
         }
       })
       maps?.dispose()
-      if (finished) for (const material of [floor, frame, silverCap, wall, deck, rackFace, glass, balconyGlass]) material.dispose()
+      if (finished) for (const material of [floor, frame, silverCap, wall, deck, glass, balconyGlass]) material.dispose()
     },
   }
 }

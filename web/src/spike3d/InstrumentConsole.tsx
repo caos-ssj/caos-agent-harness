@@ -54,7 +54,7 @@ export const EXPLAIN: Record<LabInstrumentId, { what: string; takes: string; giv
 
 export function Explainer({ what, takes, gives }: { what: string; takes: string; gives: string }) {
   const [open, setOpen] = useState(() => {
-    try { return localStorage.getItem('lab-explain') !== 'no' } catch { return true }
+    try { return localStorage.getItem('lab-explain') === 'si' } catch { return false }
   })
   return (
     <details className="lab-explainer" data-testid="instrument-explainer" open={open}
@@ -92,20 +92,30 @@ export function MutationConsole({ lab, busy, stamp, onReload }: {
   const [picked, setPicked] = useState<number | null>(null)
   const items: LabMutationItem[] = lab?.mutation.items ?? []
   const selected = items.find(i => i.id === picked) ?? null
+  const escaped = items.filter(i => i.status !== 'detectada')
   return (
     <div className="spike-rd-module" data-testid="mutation-inspector">
       <div className="lab-bignum">
         <strong>{mutationScore(lab)}</strong>
         <span>faults caught{!lab ? <small>report not read</small> : lab.mutation.total > 0 ? <small>from {lab.mutation.source}</small> : <small>no report in this project</small>}</span>
       </div>
-      <div className="tech-sheet-actions" data-testid="mutation-group-filter">
+      {escaped.length > 0 && (
+        <ul className="lab-escaped" data-testid="mutation-escaped">
+          {escaped.map(item => (
+            <li key={item.id}>
+              <button type="button" onClick={() => setPicked(item.id)}><b>Escaped</b> {faultName(item.label)}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {items.length > 0 && <div className="tech-sheet-actions" data-testid="mutation-group-filter">
         <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All ({items.length})</button>
         {(Object.keys(GROUP) as LabMutationGroup[]).map(g => (
           <button key={g} type="button" aria-pressed={filter === g} onClick={() => setFilter(g)}>
             {GROUP[g].label} ({lab?.mutation.groups[g] ?? 0})
           </button>
         ))}
-      </div>
+      </div>}
       {items.length ? (
         <div className="lab-matrix" data-testid="mutation-matrix-grid" role="group" aria-label="Planted faults">
           {items.map(item => (
@@ -148,7 +158,7 @@ export function OscilloscopeConsole({ events }: { events: readonly ActivityEvent
   const first = sorted[0]?.ts ?? 0
   const span = Math.max(1, (sorted[sorted.length - 1]?.ts ?? 1) - first)
   const visible = sorted.filter(ev => channel === 'ALL' || channelOf(ev) === channel)
-  const day = (ts: number) => new Intl.DateTimeFormat('en-US', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ts * 1000)
+  const day = (ts: number) => new Intl.DateTimeFormat('en-US', { ...(span < 300 ? { second: '2-digit' } : { day: '2-digit', month: 'short' }), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ts * 1000)
   return (
     <div className="spike-rd-module" data-testid="oscilloscope-analyzer">
       <div className="tech-sheet-actions" data-testid="oscilloscope-channel-filter">
@@ -326,13 +336,13 @@ export function BrainConsole({ people, runs, links: history, stalled, onAgent, o
           )
         })}
         <g className="lab-links" aria-hidden="true">
-          {queues.flatMap((a, i) => queues.slice(i + 1).map(b => <path key={`${a}${b}`} d={bend(a, b)} className="lab-link-base" />))}
+          {activeSeats().flatMap((a, i, all) => all.slice(i + 1).map(b => <path key={`${a}${b}`} d={bend(a, b)} className="lab-link-base" />))}
           {between.map(l => {
             const on = l.from === current || l.to === current
             return <path key={`${l.from}>${l.to}`} d={bend(l.from as Queue, l.to as Queue)} data-live={live(l.from, l.to)}
               className="lab-link" stroke={cast[l.from as Queue].accent} strokeWidth={1.6 + 4 * (l.count / most)} strokeOpacity={on ? .95 : .4} />
           })}
-          {queues.map(q => <circle key={q} cx={REGION_PATH[q].x} cy={REGION_PATH[q].y - 16} r={current === q ? 5.5 : 4} fill={cast[q].accent} stroke="#07090e" />)}
+          {activeSeats().map(q => <circle key={q} cx={REGION_PATH[q].x} cy={REGION_PATH[q].y - 16} r={current === q ? 5.5 : 4} fill={cast[q].accent} stroke="#07090e" />)}
         </g>
       </svg>
       <div className="lab-card" style={{ borderLeftColor: pose === 'attention' ? '#FFB000' : cast[current].accent }}>
@@ -436,6 +446,10 @@ const ZONES: readonly { id: string; name: string; use: string; items: readonly (
   { id: 'review', name: 'Review', use: 'decide with evidence', items: ['tray', 'muro-curvo', 'archivo', 'osciloscopio'] },
 ]
 
+/** Where a machine belongs: its panel wears the colour of that stretch of the river. */
+export const zoneOf = (id: LabInstrumentId | 'whiteboard' | 'tray' | null): string | undefined =>
+  id === null ? undefined : ZONES.find(z => z.items.includes(id))?.id
+
 export function EquipmentBar({ active, review, onPick, onPlan, onTray }: {
   active: LabInstrumentId | 'whiteboard' | 'tray' | null
   review: number | null
@@ -477,23 +491,38 @@ export function EquipmentBar({ active, review, onPick, onPlan, onTray }: {
 
 export function PlanGraph({ orchestrator, subtasks }: {
   orchestrator: string
-  subtasks: readonly { id: string; title: string; agent: string; mode: string }[]
+  subtasks: readonly { id: string; title: string; agent: string; mode: string; depends_on?: readonly string[] }[]
 }) {
-  const rows = Math.max(1, subtasks.length)
-  const height = Math.max(90, rows * 40 + 14)
+  const byId = new Map(subtasks.map(sub => [sub.id, sub]))
+  const wave = (id: string, seen: readonly string[] = []): number => {
+    const deps = seen.includes(id) ? [] : (byId.get(id)?.depends_on ?? []).filter(d => byId.has(d))
+    return deps.length ? 1 + Math.max(...deps.map(d => wave(d, [...seen, id]))) : 0
+  }
+  const rows = subtasks.map(sub => ({ sub, wave: wave(sub.id) })).sort((a, b) => a.wave - b.wave)
+  const waves = new Set(rows.map(r => r.wave)).size
+  const height = Math.max(90, Math.max(1, rows.length) * 40 + 14)
   const mid = height / 2
   const hue = (a: string) => cast[a as Queue]?.accent ?? '#EBD3BB'
+  const y = (i: number) => 27 + i * 40 + (height - 14 - Math.max(1, rows.length) * 40) / 2
+  const row = new Map(rows.map((r, i) => [r.sub.id, i]))
   return (
     <svg className="lab-plan" viewBox={`0 0 360 ${height}`} data-testid="plan-graph" role="img"
-      aria-label={`${agentName(orchestrator)} splits ${subtasks.length} subtasks`}>
-      {subtasks.map((sub, i) => {
-        const y = 27 + i * 40 + (height - 14 - rows * 40) / 2
+      aria-label={`${agentName(orchestrator)} splits ${subtasks.length} subtasks in ${waves} ${waves === 1 ? 'wave' : 'waves'}`}>
+      {rows.map(({ sub, wave: w }, i) => {
+        const x = 156 + Math.min(3, w) * 16
+        const deps = (sub.depends_on ?? []).filter(d => row.has(d))
         return (
           <g key={sub.id}>
-            <path d={`M92 ${mid}C130 ${mid} 118 ${y} 156 ${y}`} fill="none" stroke={hue(sub.agent)} strokeWidth="2" strokeOpacity=".8" />
-            <rect x="156" y={y - 16} width="200" height="32" rx="6" fill="#0b0e15" stroke={hue(sub.agent)} strokeOpacity=".7" />
-            <text x="166" y={y - 2} fill={hue(sub.agent)} className="lab-plan-agent">{agentName(sub.agent)} · {sub.mode === 'readonly' ? 'read' : 'worktree'}</text>
-            <text x="166" y={y + 11} fill="#dcd8d2">{sub.title.length > 26 ? `${sub.title.slice(0, 25)}…` : sub.title}</text>
+            {deps.length
+              ? deps.map(d => {
+                const j = row.get(d)!
+                const px = 156 + Math.min(3, rows[j].wave) * 16
+                return <path key={d} d={`M${px + 6} ${y(j) + 16}V${y(i)}H${x}`} fill="none" stroke={hue(sub.agent)} strokeWidth="2" strokeOpacity=".8" />
+              })
+              : <path d={`M92 ${mid}C130 ${mid} 118 ${y(i)} ${x} ${y(i)}`} fill="none" stroke={hue(sub.agent)} strokeWidth="2" strokeOpacity=".8" />}
+            <rect x={x} y={y(i) - 16} width={356 - x} height="32" rx="6" fill="#0b0e15" stroke={hue(sub.agent)} strokeOpacity=".7" />
+            <text x={x + 10} y={y(i) - 2} fill={hue(sub.agent)} className="lab-plan-agent">{waves > 1 ? `Wave ${w + 1} · ` : ''}{agentName(sub.agent)} · {sub.mode === 'readonly' ? 'read' : 'worktree'}</text>
+            <text x={x + 10} y={y(i) + 11} fill="#dcd8d2">{sub.title.length > 24 - w * 2 ? `${sub.title.slice(0, 23 - w * 2)}…` : sub.title}</text>
           </g>
         )
       })}

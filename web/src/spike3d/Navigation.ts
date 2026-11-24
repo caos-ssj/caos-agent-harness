@@ -4,7 +4,6 @@ import {
   COMPUTE_CORE_POS,
   DATA_WALL_POS,
   DIRECTOR_DESK_POS,
-  MEETING_POS,
   archiveAnchor,
   balconyEdge,
   balconyLampPos,
@@ -45,11 +44,11 @@ export const MACHINE_SPOTS: Record<MachineSpotId, SpotPose> = {
   mutation: { position: [-8.70, 0, 5.25], yaw: -2.356 },
   local_room: { position: [-8.50, 0, 2.85], yaw: Math.PI },
   oscilloscope: { position: [-2.40, 0, 4.20], yaw: -1.84 },
-  archive: { position: [-8.95, 0, -4.08], yaw: Math.PI },
+  archive: { position: [-8.95, 0, -3.72], yaw: Math.PI },
   reactor: { position: [-2.15, 0, -2.85], yaw: -3.009 },
   ab_table: { position: [-3.65, 0, -1.08], yaw: 3.045 },
-  wall: { position: [5.35, 0, -2.38], yaw: Math.PI },
-  plan_board: { position: [6.55, 0, 2.25], yaw: 2.32 },
+  wall: { position: [3.40, 0, -2.10], yaw: 2.46 },
+  plan_board: { position: [5.62, 0, 1.72], yaw: -2.24 },
 }
 
 /** Open conversation pair near the meeting area (clear of desks, chairs, and the balcony door path). */
@@ -93,22 +92,20 @@ const circle = (x: number, z: number, r: number, pad = 0.22): CircleObstacle => 
 /** Individual obstacle footprints (never merged GLTF group AABBs). */
 export const OBSTACLES: readonly Obstacle[] = [
   // Zone 3 · West/North equipment
-  circle(mutationAnchor[0], mutationAnchor[2], 0.78, 0.22),
+  circle(mutationAnchor[0], mutationAnchor[2], 1.08, 0.12),
   box(localAnchor[0] - 1.42, localAnchor[0] + 1.42, localAnchor[2] - 0.62, localAnchor[2] + 0.72, 0.16),
   circle(scopeAnchor[0], scopeAnchor[2], 1.06, 0.14),
-  box(archiveAnchor[0] - 0.77, archiveAnchor[0] + 0.77, archiveAnchor[2] - 1.23, archiveAnchor[2] + 0.42, 0.20),
-  box(-7.55, -4.35, -5.55, -4.45, 0.22),
+  circle(archiveAnchor[0], archiveAnchor[2] - 0.30, 1.10, 0.12),
   circle(COMPUTE_CORE_POS[0], COMPUTE_CORE_POS[2], 1.18, 0.14),
-  box(ANALYSIS_TABLE_POS[0] - 0.60, ANALYSIS_TABLE_POS[0] + 0.60, ANALYSIS_TABLE_POS[2] - 0.60, ANALYSIS_TABLE_POS[2] + 0.60, 0.18),
+  box(ANALYSIS_TABLE_POS[0] - 1.10, ANALYSIS_TABLE_POS[0] + 1.10, ANALYSIS_TABLE_POS[2] - 0.72, ANALYSIS_TABLE_POS[2] + 0.72, 0.10),
 
   // Zone 2 · Central console + its 6 chair footprints (keeps idle/attention spots at z=-1.87 and z=+0.77 clear)
   box(-3.26, 2.34, -1.56, 0.56, 0.14),
 
   // Zone 1 · Curved Wall + podium, Meeting table, Director desk, Plan Board
-  box(DATA_WALL_POS[0] - 1.82, DATA_WALL_POS[0] + 1.82, DATA_WALL_POS[2] - 1.92, DATA_WALL_POS[2] - 0.40, 0.18),
-  circle(MEETING_POS[0], MEETING_POS[2], 0.56, 0.16),
-  box(DIRECTOR_DESK_POS[0] - 0.72, DIRECTOR_DESK_POS[0] + 0.76, DIRECTOR_DESK_POS[2] - 0.42, DIRECTOR_DESK_POS[2] + 0.26, 0.14),
-  box(planAnchor[0] - 0.60, planAnchor[0] + 0.60, planAnchor[2] - 0.54, planAnchor[2] + 0.54, 0.18),
+  box(DATA_WALL_POS[0] - 2.20, DATA_WALL_POS[0] + 2.20, DATA_WALL_POS[2] - 2.30, DATA_WALL_POS[2] - 0.80, 0.14),
+  box(DIRECTOR_DESK_POS[0] - 1.16, DIRECTOR_DESK_POS[0] + 1.16, DIRECTOR_DESK_POS[2] - 0.46, DIRECTOR_DESK_POS[2] + 0.26, 0.10),
+  circle(planAnchor[0], planAnchor[2], 0.66, 0.10),
 
   // Zone 4 · Balcony furniture (leaves sofa seating and rail spots clear)
   circle(11.95, -0.58, 0.35, 0.16),

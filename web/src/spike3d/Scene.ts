@@ -44,11 +44,11 @@ import {
 } from './LabLayout'
 import { makeBrain } from './Brain'
 import { makeOrchestrationRing, makeTaskHolograms } from './Holograms'
-import { makeRackIndicators, makeReflections } from './Finish'
+import { makeReflections } from './Finish'
 import { createLabZones } from './LabZones'
 import type { AgentLink } from './labData'
 import { measureFrames, measureGpu, type FramePerformance } from './Performance'
-import type { ActivityEvent, OfficeLab, OfficeOrchestration, OrchestrationPlan, Task } from '../api'
+import type { ActivityEvent, Agent, OfficeLab, OfficeOrchestration, OrchestrationPlan, Task } from '../api'
 import type { HandoffPair } from './Meeting'
 
 export type { Pose } from './Cast'
@@ -64,6 +64,7 @@ export type SceneState = {
   phaseOverride?: DayPhase | null
   simVista?: CameraPreset | null
   tasks?: Task[]
+  agents?: readonly Agent[]
   runningTaskIds?: ReadonlySet<number>
   activityEvents?: ActivityEvent[]
   lab?: OfficeLab | null
@@ -166,13 +167,13 @@ function seatPoint(
   if (destination === 'research') {
     // Individual & collaborative research around the Zone 2 Holographic Analysis Table
     const spots: Record<Queue, Position> = {
-      claude: [ANALYSIS_TABLE_POS[0] + 0.96, 0, ANALYSIS_TABLE_POS[2] + 0.15],
-      opencode: [ANALYSIS_TABLE_POS[0] - 0.98, 0, ANALYSIS_TABLE_POS[2] + 0.10],
-      pickle: [ANALYSIS_TABLE_POS[0] + 0.12, 0, ANALYSIS_TABLE_POS[2] - 0.95],
-      agy: [ANALYSIS_TABLE_POS[0] - 0.58, 0, ANALYSIS_TABLE_POS[2] + 0.86],
-      haiku: [ANALYSIS_TABLE_POS[0] + 0.68, 0, ANALYSIS_TABLE_POS[2] - 0.72],
-      codex: [ANALYSIS_TABLE_POS[0] - 0.72, 0, ANALYSIS_TABLE_POS[2] - 0.72],
-      person: [ANALYSIS_TABLE_POS[0] + 0.45, 0, ANALYSIS_TABLE_POS[2] + 0.92],
+      claude: [ANALYSIS_TABLE_POS[0] + 1.42, 0, ANALYSIS_TABLE_POS[2] + 0.15],
+      opencode: [ANALYSIS_TABLE_POS[0] - 1.42, 0, ANALYSIS_TABLE_POS[2] + 0.10],
+      pickle: [ANALYSIS_TABLE_POS[0] + 0.12, 0, ANALYSIS_TABLE_POS[2] - 1.02],
+      agy: [ANALYSIS_TABLE_POS[0] - 0.58, 0, ANALYSIS_TABLE_POS[2] + 1.02],
+      haiku: [ANALYSIS_TABLE_POS[0] + 0.95, 0, ANALYSIS_TABLE_POS[2] - 0.95],
+      codex: [ANALYSIS_TABLE_POS[0] - 0.95, 0, ANALYSIS_TABLE_POS[2] - 0.95],
+      person: [ANALYSIS_TABLE_POS[0] + 0.45, 0, ANALYSIS_TABLE_POS[2] + 1.04],
     }
     return spots[queue]
   }
@@ -336,7 +337,6 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
   const zones = excluded.has('zonas') ? null : createLabZones(props, glowMap)
   const brain = excluded.has('cerebro') ? null : makeBrain(props)
   const reflections = excluded.has('reflejos') || !finished ? null : makeReflections(props, glowMap, Boolean(brain))
-  const racks = excluded.has('racks') ? null : makeRackIndicators(props)
   const ring = excluded.has('anillo') ? null : makeOrchestrationRing(props)
   const cards = excluded.has('encargos') ? null : makeTaskHolograms(props, room.trayAnchor)
   reflections?.phase(phase)
@@ -436,7 +436,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       }
       scene.add(pilot.model)
       pilot.phase(phase)
-      if (!excluded.has('piloto-consola')) brain?.mountEmitter()
+      brain?.mountEmitter()
       room.setPilot(!excluded.has('piloto-suelo'))
     }
     host.dataset.pilot = pilot ? 'ready' : excluded.has('piloto') ? 'excluded' : 'fallback'
@@ -546,7 +546,6 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
     ring?.update(state.runs ?? [])
     brain?.state(state.people, state.runs ?? [], state.links ?? [])
     host.dataset.orbit = ring?.active ? 'activa' : 'inactiva'
-    racks?.update(state.localServers ?? [], Boolean(state.simVista))
     reflections?.sources(state.people, state.localServers ?? [])
     cards?.update(state.tasks ?? [], state.runningTaskIds ?? emptyTaskIds, state.runs ?? [],
       state.people, animElapsed, reduced.matches)
@@ -1241,6 +1240,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       reducedMotion: frozen,
       quality: activeProfile,
       tasks: latestState.tasks ?? [],
+      agents: latestState.agents ?? [],
       runningIds: latestState.runningTaskIds ?? emptyTaskIds,
       screenDetail: camera.position.distanceToSquared(room.tvAnchor.position) < 13.2 ** 2,
       events: latestState.activityEvents ?? [],
@@ -1480,7 +1480,6 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       zones?.dispose()
       brain?.dispose()
       reflections?.dispose()
-      racks?.dispose()
       ring?.dispose()
       cards?.dispose()
       cat.dispose()

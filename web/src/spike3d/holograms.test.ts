@@ -20,7 +20,7 @@ describe('Tarjetas de encargos', () => {
       { id: 's3', title: 'Inspección', task_id: 9, agent: 'pickle', state: 'queued' },
     ] }
     const cards = resolveHolograms([], new Set(), [run])
-    expect(cards.get('claude')?.progress).toBe('1 / 3 entregadas')
+    expect(cards.get('claude')?.progress).toBe('1 / 3 delivered')
     expect(cards.get('agy')).toEqual({ id: 5, title: 'Revisar trazas', progress: null })
     expect(cards.has('codex')).toBe(false)
     expect(cards.has('pickle')).toBe(false)

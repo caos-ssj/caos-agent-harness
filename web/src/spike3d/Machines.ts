@@ -14,12 +14,12 @@ export interface MachineMaterials {
   obsidianMat: T.MeshStandardMaterial
 }
 
-const part = (geometry: T.BufferGeometry, position: [number, number, number], rotation?: [number, number, number]) =>
+export const part = (geometry: T.BufferGeometry, position: [number, number, number], rotation?: [number, number, number]) =>
   ({ geometry, position, disposeSource: true, ...(rotation ? { rotation } : {}) })
-const lit = (geometry: T.BufferGeometry, color: string, position: [number, number, number], rotation?: [number, number, number]): ColoredGeometryPart =>
+export const lit = (geometry: T.BufferGeometry, color: string, position: [number, number, number], rotation?: [number, number, number]): ColoredGeometryPart =>
   ({ geometry, color, position, disposeSource: true, ...(rotation ? { rotation } : {}) })
 
-function tracker() {
+export function tracker() {
   const things: { dispose(): void }[] = []
   return {
     keep<V extends { dispose(): void }>(thing: V): V { things.push(thing); return thing },
@@ -28,16 +28,85 @@ function tracker() {
 }
 
 /** Smoked glass that keeps what is inside readable from any side. */
-const glassMaterial = () => new T.MeshStandardMaterial({
+export const glassMaterial = () => new T.MeshStandardMaterial({
   color: '#8fb6cf', roughness: .08, metalness: .25, transparent: true, opacity: .20, depthWrite: false, side: T.DoubleSide, forceSinglePass: true,
 })
+
+export const lightMaterial = () => new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
+
+/** A group with its own cleanup and the three ways every machine adds a mesh. */
+export function machineKit(parent: T.Group, name: string, at: readonly [number, number, number], yaw = 0) {
+  const own = tracker()
+  const group = new T.Group()
+  group.name = name
+  group.position.set(...at)
+  group.rotation.y = yaw
+  parent.add(group)
+  const add = <G extends T.BufferGeometry>(geometry: G, material: T.Material, shadow = false) => {
+    const mesh = new T.Mesh(own.keep(geometry), material)
+    mesh.castShadow = mesh.receiveShadow = shadow
+    group.add(mesh)
+    return mesh
+  }
+  return {
+    own, group, add,
+    /** Parts that glow: one merged mesh. */
+    light(parts: ColoredGeometryPart[]) {
+      const mesh = add(mergeColoredParts(parts), own.keep(lightMaterial()))
+      mesh.userData.dynamic = true
+      return mesh
+    },
+    instances<M extends T.Material>(geometry: T.BufferGeometry, material: M, count: number) {
+      const mesh = own.keep(new T.InstancedMesh(own.keep(geometry), own.keep(material), count))
+      mesh.userData.dynamic = true
+      mesh.frustumCulled = false
+      const color = new T.Color()
+      for (let i = 0; i < count; i++) mesh.setColorAt(i, color.set('#ffffff'))
+      group.add(mesh)
+      return mesh
+    },
+    /** Invisible volume to click and hover. */
+    hit(hitName: string, size: [number, number, number], center: [number, number, number]) {
+      const mesh = new T.Mesh(own.keep(new T.BoxGeometry(...size)), own.keep(new T.MeshBasicMaterial({ visible: false })))
+      mesh.position.set(...center)
+      mesh.name = hitName
+      group.add(mesh)
+      return mesh
+    },
+    /** A dark reading plate. `draw` runs again only when `sig` changes. */
+    plate(size: [number, number], at: [number, number, number], rotation: [number, number, number], px = 640) {
+      const canvas = document.createElement('canvas')
+      canvas.width = px
+      canvas.height = Math.round(px * size[1] / size[0])
+      const texture = own.keep(new T.CanvasTexture(canvas))
+      texture.colorSpace = T.SRGBColorSpace
+      texture.anisotropy = 8
+      const mesh = add(new T.PlaneGeometry(...size), own.keep(new T.MeshBasicMaterial({ map: texture, toneMapped: false })))
+      mesh.position.set(...at)
+      mesh.rotation.set(...rotation, 'YXZ')
+      const ctx = canvas.getContext('2d')!
+      let last: string | null = null
+      return (sig: string, draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void) => {
+        if (sig === last) return
+        last = sig
+        ctx.textAlign = 'left'
+        ctx.fillStyle = '#080B11'
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        draw(ctx, canvas.width, canvas.height)
+        texture.needsUpdate = true
+      }
+    },
+  }
+}
+
+export const mono = (weight: number, px: number) => `${weight} ${px}px "JetBrains Mono", monospace`
 
 // --- Local room --------------------------------------------------------------------------
 
 const PODS: readonly { x: number; z: number; yaw: number; accent: string }[] = [
   { x: -1.04, z: .14, yaw: .30, accent: '#5CE1E6' },
   { x: 0, z: -.14, yaw: 0, accent: '#A78BFA' },
-  { x: 1.04, z: .14, yaw: -.30, accent: '#EBD3BB' },
+  { x: 1.04, z: .14, yaw: -.30, accent: '#8AB4F8' },
 ]
 const DISCS = 8
 
@@ -83,8 +152,7 @@ export function createLocalRoom(parent: T.Group, anchor: T.Vector3, shared: Mach
   const dummy = new T.Object3D()
   const tint = new T.Color()
   const discs = own.keep(new T.InstancedMesh(own.keep(new T.CylinderGeometry(.215, .215, .045, 28)), own.keep(new T.MeshBasicMaterial({ toneMapped: false })), PODS.length * DISCS))
-  const cores = own.keep(new T.InstancedMesh(own.keep(new T.IcosahedronGeometry(.15, 0)), own.keep(new T.MeshBasicMaterial({ wireframe: true, toneMapped: false })), PODS.length))
-  for (const mesh of [discs, cores]) {
+  for (const mesh of [discs]) {
     mesh.userData.dynamic = true
     mesh.frustumCulled = false
     group.add(mesh)
@@ -156,9 +224,9 @@ export function createLocalRoom(parent: T.Group, anchor: T.Vector3, shared: Mach
         const sig = `${st?.name}|${st?.model}|${working}|${pending}|${online}|${needs}|${simulated}|${empty}`
         if (label.sig !== sig) {
           label.sig = sig
-          drawLabel(i, empty ? 'Empty' : st?.name ?? 'Demo', empty ? 'No local model here' : st?.model ?? (simulated ? 'simulated model' : 'model not read'),
+          drawLabel(i, empty ? 'Empty' : st?.name ?? 'Demo', empty ? (i ? '' : 'No local model here') : st?.model ?? (simulated ? 'simulated model' : 'model not read'),
             empty ? '' : needs ? 'NEEDS YOU' : simulated ? 'SIMULATED' : online ? 'ONLINE' : 'OFF', empty || !online ? '#59616E' : color,
-            empty ? 'Install one with Ollama' : `${working} running · ${pending} queued`)
+            empty ? (i ? '' : 'Install one with Ollama') : `${working} running · ${pending} queued`)
         }
         // One disc per running or queued task, the running ones bright; an idle model keeps a single ember
         const bright = Math.min(DISCS, working * 2)
@@ -170,28 +238,16 @@ export function createLocalRoom(parent: T.Group, anchor: T.Vector3, shared: Mach
           else if (d === 0 && online) tint.set(color).multiplyScalar(.30)
           else tint.set('#141922')
           discs.setColorAt(i * DISCS + d, tint)
-          // An unused slot is a thin plate; a capsule with no model holds nothing
           dummy.position.set(pod.x, .31 + d * .082, pod.z)
-          if (empty) dummy.scale.setScalar(.0001)
-          else dummy.scale.set(1, d < waiting || (d === 0 && online) ? 1 : .16, 1)
+          // An unused slot or a capsule with no model holds nothing
+          dummy.scale.setScalar(!empty && (d < waiting || (d === 0 && online)) ? 1 : .0001)
           dummy.updateMatrix()
           discs.setMatrixAt(i * DISCS + d, dummy.matrix)
         }
         dummy.scale.setScalar(1)
-        const spin = reducedMotion ? .4 : elapsed * (working ? 1.5 : online ? .5 : .12) + i
-        dummy.position.set(pod.x, 1.16 + (reducedMotion ? 0 : Math.sin(elapsed * 1.7 + i) * .022), pod.z)
-        dummy.rotation.set(spin * .5, spin, 0)
-        dummy.scale.setScalar(empty ? .001 : online ? 1 : .62)
-        dummy.updateMatrix()
-        cores.setMatrixAt(i, dummy.matrix)
-        cores.setColorAt(i, tint.set(online || needs ? color : '#39424F'))
-        dummy.rotation.set(0, 0, 0)
-        dummy.scale.setScalar(1)
       })
       discs.instanceColor!.needsUpdate = true
       discs.instanceMatrix.needsUpdate = true
-      cores.instanceMatrix.needsUpdate = true
-      cores.instanceColor!.needsUpdate = true
     },
     dispose: own.dispose,
   }
@@ -202,12 +258,9 @@ export function createLocalRoom(parent: T.Group, anchor: T.Vector3, shared: Mach
 const MAX_TASKS = 28
 
 /** A column held by three floating broken rings. Every cube in orbit is a task: inside and fast if it runs, outside and slow if it waits. */
-export function createReactor(parent: T.Group, position: T.Vector3, shared: MachineMaterials, plasma: T.ShaderMaterial) {
-  const own = tracker()
-  const group = new T.Group()
-  group.name = 'caos-reactor'
-  group.position.copy(position)
-  parent.add(group)
+export function createReactor(parent: T.Group, position: T.Vector3, shared: MachineMaterials) {
+  const kit = machineKit(parent, 'caos-reactor', position.toArray())
+  const { own, group } = kit
   const add = (geometry: T.BufferGeometry, material: T.Material, shadow = true) => {
     const mesh = new T.Mesh(own.keep(geometry), material)
     mesh.castShadow = mesh.receiveShadow = shadow
@@ -284,14 +337,29 @@ export function createReactor(parent: T.Group, position: T.Vector3, shared: Mach
   for (let i = 0; i < 9; i++) trims.setColorAt(i, tint.set('#5CE1E6'))
   for (let i = 0; i < MAX_TASKS; i++) cubes.setColorAt(i, tint.set('#EBD3BB'))
 
+  const plate = kit.plate([1.00, .30], [.10, .34, 1.06], [-.62, .10, 0], 640)
+  const hitMesh = kit.hit('caos-supercomputer-hit', [1.9, 2.6, 1.9], [0, 1.3, 0])
   return {
+    hitMesh,
     update(elapsed: number, running: number | null, queued: number | null, reducedMotion: boolean) {
-      const t = reducedMotion ? 1.2 : elapsed
+      plate(`${running}|${queued}`, (c, w) => {
+        c.fillStyle = '#5CE1E6'
+        c.fillRect(0, 0, w, 8)
+        for (const [i, [n, word]] of ([[running, 'running'], [queued, 'queued']] as const).entries()) {
+          c.fillStyle = i ? '#EBD3BB' : '#5CE1E6'
+          c.font = mono(700, 96)
+          c.fillText(n === null ? '—' : String(n), 24 + i * 320, 118)
+          c.fillStyle = '#C9D3DE'
+          c.font = mono(600, 36)
+          c.fillText(word, 24 + i * 320, 168)
+        }
+      })
+      // Nobody has read the queue: nothing turns
+      const t = reducedMotion || running === null ? 1.2 : elapsed
       const run = Math.min(MAX_TASKS, running ?? 0)
       const wait = Math.min(MAX_TASKS - run, queued ?? 0)
       coreMaterial.uniforms.clock.value = t
       coreMaterial.uniforms.power.value = running === null ? .16 : run ? Math.min(1, .62 + run * .08) : .36
-      plasma.uniforms.clock.value = t
       for (let i = 0; i < 9; i++) {
         const ring = Math.floor(i / 3)
         dummy.position.set(0, .78 + ring * .56, 0)
@@ -307,8 +375,8 @@ export function createReactor(parent: T.Group, position: T.Vector3, shared: Mach
         const shown = i < run + wait
         const k = isRun ? i / Math.max(1, run) : (i - run) / Math.max(1, wait)
         const a = k * Math.PI * 2 + t * (isRun ? 1.25 : .10)
-        const radius = isRun ? .50 : 1.06
-        dummy.position.set(Math.cos(a) * radius, isRun ? 1.35 + .30 * Math.sin(a * 1.5 + i) : .42 + .05 * Math.sin(t + i), Math.sin(a) * radius)
+        const radius = isRun ? .50 : 1.04
+        dummy.position.set(Math.cos(a) * radius, isRun ? 1.35 + .30 * Math.sin(a * 1.5 + i) : .74 + .05 * Math.sin(t + i), Math.sin(a) * radius)
         dummy.rotation.set(isRun ? t : 0, a, 0)
         dummy.scale.setScalar(shown ? (isRun ? 1 : 1.15) : .0001)
         dummy.updateMatrix()

@@ -4,8 +4,6 @@ import { cast, queues, type FigureState, type Queue } from './Cast'
 import {
   ANALYSIS_TABLE_POS,
   COMPUTE_CORE_POS,
-  DATA_WALL_POS,
-  MEETING_POS,
   balconyLampPos,
   brainReserve,
   consoleCenter,
@@ -250,18 +248,10 @@ export function makeReflections(parent: T.Group, glow: T.Texture, includeBrain: 
     pushMirror('equipment', localAnchor[0] + dx, localAnchor[2] + .85, .95, 1.65, localDefaults[i], mirroredStrip, 0, .26),
   )
   const equipmentDefs: [number, number, number, number, string, T.Texture, number, number][] = [
-    [-7.20, -3.75, 1.25, 2.15, '#5ce1e6', mirroredStrip, 0, .28],
-    [-5.96, -3.75, 1.25, 2.15, '#8ab4f8', mirroredStrip, 0, .26],
-    [-4.72, -3.75, 1.25, 2.15, '#ebd3bb', mirroredStrip, 0, .26],
     [COMPUTE_CORE_POS[0], COMPUTE_CORE_POS[2] + .95, 2.25, 2.25, '#5ce1e6', glow, 0, .28],
     [ANALYSIS_TABLE_POS[0], ANALYSIS_TABLE_POS[2] + .55, 2.10, 1.85, '#ebd3bb', glow, 0, .28],
     [mutationAnchor[0], mutationAnchor[2], 2.15, 2.15, '#74d8f0', glow, 0, .30],
-    [DATA_WALL_POS[0] - 1.35, DATA_WALL_POS[2] - .55, 1.85, 2.25, '#5ce1e6', mirroredStrip, -0.35, .28],
-    [DATA_WALL_POS[0], DATA_WALL_POS[2] - .75, 2.05, 2.35, '#ebd3bb', mirroredStrip, 0, .30],
-    [DATA_WALL_POS[0] + 1.35, DATA_WALL_POS[2] - .55, 1.85, 2.25, '#a78bfa', mirroredStrip, 0.35, .28],
-    [MEETING_POS[0], MEETING_POS[2], 2.40, 2.20, '#d8e4f0', glow, 0, .22],
     [balconyLampPos[0], balconyLampPos[2], 2.10, 2.10, '#ebd3bb', glow, 0, .24],
-    [5.40, -5.65, 3.60, 1.95, '#d8dce4', glow, 0, .22],
   ]
   for (const args of equipmentDefs) pushMirror('equipment', ...args)
 
@@ -441,134 +431,5 @@ export function makeReflections(parent: T.Group, glow: T.Texture, includeBrain: 
     })
     if (stripInst.instanceColor) stripInst.instanceColor.needsUpdate = true
     if (glowInst.instanceColor) glowInst.instanceColor.needsUpdate = true
-  }
-}
-
-export function makeRackIndicators(parent: T.Group) {
-  const group = new T.Group()
-  parent.add(group)
-  const glassGeo = new T.CylinderGeometry(.046, .046, 1.98, 10)
-  const feedGeo = new T.CylinderGeometry(.026, .026, 1.94, 8)
-  const indicatorGeo = new T.BoxGeometry(.36, .016, .024)
-  const glassMat = new T.MeshStandardMaterial({
-    color: '#6798b0',
-    roughness: .12,
-    metalness: .35,
-    transparent: true,
-    opacity: .38,
-    depthWrite: false,
-  })
-  const tubes = new T.InstancedMesh(glassGeo, glassMat, 6)
-  const liquidMaterial = new T.MeshBasicMaterial({ color: '#ffffff' })
-  const liquid = new T.InstancedMesh(feedGeo, liquidMaterial, 6)
-  const leds = new T.InstancedMesh(indicatorGeo, liquidMaterial, 24)
-  const signGeo = new T.PlaneGeometry(.68, .14)
-  const labels: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>[] = []
-  const root = new T.Matrix4()
-  const nodes = ['qwen', 'llama', 'libre'] as const
-  const color = new T.Color()
-  const canvas = document.createElement('canvas')
-  canvas.width = 384
-  canvas.height = 88
-  const labelMaps = nodes.map((name, index) => {
-    const image = canvas.cloneNode() as HTMLCanvasElement
-    const map = new T.CanvasTexture(image)
-    map.colorSpace = T.SRGBColorSpace
-    const x = [-7.2, -5.96, -4.72][index]
-    const label = new T.Mesh(signGeo, new T.MeshBasicMaterial({ map }))
-    label.position.set(x, 2.38, -4.41)
-    label.userData.dynamic = true
-    labels.push(label)
-    group.add(label)
-    return { name, map, context: image.getContext('2d')! }
-  })
-  for (const [i, x] of [-7.2, -5.96, -4.72].entries()) {
-    for (const [offset, dx] of [-.294, .294].entries()) {
-      root.makeTranslation(x + dx, 1.24, -4.375)
-      tubes.setMatrixAt(i * 2 + offset, root)
-      root.makeTranslation(x + dx, 1.24, -4.375)
-      liquid.setMatrixAt(i * 2 + offset, root)
-    }
-    for (let k = 0; k < 8; k++) {
-      leds.setMatrixAt(i * 8 + k, root.makeTranslation(x, .36 + .245 * k, -4.415))
-    }
-  }
-  group.add(tubes, liquid, leds)
-  let signature = ''
-  return {
-    update(local: LocalServerState[], simActive = false) {
-      const next = nodes.map((_, i) => local[i])
-      const sig =
-        `${simActive ? 'sim' : 'live'}:` +
-        next
-          .map(state =>
-            state
-              ? `${state.name}|${state.working}|${state.pending}|${state.online}|${state.needsYou ? 1 : 0}|${state.simulated ? 1 : 0}|${state.model ?? ''}`
-              : '—',
-          )
-          .join('/')
-      if (sig === signature) return
-      signature = sig
-      next.forEach((state, i) => {
-        const needsYou = Boolean(state?.needsYou)
-        const working = simActive && !state?.simulated ? [3, 2, 1][i] : (state?.working ?? 0)
-        const pending = simActive && !state?.simulated ? [1, 1, 2][i] : (state?.pending ?? 0)
-        const hot = needsYou ? '#FFB000' : ['#5CE1E6', '#8AB4F8', '#EBD3BB'][i]
-        const warm = needsYou ? '#B87D00' : ['#2A8CA0', '#4A6FA5', '#8C7D70'][i]
-        const ready = (simActive && !state?.simulated) ? true : state?.online === true
-        liquid.setColorAt(i * 2, color.set(needsYou ? '#FFB000' : working ? hot : ready ? '#48CAE4' : '#1E2D38'))
-        liquid.setColorAt(i * 2 + 1, color.set(needsYou ? '#FFB000' : working ? hot : ready ? '#38A3B8' : '#1E2D38'))
-        const activeBlades = needsYou ? 6 : working > 0 ? Math.min(8, 3 + working * 2) : ready ? 3 : 0
-        for (let k = 0; k < 8; k++) {
-          leds.setColorAt(
-            i * 8 + k,
-            color.set(k < activeBlades ? hot : k < activeBlades + pending + 1 ? warm : '#181A20'),
-          )
-        }
-        const { context: c, map, name } = labelMaps[i]
-        const displayName = state?.name ?? name
-        c.fillStyle = '#090A0D'
-        c.fillRect(0, 0, 384, 88)
-        c.strokeStyle = needsYou ? '#FFB000' : '#3E4047'
-        c.lineWidth = 3
-        c.strokeRect(3, 3, 378, 82)
-        c.fillStyle = hot
-        c.fillRect(12, 12, 6, 64)
-        c.fillStyle = '#EDEAE5'
-        c.font = '700 26px "JetBrains Mono", monospace'
-        c.fillText((state?.model || (state ? displayName : 'No model')).toUpperCase(), 28, 36, 230)
-        c.fillStyle = needsYou ? '#FFB000' : '#EBD3BB'
-        c.font = '600 18px "JetBrains Mono", monospace'
-        if (needsYou) c.fillText('NEEDS YOU', 262, 34, 110)
-        c.fillStyle = needsYou ? '#FFE066' : '#B8C4D0'
-        c.font = '500 19px "JetBrains Mono", monospace'
-        c.fillText(
-          needsYou
-            ? `NEEDS YOU · ${working} RUN · ${pending} QUEUED`
-            : state || simActive
-              ? `${working} RUNNING · ${pending} QUEUED`
-              : 'NO READING',
-          28,
-          68,
-          342,
-        )
-        map.needsUpdate = true
-      })
-      if (liquid.instanceColor) liquid.instanceColor.needsUpdate = true
-      if (leds.instanceColor) leds.instanceColor.needsUpdate = true
-    },
-    dispose() {
-      tubes.dispose()
-      liquid.dispose()
-      leds.dispose()
-      glassGeo.dispose()
-      glassMat.dispose()
-      feedGeo.dispose()
-      indicatorGeo.dispose()
-      liquidMaterial.dispose()
-      signGeo.dispose()
-      labels.forEach(label => label.material.dispose())
-      labelMaps.forEach(entry => entry.map.dispose())
-    },
   }
 }
