@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, type OfficeLab, type RouterResponse, type SkillEvidence, type Task } from '../api'
 import { cast, queues, type Queue } from './Cast'
 import { agentName } from './labData'
-import { Hero, Interval } from './Panel'
+import { Example, Hero, Interval, More, Now, Proof, Says } from './Panel'
 
 const span = (s: number) => s < 120 ? `${Math.round(s)} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`
 const pct = (v: number) => `${Math.round(v * 100)}`
@@ -42,16 +42,31 @@ export function TrustConsole({ lab, tasks = [], onAgent, onAsk, onTray, onCalibr
   const best = safest(rows)
   const seat = (r: SkillEvidence) => (queues.includes(r.agent as Queue) ? r.agent as Queue : null)
   return (
-    <div className="spike-rd-module" data-testid="trust-console">
-      {best
-        ? <Hero value={pct(best.lower)} of="% at worst" tone="ok" label={`${agentName(best.agent ?? '')} ${best.skill ? `as ${best.skill}` : 'as itself'}`} sub={`accepted at the first try, ${best.first_pass} of ${best.decided} decided`} />
-        : <Hero value={lab ? decided : '—'} of=" decided" label={!lab ? 'Not read' : decided ? 'Not enough sample to choose yet' : 'Nothing decided yet'}
-            sub={lab && decided ? 'every interval is still wide: decide more deliveries or compare agents' : undefined} />}
-      <div className="tech-sheet-actions">
-        {best && seat(best) && <button type="button" className="btn-accept" onClick={() => (onAsk ? onAsk(seat(best)!) : onAgent(seat(best)!))}>Give {agentName(best.agent ?? '')} a task</button>}
-        {!best && open.length > 0 && onTray && <button type="button" className="btn-accept" onClick={() => onTray(open[0].id)}>Decide {open.length} waiting</button>}
-        <button type="button" className={best || open.length > 0 ? undefined : 'btn-accept'} onClick={onCalibrate}>Compare two agents</button>
-      </div>
+    <div className="spike-rd-module lab-frame" data-testid="trust-console">
+      <Says>
+        {best
+          ? <Hero value={pct(best.lower)} of="% at worst" tone="ok" label={`${agentName(best.agent ?? '')} ${best.skill ? `as ${best.skill}` : 'as itself'}`} sub={`accepted at the first try, ${best.first_pass} of ${best.decided} decided`} />
+          : <Hero value={lab ? decided : '—'} of=" decided" label={!lab ? 'Not read' : decided ? 'Not enough sample to choose yet' : 'Nothing decided yet'}
+              sub={lab && decided ? 'every interval is still wide' : undefined} />}
+      </Says>
+      <Now>
+        <div className="tech-sheet-actions">
+          {best && seat(best)
+            ? <button type="button" className="btn-accept" onClick={() => (onAsk ? onAsk(seat(best)!) : onAgent(seat(best)!))}>Give {agentName(best.agent ?? '')} a task</button>
+            : open.length > 0 && onTray
+              ? <button type="button" className="btn-accept" onClick={() => onTray(open[0].id)}>Decide {open.length} waiting</button>
+              : <button type="button" className="btn-accept" onClick={onCalibrate}>Compare two agents</button>}
+          {(best || open.length > 0) && <More><button type="button" onClick={onCalibrate}>Compare two agents</button></More>}
+        </div>
+      </Now>
+      <Proof>
+      {lab && !known.length && (
+        <Example first="Accept or return a delivery and its agent appears here.">
+          {([['Kira', 91, .72, .97, '#00e5ff'], ['Nova', 71, .45, .88, '#a855f7']] as const).map(([n, r, lo, hi, hue]) => (
+            <div key={n} className="lab-example-row"><b style={{ color: hue }}>{n}</b><em>{r}%</em><Interval lower={lo} rate={r / 100} upper={hi} color={hue} /></div>
+          ))}
+        </Example>
+      )}
       {rows.length > 0 ? (
         <ul className="lab-trust" data-testid="trust-rows">
           {listed.map(r => {
@@ -71,7 +86,7 @@ export function TrustConsole({ lab, tasks = [], onAgent, onAsk, onTray, onCalibr
             )
           })}
         </ul>
-      ) : <p className="lab-empty">{lab ? 'No delivery has been decided on this board.' : 'The ledger could not be read.'}</p>}
+      ) : !lab && <p className="lab-empty">The ledger could not be read.</p>}
       {known.length > 0 && rows.length > known.length && <button type="button" onClick={() => setAll(v => !v)}>{all ? 'Hide the ones with no sample' : `Show ${rows.length - known.length} with no sample`}</button>}
       <small className="lab-note">Bar: the 95% interval. Mark: what was measured. Each row is an agent working as one expert, counted from what you accepted or returned.</small>
       <details className="lab-more" data-testid="trust-router">
@@ -92,6 +107,7 @@ export function TrustConsole({ lab, tasks = [], onAgent, onAsk, onTray, onCalibr
           </ul>
         )}
       </details>
+      </Proof>
     </div>
   )
 }

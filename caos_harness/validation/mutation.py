@@ -47,9 +47,12 @@ ROUTER_MUTATIONS = [
 PIPELINE = "caos_harness/validation/pipeline.py"
 
 
-def run() -> list[dict]:
+def run(progress=None) -> list[dict]:
     res = []
+    total = len(MUTATIONS) + len(BOARD_MUTATIONS) + len(ROUTER_MUTATIONS)
     for name, old, new, target in [(*m, PIPELINE) for m in MUTATIONS] + BOARD_MUTATIONS + ROUTER_MUTATIONS:
+        if progress:
+            progress(len(res), total)
         with tempfile.TemporaryDirectory() as tmp:
             dst = Path(tmp) / "p"
             shutil.copytree(ROOT, dst, ignore=shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache", ".venv", "traces.db", "node_modules", "dist", ".harness"))
@@ -65,7 +68,7 @@ def run() -> list[dict]:
 
 
 def main() -> int:
-    res = run()
+    res = run((lambda k, n: print(f"PROGRESS {k}/{n}", flush=True)) if "--progress" in sys.argv[1:] else None)
     valid = [r for r in res if not r["status"].startswith("INV")]
     killed = sum(r["status"] == "detectada" for r in valid)
     md = ["# Pruebas de mutación (pipeline de validación, tablero y router)", "", f"Detectadas: **{killed}/{len(valid)}**", "", "| Mutación | Resultado |", "|---|---|"]

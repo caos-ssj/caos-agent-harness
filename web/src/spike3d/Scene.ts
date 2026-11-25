@@ -75,6 +75,7 @@ export type SceneState = {
   handoffPair?: HandoffPair | null
   runs?: OfficeOrchestration[]
   draftPlan?: OrchestrationPlan | null
+  finished?: OfficeOrchestration[]
   deliveryCount?: number
   localServers?: LocalServerState[]
   traceCount?: number | null
@@ -183,7 +184,7 @@ export interface SceneCallbacks {
   onContextLost: () => void
   onReview: () => void
   onTray: () => void
-  onWhiteboard: () => void
+  onWhiteboard: (part: string | null, x: number, y: number) => void
   onInstrument?: (instrument: LabInstrumentId) => void
   onHover?: (item: CameraPick, x: number, y: number) => void
   onFps: (fps: number) => void
@@ -640,6 +641,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
 
   const ray = new T.Raycaster()
   const screenHead = new T.Vector3()
+  let picked: { part: string | null; x: number; y: number } = { part: null, x: 0, y: 0 }
   const view = controlCamera(
     renderer.domElement,
     camera,
@@ -654,6 +656,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       const interactiveObjects: T.Object3D[] = [
         installations.trayHitMesh,
         installations.whiteboardHitMesh,
+        installations.globeHitMesh,
         installations.tvScreenMesh,
         ...people,
       ]
@@ -663,8 +666,10 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       }
       const first = ray.intersectObjects(interactiveObjects, true).find(nearestDepthOk)
       if (first?.object === installations.trayHitMesh) return 'tray'
-      // The kernel of the globe is the team; the rest of the globe is the plan
-      if (first?.object === installations.whiteboardHitMesh) return brain && ray.intersectObject(brain.hitMesh, false).length ? 'cerebro' : 'whiteboard'
+      if (first?.object === installations.whiteboardHitMesh || first?.object === installations.globeHitMesh) {
+        picked = { part: installations.pickPart(camera, x - rect.left, y - rect.top, rect.width, rect.height), x: x - rect.left, y: y - rect.top }
+        return 'whiteboard'
+      }
       if (first?.object === installations.tvScreenMesh) return 'review'
       for (let item: T.Object3D | undefined = first?.object; item; item = item.parent ?? undefined) {
         if (item.userData.queue) return item.userData.queue as Queue
@@ -713,7 +718,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
     item => {
       if (item === 'review') callbacks.onReview()
       else if (item === 'tray') callbacks.onTray()
-      else if (item === 'whiteboard') callbacks.onWhiteboard()
+      else if (item === 'whiteboard') callbacks.onWhiteboard(picked.part, picked.x, picked.y)
       else if (isLabInstrumentId(item)) callbacks.onInstrument?.(item)
       else callbacks.onCharacter(item)
     },
@@ -1032,6 +1037,8 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
   const gpuTimings = 'beginQuery' in gl ? measureGpu(gl, timings.addGpu) : null
   let measuring = false
   let animElapsed = 0
+  /** The clock of the machines: full speed while something is really being done, almost still when nothing is. */
+  let workElapsed = 0, workRate = .25
   let shadowTick = 0
 
   scheduleFrame = () => {
@@ -1065,7 +1072,12 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       startUnfreezeWatch()
       return
     }
-    if (!frozen) animElapsed += dt
+    if (!frozen) {
+      animElapsed += dt
+      const busy = (latestState.runningTaskIds?.size ?? 0) > 0 || (latestState.runs?.length ?? 0) > 0 || latestState.simVista != null
+      workRate += ((busy ? 1 : .25) - workRate) * Math.min(1, dt * .8)
+      workElapsed += dt * workRate
+    }
     const animMs = animElapsed * 1000
 
     if (now >= checkTimeAt) {
@@ -1233,7 +1245,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       if (host.dataset.holograms !== active) host.dataset.holograms = active
     }
     installations.update({
-      elapsed: animElapsed,
+      elapsed: workElapsed,
       phase,
       reducedMotion: frozen,
       quality: activeProfile,
@@ -1256,6 +1268,8 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       },
       runs: latestState.runs ?? [],
       draftPlan: latestState.draftPlan ?? null,
+      finished: latestState.finished ?? [],
+      examples: latestState.publicView !== true && latestState.simVista == null,
       deliveryCount: latestState.deliveryCount ?? 0,
       localServers: latestState.localServers ?? [],
       novaInArchive,

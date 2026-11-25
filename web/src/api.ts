@@ -59,6 +59,8 @@ export interface Task {
   /** The effort this task asks its agent for, or null for the agent's own. */
   effort?: Effort | null
   research?: boolean
+  /** A short name a person gave it; null = the one taken from its text. */
+  title?: string | null
 }
 
 export interface TraceEvent {
@@ -133,6 +135,8 @@ export interface StateResponse {
   running: boolean
   /** Tasks started one by one with "Run now" that have not come back yet. */
   running_tasks?: number[]
+  /** What the running engine offers. Absent: an engine older than this page. */
+  engine?: { started: number; features: string[]; stale: boolean }
   active_local_runs?: ActiveLocalRun[]
   sample?: boolean
   last_run: Array<{ id: number; ok: boolean; reason: string }>
@@ -570,6 +574,8 @@ export interface OfficeOrchestration {
   id: string
   phase: "delegating" | "synthesizing"
   orchestrator: string
+  goal?: string
+  parent_id?: number | null
   /** depends_on and mode arrive from engines that report them. */
   subtasks: (Pick<SubtaskRun, "id" | "title" | "agent" | "state" | "task_id"> & { depends_on?: string[]; mode?: string })[]
 }
@@ -1098,7 +1104,7 @@ export const api = {
   shareUpload: (path: string, parent_id?: string) =>
     request<ShareUploadResponse>('/api/share/upload', { method: 'POST', body: JSON.stringify({ path, parent_id }) }),
   getShareExports: () => request<ShareExportsResponse>('/api/share/exports'),
-  getOfficeOrchestration: () => request<{ runs: OfficeOrchestration[] }>('/api/office/orchestration'),
+  getOfficeOrchestration: () => request<{ runs: OfficeOrchestration[]; finished?: OfficeOrchestration[] }>('/api/office/orchestration'),
   getOfficePresence: () => request<{ queues: Record<string, OfficePresenceItem>; herdr: string; observed_at: number; history: Array<{name: string; status: string; at: number; stay?: {room: string; start: number; end: number}}>; transitions?: Array<{at: number; queue: string; from: string | null; to: string; source: string | null}>  }>('/api/office/presence'),
   getOfficeLab: () => request<OfficeLab>('/api/office/lab'),
   getOfficeCharacters: () => request<{ characters: Record<string, string> }>('/api/office/characters'),
@@ -1124,6 +1130,14 @@ export const api = {
     }),
   moveTask: (id: number, queue: string) =>
     request<{ id: number; queue: string }>(`/api/task/${id}/move`, { method: 'POST', body: JSON.stringify({ queue }) }),
+  closeStalled: (id: number, how: 'retry' | 'fail' | 'discard') => request<{ id: number; how: string }>(`/api/task/${id}/stalled`, { method: 'POST', body: JSON.stringify({ how }) }),
+  renameTask: (id: number, title: string) => request<{ id: number; title: string | null }>(`/api/task/${id}/title`, { method: 'POST', body: JSON.stringify({ title }) }),
+  cancelSubtask: (run: string, sub: string) => request<OfficeOrchestration>(`/api/orchestrate/${run}/${encodeURIComponent(sub)}/cancel`, { method: 'POST', body: JSON.stringify({}) }),
+  /** Gives a part again, to another agent if one is named. */
+  retrySubtask: (run: string, sub: string, agent?: string) => request<OfficeOrchestration>(`/api/orchestrate/${run}/${encodeURIComponent(sub)}/retry`, { method: 'POST', body: JSON.stringify(agent ? { agent } : {}) }),
+  startCheck: () => request<NonNullable<OfficeLab['check']>>('/api/mutation/run', { method: 'POST', body: JSON.stringify({}) }),
+  stopCheck: () => request<NonNullable<OfficeLab['check']>>('/api/mutation/stop', { method: 'POST', body: JSON.stringify({}) }),
+  startOllama: () => request<{ started: boolean; how: string }>('/api/ollama/start', { method: 'POST', body: JSON.stringify({}) }),
   /** These pending tasks and nothing else: agents in parallel, the tasks of one agent one after the other. */
   runTasks: (ids: number[]) => request<{ accepted: number[] }>('/api/tasks/run', { method: 'POST', body: JSON.stringify({ ids }) }),
   runTask: (id: number) =>
@@ -1161,6 +1175,8 @@ export interface OfficeLab {
   }
   /** Accepted at the first attempt, per agent and the expert it worked as ("" = as itself). */
   trust?: SkillEvidence[]
+  /** The check of the tests, while it runs and how the last one ended. */
+  check?: { running: boolean; done: number; total: number; started: number | null; finished: number | null; error: string | null }
 }
 
 export interface OfficePresenceItem { status: 'libre' | 'trabajando' | 'te_necesita' | 'sin_cuota' | 'sin_senal' | 'proceso' | 'indeterminado'; source: string | null; since: number | null; since_exact?: boolean; recorded?: boolean; sessions?: number; processes: number; quota_signal?: string; history: { at: number; status: string; room: string | null } | null }

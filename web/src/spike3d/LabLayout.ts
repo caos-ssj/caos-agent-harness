@@ -16,7 +16,8 @@ export const ROW = { back: -4.8, middle: -.55, front: 4.2 } as const
 
 // Run · the table of the agents and the globe, the lock behind it, the local models in front
 export const consoleCenter: Position = [COLUMN.run, .95, ROW.middle]
-export const brainReserve: Position = [COLUMN.run, 1.92, ROW.middle]
+/** The brain is a sculpture in the corner: it lights up with who works. */
+export const brainReserve: Position = [8.55, 1.62, -5.95]
 export const COMPUTE_CORE_POS: Position = [COLUMN.run, 0, ROW.back - .2]
 export const localAnchor: Position = [COLUMN.run, 0, ROW.front + .1]
 

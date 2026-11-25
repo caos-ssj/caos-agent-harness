@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CameraPreset } from './Camera'
+import { chime, setSound, soundOn } from './Sound'
 import type { QualityLevel, QualityStatus } from './Quality'
 import type { DayPhase } from './Period'
 
@@ -43,6 +44,7 @@ export function SettingsMenu(p: {
   browserError: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [sound, setSoundState] = useState(soundOn)
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
@@ -78,6 +80,7 @@ export function SettingsMenu(p: {
           <Row label="Show">
             <button type="button" aria-pressed={p.labels} onClick={p.onLabels} data-testid="labels-toggle">Labels <kbd>L</kbd></button>
             <button type="button" aria-pressed={p.rain} onClick={p.onRain} data-testid="rain-toggle">Rain</button>
+            <button type="button" aria-pressed={sound} data-testid="sound-toggle" onClick={() => { setSound(!sound); setSoundState(!sound); if (!sound) chime('arrived') }}>Sound</button>
             <button type="button" aria-pressed={p.perf} onClick={p.onPerf}>Performance {p.fps ?? '—'} FPS <kbd>P</kbd></button>
             <button type="button" onClick={p.onBrowser}>Open in browser</button>
           </Row>

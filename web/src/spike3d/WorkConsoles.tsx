@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import type { Agent, ModelDetail, ProvidersResponse, SkillInfo, Task, TaskDetail, WorkspaceDiffResponse } from '../api'
 import { api, seatOptions } from './seats'
 import { cast, type Queue } from './Cast'
-import { age, agentName, compareText, digest, isReadOnly, taskTitle, tally, tookSeconds, trials, type Trial } from './labData'
+import { agentName, compareText, digest, isReadOnly, titleOf, tally, tookSeconds, trials, type Trial } from './labData'
 import type { LocalServerState } from './localState'
 import { useKept } from './kept'
-import { Hero } from './Panel'
+import { Example, Hero, More, Now, Proof, Says } from './Panel'
 import { ExpertSelect, readOnlyNote } from './ExpertSelect'
 
 const STATE: Record<Task['state'], string> = {
@@ -42,6 +42,22 @@ function useDetails() {
       }
     },
   }
+}
+
+/** The name of a task, editable: only people see it, the agent always receives its text. */
+export function TaskName({ task, blocked, onSaved }: { task: Task; blocked: string | null; onSaved: () => Promise<void> }) {
+  const [edit, setEdit] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => { setEdit(null); setFailed(false) }, [task.id])
+  if (edit === null) return <h3>{titleOf(task, 140)} {!blocked && <button type="button" className="lab-rename" aria-label="Rename" title="Rename: only people see it" onClick={() => setEdit(titleOf(task, 80))}>Rename</button>}</h3>
+  return (
+    <form className="lab-inline" onSubmit={e => { e.preventDefault(); void api.renameTask(task.id, edit).then(async () => { setEdit(null); await onSaved() }, () => setFailed(true)) }}>
+      <input type="text" autoFocus maxLength={80} value={edit} aria-label="Name of the task" onChange={e => setEdit(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); setEdit(null) } }} />
+      <button type="submit" className="btn-accept">Save</button>
+      <button type="button" onClick={() => setEdit(null)}>Cancel</button>
+      {failed && <small data-ok={false}>It was not saved.</small>}
+    </form>
+  )
 }
 
 // --- Decision tray -----------------------------------------------------------------------
@@ -160,7 +176,7 @@ export function TrayConsole({ tasks, blocked, initialId, onSelect, onDecided }: 
     root.current?.querySelector('[data-picked="true"]')?.scrollIntoView?.({ block: 'nearest' })
   }, [id])
 
-  if (!tasks.length) return <p className="lab-empty">The inbox is empty: nothing to decide.</p>
+  if (!tasks.length) return <Example first="Nothing waits for you. Give a task: what comes back is decided here."><p className="lab-criteria"><b>Must prove:</b> the retry test fails before the fix and passes after it.</p><p>Changed files: +12 −3 lines.</p></Example>
   return (
     <div className="lab-tray" ref={root} data-testid="tray-console">
       <div className="lab-tray-list">
@@ -173,7 +189,7 @@ export function TrayConsole({ tasks, blocked, initialId, onSelect, onDecided }: 
             <li key={t.id}>
               <button type="button" data-picked={current?.id === t.id} aria-current={current?.id === t.id} onClick={() => setPicked(t.id)}>
                 <small>#{t.id} · {agentName(t.queue)}</small>
-                {taskTitle(t.text, 64)}
+                {titleOf(t, 64)}
               </button>
             </li>
           ))}
@@ -183,29 +199,35 @@ export function TrayConsole({ tasks, blocked, initialId, onSelect, onDecided }: 
         <article className="lab-tray-detail">
           <header>
             <small>#{current.id} · {agentName(current.queue)} · {STATE[current.state]}{current.sent_at ? ` · ${when(current.sent_at)}` : ''}</small>
-            <h3>{taskTitle(current.text, 140)}</h3>
+            <TaskName task={current} blocked={blocked} onSaved={onDecided} />
           </header>
+          <Says>
           {loadError
             ? <p className="lab-empty">Could not read the delivery. Check the local engine.</p>
             : detail
-              ? (detail.result ?? '').length <= 900 ? <pre className="lab-whole">{detail.result || 'The agent returned no text.'}</pre> : <p className="lab-digest">{digest(detail.result)}</p>
+              ? (detail.result ?? '').length <= 900 ? <pre className="lab-whole">{detail.result || 'The agent returned no text.'}</pre> : <p className="lab-digest">{digest(detail.result, 520)}</p>
               : <p className="lab-empty">Reading the delivery…</p>}
           {current.criteria && <p className="lab-criteria"><b>Must prove:</b> {current.criteria}</p>}
+          <p className="lab-changes">{diff === null ? 'Reading what it changed…' : diff === 'unread' ? 'What it changed could not be read.' : diff.diff ? `Changed files: +${lines(diff.diff, '+')} −${lines(diff.diff, '-')} lines.` : 'It changed no files.'}</p>
+          </Says>
+          <Proof>
           {(detail?.result ?? '').length > 900 && (
             <details>
               <summary>Full delivery · {detail!.result!.length.toLocaleString('en-US')} characters</summary>
               <pre>{detail!.result}</pre>
             </details>
           )}
+          {diff && diff !== 'unread' && diff.diff && <details><summary>Changes</summary><pre>{diff.diff.slice(0, 6000)}</pre></details>}
           <details>
-            <summary>Evidence · {diff === null ? 'reading the changes' : diff === 'unread' ? 'the changes could not be read' : diff.diff ? `+${lines(diff.diff, '+')} −${lines(diff.diff, '-')} lines` : 'no file changes'}</summary>
-            {diff && diff !== 'unread' && diff.diff && <pre>{diff.diff.slice(0, 6000)}</pre>}
+            <summary>What happened to it</summary>
             {detail && <ol>{detail.timeline.slice(-10).map(ev => <li key={ev.seq}>{when(ev.ts)} · {ev.kind} · {ev.status}{ev.reason ? ` · ${ev.reason}` : ''}</li>)}</ol>}
           </details>
           <details>
             <summary>Original task</summary>
             <pre>{current.text}</pre>
           </details>
+          </Proof>
+          <Now>
           <footer className="lab-actions">
             {said && <p role="status" data-ok={said.ok}>{said.text}</p>}
             {blocked ? (
@@ -227,37 +249,15 @@ export function TrayConsole({ tasks, blocked, initialId, onSelect, onDecided }: 
                 <button type="button" disabled={busy} onClick={() => setArmed(null)}>Cancel</button>
               </>
             ) : (
-              (Object.keys(VERDICT) as Verdict[]).map(v => (
-                <button key={v} type="button" className={v === 'ok' ? 'btn-accept' : undefined} onClick={() => setArmed(v)}>
-                  {VERDICT[v].label} <kbd>{VERDICT[v].key}</kbd>
-                </button>
-              ))
+              <>
+                {(['ok', 'redo'] as const).map(v => <button key={v} type="button" className={v === 'ok' ? 'btn-accept' : undefined} onClick={() => setArmed(v)}>{VERDICT[v].label} <kbd>{VERDICT[v].key}</kbd></button>)}
+                <More>{(['verify', 'superseded'] as const).map(v => <button key={v} type="button" onClick={() => setArmed(v)}>{VERDICT[v].label} <kbd>{VERDICT[v].key}</kbd></button>)}</More>
+              </>
             )}
           </footer>
+          </Now>
         </article>
       )}
-    </div>
-  )
-}
-
-// --- Stalled work ------------------------------------------------------------------------
-
-export function StalledConsole({ tasks, onOpen }: { tasks: readonly Task[]; onOpen: (task: Task) => void }) {
-  const now = Date.now() / 1000
-  return (
-    <div className="spike-rd-module" data-testid="stalled-console">
-      <p className="lab-digest">
-        These tasks were sent and nothing is running them. They do not count as work in the lab. This view only shows them: it does not change the board.
-      </p>
-      <ul className="spike-rd-list">
-        {tasks.map(t => (
-          <li key={t.id}>
-            <span className="spike-mono-id">#{t.id} · {agentName(t.agent ?? t.queue)} · sent {age(now - (t.sent_at ?? t.created))} ago</span>
-            <strong>{taskTitle(t.text, 110)}</strong>
-            <button type="button" onClick={() => onOpen(t)}>View its trace</button>
-          </li>
-        ))}
-      </ul>
     </div>
   )
 }
@@ -360,7 +360,11 @@ export function MatchConsole({ tasks, agents, roster = [], skills = [], stalled,
   const toDecide = trial ? [...trial.a, ...trial.b].find(t => t.state === 'to_review' || t.state === 'verify') : undefined
   const compared = da?.result && db?.result ? compareText(da.result, db.result) : null
   return (
-    <div className="spike-rd-module" data-testid="ab-experiment-module">
+    <div className="spike-rd-module lab-frame" data-testid="ab-experiment-module">
+      <Says>
+      {!trial && <Example first="Write one task for two agents. The score counts the answers you accept.">
+        <div className="lab-versus">{([['Kira', 4, '#00e5ff'], ['Max', 2, '#ec4899']] as const).map(([n, k, hue]) => <div key={n} style={{ ['--hue' as string]: hue }}><strong>{k}<i> of 5</i></strong><span>{n}<small>accepted</small></span></div>)}</div>
+      </Example>}
       {trial && <div className="lab-versus">
         {([['A', trial.a], ['B', trial.b]] as const).map(([side, list]) => {
           const t = tally(list)
@@ -373,6 +377,9 @@ export function MatchConsole({ tasks, agents, roster = [], skills = [], stalled,
           )
         })}
       </div>}
+      </Says>
+      <Now>
+      {toDecide && <div className="tech-sheet-actions"><button type="button" className="btn-accept" onClick={() => onTray(toDecide.id)}>Decide the answers</button></div>}
       <details className="lab-more lab-new" open={!trial || armed || Boolean(said) ? true : undefined}>
       <summary>New comparison</summary>
       <form onSubmit={e => void launch(e)} data-testid="ab-experiment-form">
@@ -403,7 +410,7 @@ export function MatchConsole({ tasks, agents, roster = [], skills = [], stalled,
           {same && <p role="status" data-ok={false}>Pick two different agents.</p>}
           {said && <p role="status" data-ok={said.ok}>{said.text}</p>}
           {armed && <p>This creates and starts {runs * 2} real tasks, {runs} for {agentName(a)} and {runs} for {agentName(b)}, {readOnly ? (asked ? 'asked not to write' : 'read-only') : 'with write access'}. It spends quota.</p>}
-          <button type="submit" className="btn-accept" data-testid="ab-launch-btn" disabled={busy || same || Boolean(blocked) || !prompt.trim()}>
+          <button type="submit" className={toDecide ? undefined : 'btn-accept'} data-testid="ab-launch-btn" disabled={busy || same || Boolean(blocked) || !prompt.trim()}>
             {busy ? 'Creating…' : armed ? `Confirm ${runs * 2} tasks` : 'Run the comparison…'}
           </button>
           {armed && <button type="button" onClick={() => setArmed(false)}>Cancel</button>}
@@ -411,7 +418,9 @@ export function MatchConsole({ tasks, agents, roster = [], skills = [], stalled,
         </div>
       </form>
       </details>
-      {!trial || !current ? <p className="lab-empty">No comparison on this board yet.</p> : (
+      </Now>
+      {trial && current && (
+        <Proof title="Both answers">
         <div className="lab-match" data-testid="ab-results">
           {found.length > 1 && (
             <select value={trial.a[0].id} onChange={e => { setOpen(Number(e.target.value)); setRound(0) }} aria-label="Comparison">
@@ -428,8 +437,8 @@ export function MatchConsole({ tasks, agents, roster = [], skills = [], stalled,
             {current.a && <Side label="A" task={current.a} detail={da} failed={details.failed(current.a.id)} stalled={stalled.has(current.a.id)} shared={compared?.a ?? null} />}
             {current.b && <Side label="B" task={current.b} detail={db} failed={details.failed(current.b.id)} stalled={stalled.has(current.b.id)} shared={compared?.b ?? null} />}
           </div>
-          {toDecide && <button type="button" onClick={() => onTray(toDecide.id)}>Decide deliveries</button>}
         </div>
+        </Proof>
       )}
     </div>
   )
@@ -488,7 +497,8 @@ export function ArchiveConsole({ tasks, onCompare, onReuse }: {
   }
 
   return (
-    <div className="spike-rd-module" data-testid="archive-memory">
+    <div className="spike-rd-module lab-frame" data-testid="archive-memory">
+      <Now title="Search">
       <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search what the agents delivered"
         aria-label="Search the archive" data-testid="archive-search" />
       <div className="tech-form-head">
@@ -497,24 +507,27 @@ export function ArchiveConsole({ tasks, onCompare, onReuse }: {
           {hits.length} of {delivered.length}{read < Math.min(SEARCHED, delivered.length) ? ` · reading ${read}` : delivered.length > SEARCHED ? ` · full text of the latest ${SEARCHED}` : ''}
         </span>
       </div>
-      {hits.length === 0 && <p className="lab-empty">{delivered.length ? 'Nothing matches the search.' : 'No agent has delivered yet.'}</p>}
+      </Now>
+      <Proof title="Deliveries">
+      {hits.length === 0 && (delivered.length ? <p className="lab-empty">Nothing matches the search.</p> : <Example first="No agent has delivered yet. Give a task and its answer is kept here."><p>#12 · Kira · Accepted</p><p><b>Why the retry waits twice</b></p></Example>)}
       <ul className="spike-rd-list lab-archive" data-testid="archive-cartridges">
         {hits.map(t => (
           <li key={t.id} data-testid="archive-cartridge-item" data-selected={open === t.id}>
             <button type="button" className="lab-row" aria-expanded={open === t.id} onClick={() => setOpen(open === t.id ? null : t.id)}>
               <small>#{t.id} · {agentName(t.queue)} · {STATE[t.state]}{t.sent_at ? ` · ${when(t.sent_at)}` : ''}</small>
-              <strong>{taskTitle(t.text)}</strong>
+              <strong>{titleOf(t)}</strong>
               <span>{details.get(t.id) ? excerpt(t) || 'Delivery with no text' : details.failed(t.id) ? 'Could not be read' : delivered.indexOf(t) >= SEARCHED ? 'Open it to read it' : 'Reading…'}</span>
             </button>
             {open === t.id && (
               <>
                 <pre>{told(t, 'Delivery with no text.')}</pre>
-                <div className="tech-sheet-actions"><button type="button" className="btn-accept" onClick={() => onReuse(taskTitle(t.text, 400))}>Ask again</button><button type="button" onClick={() => onCompare(taskTitle(t.text, 400))}>Compare agents on it</button></div>
+                <div className="tech-sheet-actions"><button type="button" className="btn-accept" onClick={() => onReuse(titleOf(t, 400))}>Ask again</button><button type="button" onClick={() => onCompare(titleOf(t, 400))}>Compare agents on it</button></div>
               </>
             )}
           </li>
         ))}
       </ul>
+      </Proof>
     </div>
   )
 }
@@ -525,14 +538,26 @@ type Answer = { model: string; ms: number | null; tps: number | null; text: stri
 
 const gib = (bytes: number | null) => bytes ? `${(bytes / 1073741824).toFixed(1)} GB` : ''
 
-export function LocalConsole({ providers, servers, simulated, blocked = null, onSimulate, onAsked }: {
+export function LocalConsole({ providers, servers, simulated, blocked = null, onSimulate, onAsked, onStart }: {
   providers: ProvidersResponse | null
   servers: readonly LocalServerState[]
   simulated: boolean
   blocked?: string | null
   onSimulate: () => void
   onAsked: () => void
+  /** Turns Ollama on; says how it went. */
+  onStart?: () => Promise<{ ok: boolean; text: string }>
 }) {
+  const [armed, setArmed] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
+  async function turnOn() {
+    if (!onStart || starting || blocked) return
+    setStarting(true)
+    setSaid(await onStart())
+    setStarting(false)
+    setArmed(false)
+  }
   const ollama = providers?.providers.find(p => p.id === 'ollama')
   const online = ollama?.status === 'online' || Boolean(providers?.ollama_hosts?.some(h => h.online))
   const info = new Map<string, ModelDetail>((ollama?.model_details ?? []).map(m => [m.name, m]))
@@ -574,19 +599,32 @@ export function LocalConsole({ providers, servers, simulated, blocked = null, on
 
   const label = (m: string) => [m, info.get(m)?.parameter_size, gib(info.get(m)?.size ?? null)].filter(Boolean).join(' · ')
   return (
-    <div className="spike-rd-module" data-testid="local-scratchpad">
+    <div className="spike-rd-module lab-frame" data-testid="local-scratchpad">
+      <Says>
       <Hero value={providers === null ? '—' : online ? models.length : 0} tone={online && models.length ? 'ok' : undefined} label={simulated ? 'Simulation' : providers === null ? 'Not read' : online ? (models.length === 1 ? 'chat model on this machine' : 'chat models on this machine') : 'Ollama is off'}
-        sub={online ? (loaded.length ? `in memory: ${loaded.join(', ')}` : 'none in memory') : 'Start it on this machine to ask.'} />
-      {servers.length > 0 && (
+        sub={online ? (loaded.length ? `in memory: ${loaded.join(', ')}` : 'none in memory') : 'private answers need it on'} />
+      {servers.some(s => s.working + s.pending > 0) && (
         <ul className="lab-people">
-          {servers.map(s => (
-            <li key={s.name} data-pose={s.needsYou ? 'attention' : s.working ? 'working' : 'idle'} style={{ ['--hue' as string]: '#A78BFA' }}>
-              <b>{agentName(s.name)} · {s.model ?? 'no model'}</b>
-              <small>{s.simulated ? 'Simulated' : s.needsYou ? 'Needs you' : `${s.working} running · ${s.pending} queued`}</small>
-            </li>
+          {servers.filter(s => s.working + s.pending > 0).map(s => (
+            <li key={s.name} data-pose={s.working ? 'working' : 'idle'} style={{ ['--hue' as string]: '#A78BFA' }}><b>{agentName(s.name)} · {s.model ?? 'no model'}</b><small>{s.simulated ? 'Simulated' : `${s.working} running · ${s.pending} queued`}</small></li>
           ))}
         </ul>
       )}
+      </Says>
+      <Now>
+      {!online && !simulated && providers !== null && (
+        <>
+          {armed ? (
+            <div className="lab-confirm" role="alertdialog" aria-label="Confirm"><p>Ollama starts on this machine and uses its memory while a model answers. The system may ask for your password on screen.</p>
+              <button type="button" className="btn-accept" disabled={starting || Boolean(blocked)} onClick={() => void turnOn()}>{starting ? 'Starting…' : 'Turn on'}</button>
+              <button type="button" disabled={starting} onClick={() => setArmed(false)}>Cancel</button>
+            </div>
+          ) : <div className="tech-sheet-actions"><button type="button" className="btn-accept" data-testid="ollama-start" disabled={Boolean(blocked)} onClick={() => setArmed(true)}>Turn Ollama on…</button></div>}
+          <Example first="Turn it on and ask: the answer appears with the time it took."><p><b>llama3.2:3b</b> · 2.1 s · 34 tok/s</p><p>Mutation testing breaks the code on purpose to see if the tests notice.</p></Example>
+        </>
+      )}
+      {said && <p className="spike-rd-stamp" role="status" data-ok={said.ok}>{said.text}</p>}
+      {(online || simulated) && (
       <form onSubmit={e => void ask(e)}>
         <label>Question
           <textarea data-testid="local-scratchpad-input" value={prompt} onChange={e => setPrompt(e.target.value)} required />
@@ -614,6 +652,10 @@ export function LocalConsole({ providers, servers, simulated, blocked = null, on
           {blocked && <small className="lab-note">{blocked}</small>}
         </div>
       </form>
+      )}
+      {blocked && !online && <small className="lab-note">{blocked}</small>}
+      </Now>
+      <Proof title="Answers">
       {answers.length > 0 && (
         <div className="lab-sides" data-testid="local-scratchpad-result">
           {answers.map(r => (
@@ -625,6 +667,7 @@ export function LocalConsole({ providers, servers, simulated, blocked = null, on
         </div>
       )}
       <small className="lab-note">The question never leaves this machine. The lab keeps only time and tokens.</small>
+      </Proof>
     </div>
   )
 }

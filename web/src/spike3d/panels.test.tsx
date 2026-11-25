@@ -3,9 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, type OfficeLab, type RunOverview, type SkillEvidence, type Task } from '../api'
 import { CommandBar } from './CommandBar'
 import { trials } from './labData'
-import { globeNodes, globeSpots } from './LivingTable'
+import { routeOf, routeSpots } from './route'
 import { api as seatApi } from './seats'
 import { LockConsole } from './LockConsole'
+import { EMPTY_PLAN, fromTemplate, planProblems } from './PlanConsole'
+import { PartActions } from './RouteView'
+import { StalledList } from './Stalled'
 import { lockReading } from './LivingRun'
 import { TrustConsole, safest } from './TrustConsole'
 import { MatchConsole } from './WorkConsoles'
@@ -41,19 +44,19 @@ describe('lock', () => {
   it('spends nothing before the author is named and the check confirmed', async () => {
     const run = vi.spyOn(api, 'runCycle').mockResolvedValue({ status: 'ready', reason: '' } as never)
     render(<LockConsole tasks={[]} running={new Set()} queued={0} overview={overview()} blocked={null} onChanged={async () => undefined} />)
-    expect((screen.getByText('Check…') as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByText('Check it…') as HTMLButtonElement).disabled).toBe(true)
     fireEvent.change(screen.getByLabelText('Who made wt-7'), { target: { value: 'codex' } })
-    fireEvent.click(screen.getByText('Check…'))
+    fireEvent.click(screen.getByText('Check it…'))
     expect(run).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText('Confirm'))
     await waitFor(() => expect(run).toHaveBeenCalledWith('wt-7', 'codex', false))
-    await screen.findByText('wt-7: passed, ready to land')
+    await screen.findByText('wt-7: passed, ready to save')
   })
   it('undoes exactly the commit on top, after confirming', async () => {
     const undo = vi.spyOn(api, 'undoLanded').mockResolvedValue({ ok: true, reason: '' })
     const entries = [{ commit: 'aaaaaaaa1', at: 1 }, { commit: 'bbbbbbbb2', at: 2 }].map(e => ({ ...e, worktree: null, reviewed_by: 'claude', verified: 'x', intact: true, foreign: false }))
     render(<LockConsole tasks={[]} running={new Set()} queued={0} overview={overview({ landed: { ...overview().landed, entries } })} blocked={null} onChanged={async () => undefined} />)
-    fireEvent.click(screen.getByText('Undo bbbbbbbb…'))
+    fireEvent.click(screen.getByText('Take back the last one…'))
     expect(undo).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText('Confirm'))
     await waitFor(() => expect(undo).toHaveBeenCalledWith('bbbbbbbb2'))
@@ -65,10 +68,10 @@ describe('landing', () => {
     const run = vi.spyOn(api, 'runCycle').mockResolvedValue({ status: 'landed', reason: '' } as never)
     render(<LockConsole tasks={[]} running={new Set()} queued={0} overview={overview({ waiting: [{ key: 'wt-7', branch: 'b', created_at: 1, last: 'ready' }] })} blocked={null} onChanged={async () => undefined} />)
     fireEvent.change(screen.getByLabelText('Who made wt-7'), { target: { value: 'codex' } })
-    fireEvent.click(screen.getByText('Land…'))
+    fireEvent.click(screen.getByText('Approve and save…'))
     fireEvent.click(screen.getByText('Confirm'))
     await waitFor(() => expect(run).toHaveBeenCalledWith('wt-7', 'codex', true))
-    await screen.findByText('wt-7: landed')
+    await screen.findByText('wt-7: saved')
     fireEvent.click(screen.getByText('Discard…'))
     expect(screen.getByText(/cannot be undone/)).toBeTruthy()
   })
@@ -77,7 +80,7 @@ describe('landing', () => {
     const entries = [{ commit: 'aaaaaaaa1', at: 1, worktree: null, reviewed_by: null, verified: null, intact: true, foreign: false }]
     const view = (blocked: string | null) => <LockConsole tasks={[]} running={new Set()} queued={0} overview={overview({ landed: { ...overview().landed, entries } })} blocked={blocked} onChanged={async () => undefined} />
     const { rerender } = render(view(null))
-    fireEvent.click(screen.getByText('Undo aaaaaaaa…'))
+    fireEvent.click(screen.getByText('Take back the last one…'))
     rerender(view('No connection'))
     expect(screen.queryByText('Confirm')).toBeNull()
     expect(undo).not.toHaveBeenCalled()
@@ -114,22 +117,68 @@ describe('command bar', () => {
   })
 })
 
-describe('globe', () => {
-  const node = (id: string, level: number, parents: string[] = []) => ({ id, title: id, agent: 'codex', state: 'queued', level, parents })
-  it('every wave is a parallel further north, and nodes stay on the sphere', () => {
-    const spots = globeSpots([node('a', 0), node('b', 0), node('c', 1, ['a'])])
-    expect(spots.get('c')![1]).toBeGreaterThan(spots.get('a')![1])
-    const r = [...spots.values()].map(p => Math.hypot(...p).toFixed(4))
-    expect(new Set(r).size).toBe(1)
+describe('route', () => {
+  const part = (id: string, state = 'queued', deps: string[] = []) => ({ id, title: id, agent: 'codex', state, task_id: 1, depends_on: deps })
+  const run = (over: object = {}) => ({ id: 'r', phase: 'delegating', orchestrator: 'claude', goal: 'g', parent_id: 9, subtasks: [part('s1', 'delivered'), part('s2', 'running', ['s1']), part('s3', 'queued', ['s1'])], ...over }) as never
+  it('every step is a column further to the right', () => {
+    const spots = routeSpots(routeOf([run()], [], null, [], false).nodes)
+    expect(spots.get('s2')![0]).toBeGreaterThan(spots.get('s1')![0])
+    expect(spots.get('s2')![0]).toBe(spots.get('s3')![0])
+    expect(spots.get('s2')![1]).not.toBe(spots.get('s3')![1])
   })
-  it('without a plan it holds the loose tasks: running first, never yours', () => {
-    const { nodes, plan } = globeNodes([], null, [task({ id: 1, status: 'pending', delivered: false }), task({ id: 2, status: 'sending', delivered: false }), task({ id: 3, queue: 'person', status: 'pending' })], new Set([2]))
-    expect(plan).toBe(false)
-    expect(nodes.map(n => [n.id, n.state])).toEqual([['t2', 'running'], ['t1', 'queued']])
+  it('a running plan comes first, then the result that waits, then the draft', () => {
+    const draft = { goal: 'd', orchestrator: 'claude', subtasks: [{ id: 'a', title: 'a', agent: 'codex', depends_on: [] }] } as never
+    expect(routeOf([run()], [run({ id: 'old' })], draft, [], true)).toMatchObject({ kind: 'running', done: 1, busy: 1, resultTask: 9 })
+    expect(routeOf([], [run({ id: 'old' })], draft, [], true)).toMatchObject({ kind: 'finished', id: 'old', busy: 0 })
+    expect(routeOf([], [], draft, [], true)).toMatchObject({ kind: 'draft', goal: 'd' })
   })
-  it('a running plan keeps its dependencies', () => {
-    const run = { id: 'r', phase: 'delegating', orchestrator: 'claude', subtasks: [{ id: 's1', title: 'a', agent: 'codex', state: 'delivered', task_id: 1, depends_on: [] }, { id: 's2', title: 'b', agent: 'codex', state: 'running', task_id: 2, depends_on: ['s1'] }] }
-    expect(globeNodes([run as never], null, [], new Set()).nodes.map(n => [n.level, n.parents])).toEqual([[0, []], [1, ['s1']]])
+  it('with nothing it shows an example that says so, and nothing at all where examples are not wanted', () => {
+    expect(routeOf([], [], null, [], true)).toMatchObject({ kind: 'example', resultTask: null })
+    expect(routeOf([], [], null, [], true).nodes.every(n => n.state === 'example')).toBe(true)
+    expect(routeOf([], [], null, [], false)).toMatchObject({ kind: 'none', nodes: [] })
+  })
+  it('after a restart the result that waits is read from the board', () => {
+    const tasks = [task({ id: 5, text: 'Orchestrate: the goal', parent_id: null, state: 'to_review' }), task({ id: 6, parent_id: 5, text: 'one' }), task({ id: 7, parent_id: 5, text: 'two', status: 'discarded', delivered: false })]
+    expect(routeOf([], [], null, tasks, true)).toMatchObject({ kind: 'finished', goal: 'The goal', done: 1, resultTask: 5 })
+  })
+})
+
+describe('parts of a plan', () => {
+  const route = routeOf([{ id: 'r', phase: 'delegating', orchestrator: 'claude', goal: 'g', parent_id: 9, subtasks: [{ id: 's1', title: 'one', agent: 'codex', state: 'failed', task_id: 3 }, { id: 's2', title: 'two', agent: 'claude', state: 'running', task_id: 4 }] } as never], [], null, [], false)
+  const handlers = (over = {}) => ({ blocked: null, agents: ['codex', 'claude'], taskOf: () => 3, onTask: vi.fn(), onStop: vi.fn(async () => undefined), onAgain: vi.fn(async () => undefined), ...over })
+  it('stops one only after a second yes', async () => {
+    const h = handlers()
+    render(<PartActions route={route} node={route.nodes[1]} h={h} />)
+    fireEvent.click(screen.getByText('Stop…'))
+    expect(h.onStop).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Confirm stop'))
+    await waitFor(() => expect(h.onStop).toHaveBeenCalledWith('s2'))
+  })
+  it('gives a failed one to another agent, and says why when the engine refuses', async () => {
+    const h = handlers({ onAgain: vi.fn(async () => { throw new Error('this plan is no longer handing out work') }) })
+    render(<PartActions route={route} node={route.nodes[0]} h={h} />)
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'claude' } })
+    await screen.findByText('this plan is no longer handing out work')
+    expect(h.onAgain).toHaveBeenCalledWith('s1', 'claude')
+  })
+})
+
+describe('stalled', () => {
+  it('each one is closed on its own, after saying what will happen', async () => {
+    const close = vi.fn(async () => undefined)
+    render(<StalledList tasks={[task({ id: 3, text: 'never came back' })]} blocked={null} onOpen={() => {}} onClose={close} />)
+    fireEvent.click(screen.getByText('It failed…'))
+    expect(close).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Confirm: it failed'))
+    await waitFor(() => expect(close).toHaveBeenCalledWith(3, 'fail'))
+  })
+})
+
+describe('templates', () => {
+  it('a checked change is read, written apart and checked by another agent, with the skills this project has', () => {
+    const parts = fromTemplate('change', 'fix the retry', ['claude', 'codex', 'haiku'], 'claude', [{ name: 'qa' }])
+    expect(parts.map(p => [p.agent, p.mode, p.depends_on, p.skill])).toEqual([['codex', 'readonly', [], null], ['haiku', 'isolated', ['s1'], null], ['claude', 'readonly', ['s2'], 'qa']])
+    expect(planProblems({ ...EMPTY_PLAN, goal: 'fix the retry', subtasks: parts }, ['claude', 'codex', 'haiku'])).toEqual([])
   })
 })
 

@@ -619,8 +619,10 @@ class OrchestrationRun:
         self.duration_ms: int | None = None
         self.on_change = None
         self._cancelled = False
+        self._stopped: set[str] = set()   # subtasks a person stopped one by one
         self._lock = threading.RLock()
         self.procs = app.ProcessGroup()   # every command this run starts with the default dispatcher: `cancel` ends them
+        self._sub_procs: dict[str, app.ProcessGroup] = {}   # and the ones of each subtask, to end only those
 
     # ─ what others see ─
     def _changed(self) -> None:
@@ -662,15 +664,19 @@ class OrchestrationRun:
                                   "summary": self.plan.get("summary", ""), "phase": self.phase, "parent_id": self.parent_id, "subtasks": subs, "synthesis": self.answer},
             }
 
-    def office_view(self) -> dict | None:
-        """Small snapshot for the office. Excludes prompts, output and worktree paths."""
+    def office_view(self, finished: bool = False) -> dict | None:
+        """Small snapshot for the office. Excludes prompts, output and worktree paths. With `finished`, a plan that ended too, so its
+        result can stay in sight until somebody decides it."""
         with self._lock:
-            if self.status not in ("running", "finishing") or self.phase not in ("delegating", "synthesizing"):
+            active = self.status in ("running", "finishing") and self.phase in ("delegating", "synthesizing")
+            if not active and not (finished and self.parent_id is not None):
                 return None
             return {
                 "id": self.id,
                 "phase": self.phase,
                 "orchestrator": self.plan["orchestrator"],
+                "goal": self.plan["goal"][:200],
+                "parent_id": self.parent_id,
                 "subtasks": [
                     {"id": sub["id"], "title": sub["title"][:120], "agent": sub["agent"],
                      "state": sub["state"], "task_id": sub["task_id"],
@@ -694,11 +700,68 @@ class OrchestrationRun:
                     s.update(state="cancelled", error="stopped before it started")
             self._changed()
         self.procs.cancel()
+        for group in list(self._sub_procs.values()):
+            group.cancel()
 
-    def _dispatcher(self, cwd: Path | None = None, override: dict | None = None):
+    # ─ one subtask at a time ─
+    def _sub(self, sid: str) -> dict:
+        s = next((x for x in self.subs if x["id"] == sid), None)
+        if s is None:
+            raise app.ConfigError(f"this plan has no subtask {sid}")
+        if self._cancelled or self.status != "running" or self.phase != "delegating":
+            raise app.ConfigError("this plan is no longer handing out work")
+        return s
+
+    def cancel_sub(self, sid: str) -> None:
+        """Stops one subtask: not started if it waits, its command ended if it runs. What depends on it is not started."""
+        with self._lock:
+            s = self._sub(sid)
+            if s["state"] not in ("queued", "running"):
+                raise app.ConfigError(f"{sid} is already {s['state']}")
+            self._stopped.add(sid)
+            if s["state"] == "queued":
+                s.update(state="cancelled", error="stopped by a person before it started")
+            group = self._sub_procs.get(sid)
+            self._changed()
+        if group is not None:
+            group.cancel()
+
+    def retry_sub(self, sid: str, agent: str | None = None) -> None:
+        """Puts a subtask that failed or was stopped back in line, with another agent if one is named, and with it what was not started
+        because of it. One that has not started yet only changes hands."""
+        with self._lock:
+            s = self._sub(sid)
+            if s["state"] not in ("queued", "failed", "cancelled"):
+                raise app.ConfigError(f"{sid} is {s['state']}: only one that has not delivered can be given again")
+            if s["state"] == "queued" and not agent:
+                raise app.ConfigError(f"{sid} is already waiting for its turn")
+            if s["task_id"] is None:
+                raise app.ConfigError(f"{sid} never reached the board: give it as a task of its own")
+            if agent and (agent == app.PERSON or agent not in self.project.agents):
+                raise app.ConfigError(f"no agent {agent} in {app.CONFIG}")
+            if agent and agent != s["agent"]:
+                if not self.project.board.requeue(s["task_id"], agent):
+                    raise app.ConfigError(f"{sid} could not be moved to {agent}")
+                s.update(agent=agent, model=None)
+                s["note"] = " · ".join(n for n in (s["note"], "read-only by instruction only" if s["mode"] == "readonly" and not readonly_enforced(self.project.agents[agent]) else "") if n)
+            self._stopped.discard(sid)
+            back, grew = {sid}, True
+            while grew:   # what was ruled out because of it waits again too
+                grew = False
+                for x in self.subs:
+                    if x["id"] not in back and x["state"] == "cancelled" and x["id"] not in self._stopped and any(d in back for d in x["depends_on"]):
+                        back.add(x["id"])
+                        grew = True
+            for x in self.subs:
+                if x["id"] in back and x["state"] != "queued":
+                    x.update(state="queued", error="", started=None, duration_ms=None)
+                    self.project._reserved.add(x["task_id"])
+            self._changed()
+
+    def _dispatcher(self, cwd: Path | None = None, override: dict | None = None, procs: app.ProcessGroup | None = None):
         d = _factory(self.project, self.factory)(cwd, override)
         if getattr(d, "runner", None) is subprocess.run:   # the stock runner: route it through the group so `cancel` can end it
-            d.runner = self.procs
+            d.runner = procs or self.procs
         return d
 
     # ─ the work ─
@@ -809,7 +872,11 @@ class OrchestrationRun:
             if s["mode"] == "readonly":
                 ag_obj = readonly_agent(ag_obj)
             override = {agent: ag_obj} if ag_obj != self.project.agents[agent] else None
-            d = self._dispatcher(cwd, override)
+            with self._lock:
+                group = self._sub_procs[s["id"]] = app.ProcessGroup()
+            d = self._dispatcher(cwd, override, group)
+            if self._cancelled or s["id"] in self._stopped:   # stopped in between: never sent
+                raise RuntimeError("stopped")
             if extra:
                 d = _WithUpstream(d, extra)
             self._set(s, state="running", started=time.monotonic())
@@ -832,12 +899,17 @@ class OrchestrationRun:
                     except Exception as e:
                         cy = {"status": "error", "reason": f"{type(e).__name__}: {str(e)[:200]}"}
                 self._set(s, state="delivered", result=out, diff=diff, duration_ms=took(), **({"cycle": cy} if cy is not None else {}))
+            elif s["id"] in self._stopped:
+                self._set(s, state="cancelled", error="stopped by a person: its process was terminated", duration_ms=took())
             elif self._cancelled:   # its command was terminated: the board put the task back in its queue, nothing was delivered
                 self._set(s, state="cancelled", error="stopped while it was running: its process was terminated", duration_ms=took())
             else:
                 self._set(s, state="failed", error=res.reason, duration_ms=took())
         except Exception as e:
-            self._set(s, state="failed", error=f"{type(e).__name__}: {str(e)[:150]}", duration_ms=took())
+            if self._cancelled or s["id"] in self._stopped:
+                self._set(s, state="cancelled", error="stopped before it was sent", duration_ms=took())
+            else:
+                self._set(s, state="failed", error=f"{type(e).__name__}: {str(e)[:150]}", duration_ms=took())
         finally:
             self.project._reserved.discard(s["task_id"])
 
@@ -847,10 +919,14 @@ class OrchestrationRun:
         was: one lane per agent, the lanes side by side."""
         by_id = {s["id"]: s for s in self.subs}
         waiting = [s for s in self.subs if s["state"] == "queued"]
+        seen = {s["id"] for s in waiting}
         running: dict = {}
         with ThreadPoolExecutor(max_workers=max(1, min(self.max_workers, len(self.subs)))) as pool:
             while waiting or running:
                 moved = False
+                inside = {x["id"] for x in running.values()} | {x["id"] for x in waiting}
+                waiting += [s for s in self.subs if s["state"] == "queued" and s["id"] not in inside and s["id"] in seen]   # given again by a person
+                waiting.sort(key=self.subs.index)
                 busy = {x["agent"] for x in running.values()}
                 for s in list(waiting):
                     if s["state"] != "queued":   # `cancel` already marked it
@@ -879,7 +955,7 @@ class OrchestrationRun:
                     for s in waiting:   # nothing can start and nothing is running: a plan that was not normalized
                         self._set(s, state="cancelled", error="not started: what it depends on never finished")
                     break
-                done, _ = wait(list(running), return_when=FIRST_COMPLETED)
+                done, _ = wait(list(running), timeout=0.5, return_when=FIRST_COMPLETED)   # short, so what a person gives again is seen
                 for f in done:
                     running.pop(f)
 
@@ -895,13 +971,17 @@ class OrchestrationRun:
             if self._cancelled:
                 self._finish_stopped()
                 return
-            self._run_all()
-            if self._cancelled:
-                self._finish_stopped()
-                return
-            with self._lock:
-                self.phase = "synthesizing"
-                self._changed()
+            while True:
+                self._run_all()
+                if self._cancelled:
+                    self._finish_stopped()
+                    return
+                with self._lock:   # closed under the lock: something given again at the last moment is either seen here or refused
+                    if any(s["state"] == "queued" and s["task_id"] is not None for s in self.subs):
+                        continue
+                    self.phase = "synthesizing"
+                    self._changed()
+                    break
             self._synthesise()
         except Exception as e:
             with self._lock:
@@ -916,6 +996,8 @@ class OrchestrationRun:
             for s in self.subs:
                 if s["task_id"] is not None:
                     self.project._reserved.discard(s["task_id"])
+                    if s["id"] in self._stopped and s["state"] == "cancelled":   # stopped on purpose: it does not wait in a queue for somebody to run it
+                        self.project.board.discard(s["task_id"])
 
     def _finish_stopped(self) -> None:
         done = sum(s["state"] == "delivered" for s in self.subs)

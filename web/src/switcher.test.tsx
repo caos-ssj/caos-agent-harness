@@ -215,7 +215,7 @@ describe('2D/3D switcher and Sala Local UI integration', () => {
         queues: {
           ...basePresence.queues,
           qwen: { status: 'trabajando', source: 'consola en curso', since: null, processes: 1, history: null },
-          llama: { status: 'te_necesita', source: 'entregas por decidir', since: null, processes: 1, history: null },
+          llama: { status: 'te_necesita', source: 'herdr blocked', since: null, processes: 1, history: null },
         },
       },
     })

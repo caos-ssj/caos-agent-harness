@@ -224,6 +224,10 @@ def _repo_test_counts(repo_root: Path) -> dict[str, int]:
     return dict(counts)
 
 
+# What this engine offers beyond the first one. The page switches off what is not here instead of offering a button that cannot work.
+FEATURES = ("trust", "tasks-run", "stalled", "title", "plan-edit", "plan-result", "check-run", "ollama-start")
+
+
 def task_row(r) -> dict:
     if r["status"] == "sent":
         state = r["review"] if r["review"] in ("ok", "superseded", "verify") else ("to_review" if r["result"] is not None else "sent")
@@ -232,6 +236,7 @@ def task_row(r) -> dict:
     return {
         "id": r["id"],
         "text": r["text"],
+        "title": r["title"] if "title" in r.keys() else None,
         "state": state,
         "status": r["status"],
         "queue": r["queue"],
@@ -383,6 +388,9 @@ class Api:
         self.bus = EventBus()
         self.orch_factory = None   # tests give the orchestrator a dispatcher with a fake runner
         self.task_dispatcher = None   # tests give "run now" a dispatcher with a fake runner
+        self.started = time.time()
+        self._mutation_lock, self._mutation_proc = threading.Lock(), None
+        self._mutation: dict = {"running": False, "done": 0, "total": 0, "started": None, "finished": None, "error": None}
         self.running_tasks: set[int] = set()   # tasks started one by one with "run now" that have not come back yet
         self._watch_board()
         self.office_log = office_log.StateLog(self.p.db)   # the harness's own record of each queue's state changes
@@ -473,7 +481,111 @@ class Api:
             root = self.p.root
             runs = [run for run in self.runs.values()
                     if isinstance(run, orchestrator.OrchestrationRun) and run.project.root == root]
-        return {"runs": [view for run in runs if (view := run.office_view()) is not None]}
+        # A plan that ended stays in sight until its result is decided
+        done = [view for run in runs if run.office_view() is None and (view := run.office_view(finished=True)) is not None
+                and (row := self.p.board.get(view["parent_id"])) is not None and row["review"] in (None, "verify") and row["status"] == "sent"]
+        return {"runs": [view for run in runs if (view := run.office_view()) is not None], "finished": done}
+
+    def engine(self) -> dict:
+        """What this process can do and whether its code is the one on disk, so a newer page never asks for what an older engine lacks."""
+        newest = max((f.stat().st_mtime for f in Path(__file__).resolve().parent.parent.rglob("*.py")), default=0.0)
+        return {"started": self.started, "features": list(FEATURES), "stale": newest > self.started}
+
+    def close_stalled(self, tid: int, body: dict) -> dict:
+        how = body.get("how")
+        if how not in ("retry", "fail", "discard"):
+            raise app.ConfigError("how must be retry, fail or discard")
+        r = self.p.board.get(tid)
+        if not r:
+            raise NotFound(f"no task {tid}")
+        agent = r["agent"] or r["queue"]
+        with self.p._mu:
+            alive = tid in self.p._reserved or tid in self.running_tasks or agent in self.p._busy
+        if r["status"] != "sending" or alive:
+            raise app.ConfigError(f"task {tid} is not one that stopped answering" if r["status"] != "sending" else f"{agent} is working now: wait for it before closing task {tid}")
+        if not self.p.board.close_stalled(tid, how, str(body.get("note") or "")[:500]):
+            raise app.ConfigError(f"task {tid} changed meanwhile")
+        return {"id": tid, "how": how}
+
+    def rename_task(self, tid: int, body: dict) -> dict:
+        title = body.get("title")
+        if not isinstance(title, str):
+            raise app.ConfigError("title must be text")
+        if not self.p.board.rename(tid, title):
+            raise NotFound(f"no task {tid}")
+        return {"id": tid, "title": self.p.board.get(tid)["title"]}
+
+    def orchestration_sub(self, rid: str, sid: str, action: str, body: dict) -> dict:
+        run = self.runs.get(rid)
+        if not isinstance(run, orchestrator.OrchestrationRun):
+            raise NotFound("no such plan")
+        if action == "cancel":
+            run.cancel_sub(sid)
+        else:
+            agent = body.get("agent")
+            if agent is not None and not isinstance(agent, str):
+                raise app.ConfigError("agent must be a name")
+            run.retry_sub(sid, agent or None)
+        return run.office_view(finished=True) or {}
+
+    # ─ checking the tests: breaks the harness on purpose, in copies, and counts what the suite notices ─
+    def mutation_state(self) -> dict:
+        with self._mutation_lock:
+            return dict(self._mutation)
+
+    def mutation_start(self) -> dict:
+        from ..validation import mutation
+        if self.p.root.resolve() != mutation.ROOT.resolve():
+            raise app.ConfigError("the planted faults belong to the harness itself: open its own folder to run this check")
+        with self._mutation_lock:
+            if self._mutation["running"]:
+                raise app.ConfigError("the check is already running")
+            self._mutation = {"running": True, "done": 0, "total": 0, "started": time.time(), "error": None, "finished": None}
+            self._mutation_proc = subprocess.Popen([sys.executable, "-m", "caos_harness.validation.mutation", "--progress"], cwd=mutation.ROOT, stdin=subprocess.DEVNULL,
+                                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, **app.popen_group_kwargs({}))
+            proc = self._mutation_proc
+
+        def follow() -> None:
+            for ln in proc.stdout or ():
+                m = re.match(r"PROGRESS (\d+)/(\d+)", ln)
+                if m:
+                    with self._mutation_lock:
+                        self._mutation.update(done=int(m[1]), total=int(m[2]))
+                    self._changed("lab")
+            code = proc.wait()
+            with self._mutation_lock:   # 1 is a fault that got through: a result, not a failure of the check
+                stopped = self._mutation.get("stopping")
+                self._mutation.update(running=False, finished=time.time(), error="stopped" if stopped else None if code in (0, 1) else f"it ended with code {code}")
+            self._changed("lab")
+
+        threading.Thread(target=follow, daemon=True).start()
+        return self.mutation_state()
+
+    def mutation_stop(self) -> dict:
+        with self._mutation_lock:
+            if not self._mutation["running"]:
+                raise app.ConfigError("the check is not running")
+            self._mutation["stopping"] = True
+            proc = self._mutation_proc
+        app.terminate_process_tree(proc, wait=False)
+        return self.mutation_state()
+
+    def ollama_start(self) -> dict:
+        """Starts the Ollama of this machine, only when a person asks. Its service first (the system may ask for the password on screen);
+        without a service, the program itself."""
+        if shutil.which("ollama") is None:
+            raise app.ConfigError("Ollama is not installed on this machine")
+        service = shutil.which("systemctl") and subprocess.run(["systemctl", "cat", "ollama.service"], capture_output=True).returncode == 0
+        if service:
+            try:
+                r = subprocess.run(["systemctl", "start", "ollama.service"], capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL)
+            except subprocess.TimeoutExpired:
+                raise app.ConfigError("the system did not confirm in 90 seconds: start it yourself with `sudo systemctl start ollama`") from None
+            if r.returncode != 0:
+                raise app.ConfigError("the system did not allow it: start it yourself with `sudo systemctl start ollama`")
+            return {"started": True, "how": "service"}
+        subprocess.Popen(["ollama", "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return {"started": True, "how": "program"}
 
     def office_lab(self) -> dict:
         from .. import skill_eval
@@ -486,6 +598,7 @@ class Api:
                 "source": "tests/",
             },
             "trust": [e.as_dict() for e in skill_eval.trust(self.p.board)],
+            "check": self.mutation_state(),
         }
 
     def _sample_presence(self) -> None:
@@ -1495,6 +1608,7 @@ class Api:
             "quality": self.quality(),
             "running": self.running.locked(),
             "running_tasks": sorted(self.running_tasks),
+            "engine": self.engine(),
             "active_local_runs": local_runs,
             "last_run": self.last_run,
             "sample": (self.p.root / ".harness" / "sample").is_file(),
@@ -2125,6 +2239,18 @@ def make_handler(api: Api, token: str | None = None, desktop_mode: bool = False)
                     return self.send_json(200, api.skill_save(body))
                 if path == "/api/landed/undo":
                     return self.send_json(200, api.landed_undo(body))
+                m_sub = re.fullmatch(r"/api/orchestrate/([a-f0-9]{32})/([A-Za-z0-9_-]{1,40})/(cancel|retry)", path)
+                if m_sub:
+                    return self.send_json(200, api.orchestration_sub(m_sub[1], m_sub[2], m_sub[3], body))
+                if path == "/api/mutation/run":
+                    return self.send_json(202, api.mutation_start())
+                if path == "/api/mutation/stop":
+                    return self.send_json(202, api.mutation_stop())
+                if path == "/api/ollama/start":
+                    return self.send_json(200, api.ollama_start())
+                m_own = re.fullmatch(r"/api/task/(\d+)/(stalled|title)", path)
+                if m_own:
+                    return self.send_json(200, (api.close_stalled if m_own[2] == "stalled" else api.rename_task)(int(m_own[1]), body))
                 if path == "/api/tasks/run":
                     return self.send_json(202, api.run_tasks(body))
                 if path == "/api/cycle/run":

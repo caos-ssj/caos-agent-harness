@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeBakedGeometries } from './Batch'
-import { ANALYSIS_TABLE_POS, COLUMN, COMPUTE_CORE_POS, archiveAnchor, frontCut, localAnchor, mutationAnchor, northWall, scopeAnchor } from './LabLayout'
+import { ANALYSIS_TABLE_POS, COLUMN, COMPUTE_CORE_POS, archiveAnchor, brainReserve, frontCut, localAnchor, mutationAnchor, northWall, scopeAnchor } from './LabLayout'
 import { CYAN, livingKit, sans } from './Living'
 import { part, type MachineMaterials } from './Machines'
 
@@ -16,7 +16,7 @@ const ZONES = [
 /** The same base for every piece: a low dark slab with one line of light around it. */
 const BASES: readonly { at: readonly [number, number, number]; w: number; d: number }[] = [
   { at: mutationAnchor, w: 3.2, d: 2.6 }, { at: ANALYSIS_TABLE_POS, w: 3.2, d: 1.5 }, { at: scopeAnchor, w: 4.8, d: 1.5 },
-  { at: COMPUTE_CORE_POS, w: 9.2, d: 2.0 }, { at: localAnchor, w: 3.4, d: 1.6 }, { at: archiveAnchor, w: 3.4, d: 1.6 },
+  { at: COMPUTE_CORE_POS, w: 9.2, d: 2.0 }, { at: localAnchor, w: 3.4, d: 1.6 }, { at: archiveAnchor, w: 3.4, d: 1.6 }, { at: [brainReserve[0], 0, brainReserve[2]], w: 1.1, d: 1.1 },
 ]
 
 /** The grid everything stands on: two aisles, two crossings, and the name of each column at the entrance. */

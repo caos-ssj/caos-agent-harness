@@ -97,19 +97,30 @@ export function delegationHistory(tasks: readonly Task[]): AgentLink[] {
 export const isReadOnly = (task: Pick<Task, 'text' | 'research'>) =>
   task.research === true || /^\s*(orchestrate:\s*)?read-only\b/i.test(task.text)
 
-/** Short human title: drops the boilerplate every read-only order starts with. */
+/** Short human title by rule: the first thing the order asks for, without the boilerplate orders start with. */
 export function taskTitle(text: string, max = 92): string {
-  const clean = text
+  let clean = text
     .replace(/^\[(TORNEO A\/B · LADO|A\/B MATCH · SIDE) [AB]\]\s*/i, '')
     .replace(/^\s*Orchestrate:\s*/i, '')
-    .replace(/^\s*READ-ONLY\b[^.:]{0,90}[.:]\s+/i, '')
-    .replace(/^(Do not (edit|create|delete|run)[^.]*\.\s*)+/i, '')
-    .replace(/^Today is [\d-]+\.\s*/i, '')
-    .replace(/^1\)\s*/, '')
+    .replace(/\s*\(Read-only: inspect and report, change no file\.?\)\s*$/i, '')
     .replace(/\s+/g, ' ')
-    .trim() || text.trim()
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean
+    .trim()
+  clean = clean.replace(/https?:\/\/(?:www\.)?([^\s/),]+)[^\s),]*/g, '$1').replace(/(^|[\s(])~?(?:\/[\w.@-]+)+\/([\w.@-]+)/g, '$1$2')
+  // Standing rules and preparations come first in many orders: the title is the first thing it really asks for
+  const asks = clean.split(/(?<=[.;])\s+(?=[A-Z0-9¿])|(?<=^READ-ONLY[^.:]{0,20}:)\s+/i).map(x => x.replace(/^\d\)\s*/, '').replace(/[.;:]+$/, '').trim()).filter(Boolean)
+  const rule = /^(read-?only( (audit|research|synthesis|re-audit( after fixes)?))?$|do not\b|don't\b|never\b|today is\b|you (are|receive|may)\b|act as\b|return the\b)/i
+  const setup = /^(use (a|the|only)\b|send a\b|first read\b|take the (findings|deliveries)\b|scope\b|files in scope\b|profile\b|step \d)/i
+  let name = asks.find(x => !rule.test(x) && !setup.test(x) && !/^read\b.*\bin full\b|^read in full\b/i.test(x) && x.length > 8) ?? asks.find(x => !rule.test(x)) ?? clean
+  if (name.length > max) name = name.replace(/\s*\([^()]*\)/g, '')
+  const colon = name.indexOf(': ')
+  if (colon > 24 && name.length > max) name = name.slice(0, colon)
+  name = name.replace(/^READ-ONLY\s+(?=[a-z])/i, '').trim() || text.trim()
+  name = name[0].toUpperCase() + name.slice(1)
+  return name.length > max ? `${name.slice(0, max - 1).replace(/[\s,]+\S*$/, '')}…` : name
 }
+
+/** The name a person gave it, or the one its text gives. */
+export const titleOf = (task: { text: string; title?: string | null }, max = 92) => (task.title ? (task.title.length > max ? `${task.title.slice(0, max - 1)}…` : task.title) : taskTitle(task.text, max))
 
 /** First meaningful sentences of a delivery, without markdown noise. */
 export function digest(result: string | null | undefined, max = 320): string {

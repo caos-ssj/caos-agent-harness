@@ -13,7 +13,8 @@ import { activeSeats, toAgent } from './seats'
 import { ANALYSIS_TABLE_POS, COMPUTE_CORE_POS, DATA_WALL_POS, DIRECTOR_DESK_POS } from './LabLayout'
 import { createDies, createMemory, createOffice, type OpenDelivery } from './LivingOffice'
 import { createLock, lockReading } from './LivingRun'
-import { createLongTable, createOrchestration } from './LivingTable'
+import { createLongTable, createRoute } from './LivingTable'
+import { routeOf } from './route'
 import { createFloor } from './LivingFloor'
 import { createCalibration, createIntegrity, createTrust } from './LivingTest'
 import { createWallRibbon } from './MachinesReview'
@@ -656,6 +657,10 @@ export interface LabInstallationsUpdate {
   screenDetail: boolean
   runs: OfficeOrchestration[]
   draftPlan: OrchestrationPlan | null
+  /** Plans that ended and wait for a decision. */
+  finished: readonly OfficeOrchestration[]
+  /** An empty instrument shows an example that says so. Never in the public view. */
+  examples: boolean
   deliveryCount: number
   localServers: LocalServerState[]
   novaInArchive: boolean
@@ -670,6 +675,9 @@ export interface LabInstallationsRig {
   tvScreenMesh: T.Mesh
   trayHitMesh: T.Mesh
   whiteboardHitMesh: T.Mesh
+  globeHitMesh: T.Mesh
+  /** The part of the plan nearest to a point of the screen. */
+  pickPart: (camera: T.Camera, px: number, py: number, width: number, height: number) => string | null
   mutationHitMesh: T.Mesh
   oscilloscopeHitMesh: T.Mesh
   archiveHitMesh: T.Mesh
@@ -697,7 +705,7 @@ export function createLabInstallations(
   const integrity = createIntegrity(props, room.mutationBayAnchor, 0, sharedMats)
   const trust = createTrust(props, room.oscilloscopeAnchor, 0, sharedMats)
   const office = createOffice(props, DIRECTOR_DESK_POS, sharedMats)
-  const orchestration = createOrchestration(props)
+  const orchestration = createRoute(props)
   const memory = createMemory(props, room.traceArchiveAnchor, sharedMats)
   const dies = createDies(props, room.localRoomAnchor, sharedMats)
   const lock = createLock(props, new T.Vector3(...COMPUTE_CORE_POS), sharedMats)
@@ -718,6 +726,8 @@ export function createLabInstallations(
     tvScreenMesh: tv.screenMesh,
     trayHitMesh: office.hitMesh,
     whiteboardHitMesh: orchestration.hitMesh,
+    globeHitMesh: orchestration.globeHit,
+    pickPart: orchestration.pick,
     mutationHitMesh: integrity.hitMesh,
     oscilloscopeHitMesh: trust.hitMesh,
     archiveHitMesh: memory.hitMesh,
@@ -739,17 +749,17 @@ export function createLabInstallations(
       flights.update(input.elapsed, input.tasks, input.runningIds, input.stalledIds, input.simVista, input.reducedMotion)
       landingPulse.update(input.elapsed, input.simVista, input.reducedMotion)
       integrity.update(input.elapsed, input.lab, input.reducedMotion)
-      trust.update(input.elapsed, input.lab, input.reducedMotion)
+      trust.update(input.elapsed, input.lab, input.examples, input.reducedMotion)
       const run = input.runs[0]
       office.update(input.elapsed, {
         inbox: input.inbox, needsYou: input.tv.review, running: input.tv.running, queued: input.tv.pending, lab: input.lab, open: input.openDelivery,
         plan: run ? { done: run.subtasks.filter(x => x.state === 'delivered').length, all: run.subtasks.length } : null,
       }, input.reducedMotion)
-      orchestration.update(input.elapsed, input.runs, input.draftPlan, input.tasks, input.runningIds, input.tv.pending === null, input.reducedMotion)
+      orchestration.update(input.elapsed, routeOf(input.runs, input.finished, input.draftPlan, input.tasks, input.examples), input.tv.pending === null, input.reducedMotion)
       memory.update(input.tasks, input.traceCount, input.novaInArchive, input.elapsed, input.reducedMotion)
       dies.update(input.localServers, input.elapsed, input.reducedMotion, input.simVista !== null && input.simVista !== 'live')
-      lock.update(input.elapsed, lockReading(input.tasks, input.runningIds, input.tv.pending, input.overview), input.overview === null, input.reducedMotion)
-      calibration.update(input.elapsed, input.tasks, input.reducedMotion)
+      lock.update(input.elapsed, lockReading(input.tasks, input.runningIds, input.tv.pending, input.overview), input.overview === null, input.examples, input.reducedMotion)
+      calibration.update(input.elapsed, input.tasks, input.examples, input.reducedMotion)
       wall.update(input.elapsed, { events: input.events, review: input.tv.review, reducedMotion: input.reducedMotion }, input.quality.tvUpdateSec)
       table.update(input.elapsed, input.poses, activeSeats(), input.tasks, input.runningIds, input.reducedMotion)
       steam.update(input.elapsed, input.reducedMotion)

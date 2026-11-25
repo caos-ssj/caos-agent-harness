@@ -252,7 +252,7 @@ export function makeBrain(parent: T.Group) {
   const group = new T.Group()
   group.userData.dynamic = true
   group.position.set(...brainReserve)
-  group.scale.setScalar(.56)   // the kernel of the globe
+  group.scale.setScalar(.72)
   parent.add(group)
 
   const clock = { value: 0 }
@@ -563,6 +563,7 @@ export function makeBrain(parent: T.Group) {
   fibres.frustumCulled = false
   fibres.userData.dynamic = true
   fibres.renderOrder = 7
+  fibres.visible = false   // the route says who does what
   parent.add(fibres)
 
   function buildFibres(): T.BufferGeometry {

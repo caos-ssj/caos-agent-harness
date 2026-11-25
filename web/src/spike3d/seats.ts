@@ -150,7 +150,7 @@ const overrides: Partial<typeof raw> = {
   getOfficeOrchestration: async () => {
     const r = await raw.getOfficeOrchestration()
     await seated()
-    return { ...r, runs: r.runs.map(seatRun) }
+    return { ...r, runs: r.runs.map(seatRun), ...(r.finished ? { finished: r.finished.map(seatRun) } : {}) }
   },
   getActivity: async (...args: Parameters<typeof raw.getActivity>) => {
     const r = await raw.getActivity(...args)
@@ -169,6 +169,7 @@ const overrides: Partial<typeof raw> = {
   },
   planOrchestration: async (data: Parameters<typeof raw.planOrchestration>[0]) =>
     renamePlan(await raw.planOrchestration({ ...data, ...('orchestrator' in data && data.orchestrator ? { orchestrator: toAgent(data.orchestrator) } : {}) }), toSeat),
+  retrySubtask: (run, part, agent) => raw.retrySubtask(run, part, agent ? toAgent(agent) : undefined),
   launchOrchestration: async (session, p, ...rest) => {
     const out = await raw.launchOrchestration(session, renamePlan(p, toAgent), ...rest)
     return { ...out, plan: renamePlan(out.plan, toSeat) }

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import type { OfficeLab, SkillEvidence, Task } from '../api'
 import { cast, type Queue } from './Cast'
-import { agentName, tally, trials } from './labData'
+import { agentName, tally, trials, type Trial } from './labData'
 import { CYAN, DIM, MINT, RED, VIOLET, bell, code, livingKit, noise, eyebrow, plate, reseed, ringShape, sans } from './Living'
 import { TOOL } from './names'
 import type { MachineMaterials } from './Machines'
@@ -13,6 +13,10 @@ const PER_COLUMN = 900
 
 /** The pairs with most decided deliveries first; nothing decided is still shown, as dust. */
 export const trustRows = (lab: OfficeLab | null): SkillEvidence[] => (lab?.trust ?? []).slice(0, COLUMNS)
+
+/** What the columns will look like, for a board where nothing has been decided. Its title says it is an example. */
+const EXAMPLE_ROWS: SkillEvidence[] = ([['claude', '', 22, .91, .72, .97], ['opencode', '', 14, .71, .45, .88], ['codex', '', 5, .80, .38, .96]] as const)
+  .map(([agent, skill, decided, rate, lower, upper]) => ({ agent, skill, decided, rate, lower, upper, first_pass: Math.round(decided * rate), redos: 0, open: 0, median_seconds: null }))
 
 /** Tall: accepted at the first attempt. Narrow: there is enough sample. Scattered: nobody knows yet. */
 export function createTrust(parent: T.Group, anchor: T.Vector3, yaw: number, shared: MachineMaterials) {
@@ -41,7 +45,7 @@ export function createTrust(parent: T.Group, anchor: T.Vector3, yaw: number, sha
   const cores = kit.instances(new T.CylinderGeometry(.004, .010, 1, 8).translate(0, .5, 0), new T.MeshBasicMaterial({ toneMapped: false }), COLUMNS)
   const halos = kit.instances(ringShape(1, .045), new T.MeshBasicMaterial({ toneMapped: false }), COLUMNS * 2)
   const labels = kit.labels(Array.from({ length: COLUMNS }, () => ({ at: [0, .27, 1.0] as [number, number, number], width: .60, ratio: .72, min: .028 })), 384)
-  const title = kit.labels([{ at: [0, 2.82, 0], width: 1.5, ratio: .30, min: .060 }], 768)
+  const title = kit.labels([{ at: [0, 2.82, 0], width: 1.5, ratio: .30, min: .056, cut: .34, far: 15 }], 768)
   const hitMesh = kit.hit('caos-oscilloscope-hit', [4.6, 2.6, 1.2], [0, 1.3, 0])
   const dummy = new T.Object3D()
   const tint = new T.Color()
@@ -49,10 +53,12 @@ export function createTrust(parent: T.Group, anchor: T.Vector3, yaw: number, sha
   const shown = new Array<number>(COLUMNS).fill(0)
   return {
     hitMesh,
-    update(elapsed: number, lab: OfficeLab | null, reducedMotion: boolean) {
+    update(elapsed: number, lab: OfficeLab | null, examples: boolean, reducedMotion: boolean) {
       kit.clock.value = reducedMotion ? 12 : elapsed
-      const rows = trustRows(lab)
-      const sig = JSON.stringify([lab === null, rows])
+      const real = trustRows(lab)
+      const ghost = examples && lab !== null && !real.some(r => r.decided > 0)
+      const rows = ghost ? EXAMPLE_ROWS : real
+      const sig = JSON.stringify([lab === null, ghost, rows])
       const changed = sig !== signature
       if (changed) {
         signature = sig
@@ -65,7 +71,7 @@ export function createTrust(parent: T.Group, anchor: T.Vector3, yaw: number, sha
           on.value[i] = !r ? 0 : r.decided ? 1 : .2
           rate.value[i] = r?.decided ? r.rate : 0
           spread.value[i] = r?.decided ? Math.min(1, (r.upper - r.lower) / 2 * 1.6) : .5
-          hue.value[i].set(color)
+          hue.value[i].set(color).multiplyScalar(ghost ? .45 : 1)
           labels.move(i, x, .27, 1.0)
           labels.set(i, r ? `${r.agent}|${r.skill}|${r.decided}|${r.rate}|${color}` : '', r ? (c, w, h) => {
             plate(c, w, h, color, .95)
@@ -83,13 +89,13 @@ export function createTrust(parent: T.Group, anchor: T.Vector3, yaw: number, sha
         }
         title.set(0, sig, (c, w, h) => {
           plate(c, w, h, MINT, .86)
-          eyebrow(c, TOOL.osciloscopio.name.toUpperCase(), w / 2, 62, MINT, 38)
+          eyebrow(c, `${ghost ? 'EXAMPLE · ' : ''}${TOOL.osciloscopio.name.toUpperCase()}`, w / 2, 62, ghost ? '#8FA5BA' : MINT, 38)
           c.fillStyle = '#F2F8FF'
           c.font = sans(600, 68)
           c.fillText('First-try acceptance', w / 2, 136, w - 40)
           c.fillStyle = '#B4C8DA'
           c.font = sans(500, 42)
-          c.fillText(lab === null ? 'not read' : !rows.some(r => r.decided) ? 'nothing decided yet' : 'narrow column, enough sample', w / 2, 194, w - 40)
+          c.fillText(lab === null ? 'not read' : ghost ? 'decide deliveries to see yours' : !rows.some(r => r.decided) ? 'nothing decided yet' : 'tall: accepted · narrow: enough sample', w / 2, 194, w - 40)
         })
       }
       let moving = changed
@@ -137,6 +143,12 @@ export function runStage(task: Task | undefined): { reach: number; off: boolean;
   if (task.status === 'sending') return { reach: .62, off: false, live: true }
   return { reach: .16, off: false, live: false }
 }
+
+/** Five runs a side, for a board with no comparison. Its labels say it is an example. */
+const EXAMPLE_TRIAL: Trial = (() => {
+  const run = (queue: string, state: Task['state'], id: number) => ({ id, text: '', queue, agent: queue, state, status: 'sent', skill: null, review: state, delivered: true }) as unknown as Task
+  return { prompt: 'Example: explain the retry policy', a: [1, 1, 1, 1, 0].map((k, i) => run('claude', k ? 'ok' : 'redo', -1 - i)), b: [1, 0, 1, 0, 0].map((k, i) => run('haiku', k ? 'ok' : 'redo', -11 - i)) }
+})()
 
 /** Threads leave one task. Those accepted braid into their answer; a returned one breaks away in red. */
 export function createCalibration(parent: T.Group, at: readonly [number, number, number], shared: MachineMaterials) {
@@ -204,9 +216,11 @@ export function createCalibration(parent: T.Group, at: readonly [number, number,
   const hitMesh = kit.hit('caos-analysis-table-hit', [3.0, 2.4, 1.4], [0, 1.2, 0])
   return {
     hitMesh,
-    update(elapsed: number, tasks: readonly Task[], reducedMotion: boolean) {
+    update(elapsed: number, tasks: readonly Task[], examples: boolean, reducedMotion: boolean) {
       kit.clock.value = reducedMotion ? 8 : elapsed
-      const trial = trials(tasks)[0] ?? null
+      const own = trials(tasks)[0] ?? null
+      const ghost = examples && !own
+      const trial = own ?? (ghost ? EXAMPLE_TRIAL : null)
       SIDES.forEach(({ color }, side) => {
         const every = trial ? (side ? trial.b : trial.a) : []
         const runs = every.slice(-RUNS)   // five threads; the figures count every run
@@ -235,11 +249,11 @@ export function createCalibration(parent: T.Group, at: readonly [number, number,
           c.fillText(!runs.length ? 'no trial yet' : judged ? `accepted${all > judged ? `, ${all - judged} open` : ''}` : delivered ? 'delivered' : 'running or queued', w / 2, 228, w - 40)
         })
       })
-      foot.set(0, trial?.prompt ?? 'none', (c, w, h) => {
+      foot.set(0, `${trial?.prompt ?? 'none'}|${ghost}`, (c, w, h) => {
         plate(c, w, h, '#DFF4FF')
         c.fillStyle = '#F2F8FF'
         c.font = sans(600, 54)
-        c.fillText(trial ? 'Same task, blind' : 'No trial yet', w / 2, 122)
+        c.fillText(ghost ? 'Example' : trial ? 'Same task, same rules' : 'No comparison yet', w / 2, 122)
         c.fillStyle = '#B4C8DA'
         c.font = sans(500, 40)
         c.fillText(trial ? trial.prompt : 'compare two agents', w / 2, 178, w - 40)

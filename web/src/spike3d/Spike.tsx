@@ -19,7 +19,7 @@ import { detectHandoffPairs, participantsFor, type HandoffPair } from './Meeting
 import { localClock, phaseLabel, type DayPhase } from './Period'
 import type { QualityLevel, QualityStatus } from './Quality'
 import { createScene } from './Scene'
-import { ArchiveConsole, LocalConsole, MatchConsole, StalledConsole, TrayConsole } from './WorkConsoles'
+import { ArchiveConsole, LocalConsole, MatchConsole, TrayConsole } from './WorkConsoles'
 import { AgentCard } from './AgentCard'
 import { EMPTY_PLAN, PlanConsole, planProblems } from './PlanConsole'
 import { useKept } from './kept'
@@ -29,11 +29,16 @@ import { createRecorder, FORMATS, type Format } from './Recorder'
 import { SettingsMenu, type Ambience } from './SettingsMenu'
 import { delegationHistory, stalledTasks } from './labData'
 import type { OpenDelivery } from './LivingOffice'
-import { BrainConsole, EXPLAIN, EquipmentBar, Explainer, MutationConsole, TimelineConsole } from './InstrumentConsole'
+import { BrainConsole, EquipmentBar, GroupTabs, MutationConsole, TimelineConsole } from './InstrumentConsole'
+import { PartActions, type PartHandlers } from './RouteView'
+import { StalledList } from './Stalled'
+import { TaskPanel } from './TaskPanel'
+import { chime } from './Sound'
+import { routeOf } from './route'
 import { CommandBar, type Ask } from './CommandBar'
-import { TOOL, zoneOf, type ToolId } from './names'
+import { TOOL, groupOf, zoneOf, type ToolId } from './names'
 import { LockConsole } from './LockConsole'
-import { Keys } from './Panel'
+import { Guide, Keys } from './Panel'
 import { TrustConsole } from './TrustConsole'
 import type { FramePerformance } from './Performance'
 import { activeSeats, api, extraAgents, seatOptions, simulateSeats } from './seats'
@@ -45,7 +50,7 @@ export { choosePose } from './Cast'
 /** Sources that watch the agents' terminals; with one of them, no signal really means nobody is there. */
 const MONITORS = new Set(['Herdr', 'agent-board'])
 
-type Panel = 'agent' | 'delivery' | 'trace' | 'review' | 'tray' | 'whiteboard' | 'instrument' | 'stalled'
+type Panel = 'agent' | 'trace' | 'review' | 'tray' | 'whiteboard' | 'instrument' | 'stalled'
 
 const INSTRUMENT_PRESET_MAP: Record<LabInstrumentId, CameraPreset> = {
   mutacion: 'mutacion',
@@ -153,8 +158,7 @@ const SIM_DRAFT_PLAN: OrchestrationPlan = {
 
 const panelTitle: Record<Panel, string> = {
   agent: 'Agent card',
-  delivery: 'Delivery',
-  trace: 'Trace',
+  trace: 'Task',
   review: 'To review',
   tray: TOOL.tray.name,
   whiteboard: TOOL.whiteboard.name,
@@ -242,6 +246,14 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   const requestVersion = useRef(0)
   const readTurn = useRef(0)
   const [ask, setAsk] = useState<Ask | null>(null)
+  const [finished, setFinished] = useState<OfficeOrchestration[]>([])
+  /** The part of the plan touched in the room, and where. */
+  const [node, setNode] = useState<{ part: string; x: number; y: number } | null>(null)
+  const [guide, setGuide] = useState(false)
+  const [rail, setRail] = useKept('carril', true)
+  const nodeRef = useRef(node)
+  nodeRef.current = node
+  const deliveredRef = useRef<Set<number> | null>(null)
   const knownTaskIdsRef = useRef<Set<number> | null>(null)
   const knownLandedTipRef = useRef<string | null | undefined>(undefined)
 
@@ -309,8 +321,13 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   }
   function openTray(id: number | null = null) {
     if (id !== null) setSelectedTrayId(id)
-    setWide(reviewTasks.length > 0)
+    setWide(false)
     openPanel('tray', 'bandeja')
+  }
+  function openTool(id: ToolId) {
+    if (id === 'whiteboard') openPanel('whiteboard', 'pizarra')
+    else if (id === 'tray') openTray()
+    else openInstrument(id)
   }
   function openInstrument(id: LabInstrumentId) {
     setActiveInstrument(id)
@@ -420,8 +437,9 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         onTray: () => {
           openTrayRef.current()
         },
-        onWhiteboard: () => {
-          openPanel('whiteboard', 'pizarra')
+        onWhiteboard: (part, x, y) => {
+          if (part) setNode({ part, x, y })
+          else openPanel('whiteboard', 'pizarra')
         },
         onInstrument: inst => {
           if (publicRef.current) return
@@ -498,6 +516,10 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         setEverOnline(true)
         const nextBoard = board.value
         setData(nextBoard)
+        // A quiet note when something arrives, never for what was already there
+        const arrived = new Set(nextBoard.tasks.filter(t => t.delivered).map(t => t.id))
+        if (deliveredRef.current && [...arrived].some(id => !deliveredRef.current!.has(id))) chime('arrived')
+        deliveredRef.current = arrived
         // Real event effect #1: detect newly created tasks after initial snapshot
         if (knownTaskIdsRef.current === null) {
           knownTaskIdsRef.current = new Set(nextBoard.tasks.map(t => t.id))
@@ -523,6 +545,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         } else if (tip && tip !== knownLandedTipRef.current) {
           knownLandedTipRef.current = tip
           scene.current?.triggerChangeLanded()
+          chime('saved')
         }
       }
       if (provRes.status === 'fulfilled') setProviders(provRes.value)
@@ -530,7 +553,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     async function loadMeetings() {
       const next = await api.getOfficeOrchestration().catch(() => null)
       // A failed reading keeps the plans on screen: they did not stop because of it
-      if (alive && next) setRuns(next.runs ?? [])
+      if (alive && next) { setRuns(next.runs ?? []); setFinished(next.finished ?? []) }
     }
 
     reload.current = () => Promise.all([load(), loadMeetings()])
@@ -581,6 +604,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   // The room and its consoles always read the same events
   const roomEvents = shownEvents.length > 0 || !simMode ? shownEvents : SIM_EVENTS
   const shownRuns = useMemo(() => (publicView && runs ? publicRuns(runs) : runs), [publicView, runs])
+  const shownFinished = useMemo(() => (simMode ? [] : publicView ? publicRuns(finished) : finished), [simMode, publicView, finished])
   const byRunning = useMemo(() => new Set(data?.running_tasks ?? []), [data?.running_tasks])
   /** What runs: the tasks the engine reports and the subtasks of a plan in progress. One figure for the scene and every console. */
   const runningIds = useMemo(() => {
@@ -588,6 +612,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     for (const run of runs ?? []) for (const sub of run.subtasks) if (sub.state === 'running' && sub.task_id !== null) out.add(sub.task_id)
     return out
   }, [data?.running_tasks, runs])
+  /** Waiting for an agent. What waits for a person is not in a queue. */
+  const queuedCount = data ? data.summary?.runnable ?? tasks.filter(t => t.status === 'pending' && t.state !== 'person').length : 0
   const runningFor = (queue: Queue) => tasks.find(t => t.queue === queue && byRunning.has(t.id))
   const participants = participantsFor(runs ?? [])
 
@@ -599,6 +625,10 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   const offline = lostAt !== null && !simMode
   // One reason, used by every control that writes
   const writeBlock = simMode ? 'Simulated mode: nothing is sent.' : offline ? 'No connection to the engine: nothing can be sent.' : null
+  /** An engine older than this page lacks things the page offers: they are switched off and said, not left to fail. */
+  const engine = data?.engine ?? null
+  const lacks = (feature: string) => (simMode || !data || engine?.features.includes(feature) ? null : 'This engine is older than the lab: restart it to use this.')
+  const block = (feature: string) => writeBlock ?? lacks(feature)
   simulateSeats(simMode)
   const seats = activeSeats()
   const agentNames = useMemo(() => new Set((data?.agents ?? []).map(a => a.name)), [data?.agents])
@@ -639,7 +669,10 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
           && !tasks.some(t => (t.agent ?? t.queue) === queue && t.status === 'sending' && !stalledIds.has(t.id))
           && !(runs ?? []).some(run => run.orchestrator === queue || run.subtasks.some(sub => sub.agent === queue && sub.state === 'running'))
         const status = onlyStalled ? (reviewTasks.some(t => t.queue === queue) ? 'te_necesita' : 'libre') : signal?.status
-        const pose = choosePose(status, runningFor(queue)?.research === true)
+        // Amber is for who is stopped waiting for an answer. Deliveries to decide are counted elsewhere and stop nobody.
+        const onlyDeliveries = status === 'te_necesita' && /entregas por decidir/.test(signal?.source ?? '') && !/blocked|bloque/i.test(signal?.source ?? '')
+        const pose = queue === 'person' ? (tasks.some(t => t.state === 'person') ? 'attention' : choosePose(status === 'te_necesita' ? 'libre' : status, false))
+          : choosePose(onlyDeliveries || onlyStalled && status === 'te_necesita' ? 'libre' : status, runningFor(queue)?.research === true)
         map[queue] = { pose: pose === 'absent' && ready.has(queue) ? 'idle' : pose, since: signal?.since ?? null }
       }
     }
@@ -717,7 +750,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       orchestrationCount: runs?.length ?? (simMode ? 0 : null),
       people: effectivePeople,
       review: data?.summary?.needs_you ?? (simMode ? 1 : null),
-      pending: data ? data.stats.by_status.pending ?? 0 : simMode ? 2 : null,
+      pending: data ? queuedCount : simMode ? 2 : null,
       running: data ? running.size : simMode ? 3 : null,
       lastEvent: presence?.transitions?.length
         ? Math.max(...presence.transitions.map(e => e.at))
@@ -736,6 +769,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       handoffPair: activeHandoff,
       runs: shownRuns ?? [],
       draftPlan: draftPlan.subtasks.length && !publicView ? draftPlan : null,
+      finished: shownFinished,
       deliveryCount,
       localServers,
       traceCount,
@@ -759,6 +793,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     lab,
     activeHandoff,
     draftPlan,
+    shownFinished,
     reviewTasks,
     openDelivery,
     overview,
@@ -845,6 +880,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (nodeRef.current) { setNode(null); return }
         closeRef.current()
         return
       }
@@ -901,6 +937,20 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     }
   }
 
+  const tool: ToolId | null = panel === 'instrument' ? activeInstrument : panel === 'whiteboard' || panel === 'tray' ? panel : null
+  useEffect(() => { setGuide(false) }, [tool])
+  /** The plan on the table, as the room shows it. The draft is shown by its own editor. */
+  const route = useMemo(() => routeOf(simMode ? [] : shownRuns ?? [], shownFinished, null, simMode ? [] : tasks, false), [simMode, shownRuns, shownFinished, tasks])
+  const parts: PartHandlers = {
+    blocked: block('plan-edit'),
+    agents: seatOptions(agentNames),
+    taskOf: id => [...(shownRuns ?? []), ...shownFinished].flatMap(r => r.subtasks).find(x => x.id === id)?.task_id ?? (/^t\d+$/.test(id) ? Number(id.slice(1)) : null),
+    onTask: id => { setNode(null); void showTask(id) },
+    onStop: async id => { await api.cancelSubtask(route.id!, id); await reload.current() },
+    onAgain: async (id, to) => { await api.retrySubtask(route.id!, id, to); await reload.current() },
+  }
+  const touched = node ? route.nodes.find(n => n.id === node.part) ?? null : null
+  const closeStalled = async (id: number, how: 'retry' | 'fail' | 'discard') => { await api.closeStalled(id, how); await refreshBoard() }
   /** Another console asks for work: the command bar opens with it, and nothing starts until it is confirmed there. */
   const askFor = (what: Omit<Ask, 'n'>) => setAsk(prev => ({ ...what, n: (prev?.n ?? 0) + 1 }))
   /** After an action everything that may have changed is read again, and an older reading in flight is ignored. */
@@ -910,7 +960,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     void reload.current()
   }
 
-  async function showTask(id: number | undefined, kind: 'delivery' | 'trace') {
+  async function showTask(id: number | undefined, kind: 'trace' = 'trace') {
     const version = ++requestVersion.current
     setPanel(kind)
     setDetail(null)
@@ -951,7 +1001,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     try {
       const session = await api.createSession({ title: draftPlan.goal.slice(0, 64), mode: 'orchestrate' })
       await api.launchOrchestration(session.id, { ...draftPlan, source: 'edited' }, false)
-      setPlanSaid({ ok: true, text: 'Plan launched. It is on the globe, over the table.' })
+      setPlanSaid({ ok: true, text: 'Plan launched. Follow it on the route, over the table.' })
       // What was launched is on the board now: the draft must not be launched twice
       setDraftPlan(EMPTY_PLAN)
       panelRef.current?.scrollTo?.({ top: 0 })
@@ -1156,10 +1206,22 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         {!publicView && <EquipmentBar
           active={panel === 'instrument' ? activeInstrument : panel === 'whiteboard' || panel === 'tray' ? panel : null}
           review={data?.summary?.needs_you ?? null}
-          onPick={openInstrument}
-          onPlan={() => openPanel('whiteboard', 'pizarra')}
-          onTray={() => openTray()}
+          onPick={openTool}
         />}
+
+        {node && touched && !publicView && (
+          <div className="lab-node" role="dialog" aria-label={touched.title} data-testid="part-card" style={{ left: node.x, top: node.y, ['--hue' as string]: cast[touched.agent as Queue]?.accent ?? '#8fa5ba' }}>
+            <header><strong>{touched.title}</strong><button type="button" aria-label="Close" onClick={() => setNode(null)}>×</button></header>
+            <small>{cast[touched.agent as Queue]?.name ?? touched.agent}</small>
+            <PartActions route={route} node={touched} h={parts} />
+          </div>
+        )}
+
+        {!offline && !simMode && !publicView && data && (!engine || engine.stale) && (
+          <p className="lab-offline lab-old" role="status" data-testid="engine-banner">
+            {engine ? 'The engine on disk is newer than the one running.' : 'This lab is newer than the engine running.'} Some tools are off until it is restarted: <code>caos-harness serve</code>
+          </p>
+        )}
 
         {offline && (
           <p className="lab-offline" role="alert" data-testid="offline-banner">
@@ -1178,36 +1240,32 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
 
         {panel && (
           <aside className="spike-panel" ref={panelRef} tabIndex={-1} aria-label={panelTitle[panel]} data-panel={panel} data-wide={wide}
-            data-zone={zoneOf(panel === 'instrument' ? activeInstrument : panel === 'whiteboard' || panel === 'tray' ? panel : null)}>
-          <div className="spike-panel-tools" data-zone-name={zoneOf(panel === 'instrument' ? activeInstrument : panel === 'whiteboard' || panel === 'tray' ? panel : null)}>
+            data-zone={zoneOf(tool)}>
+          <div className="spike-panel-tools" data-zone-name={zoneOf(tool)}>
+            {tool && <button type="button" aria-label="How it works" title="How it works" aria-pressed={guide} onClick={() => setGuide(v => !v)}>?</button>}
             <button type="button" className="spike-expand" data-testid="panel-expand" aria-pressed={wide} onClick={() => setWide(v => !v)}>
-              {wide ? 'Shrink' : 'Expand'}
+              {wide ? 'Side' : 'Full screen'}
             </button>
             <button type="button" className="spike-close" onClick={closePanel} aria-label="Close">×</button>
           </div>
-          <h2>
-            {panel === 'agent'
-              ? `${cast[agent].name} · ${cast[agent].role}`
-              : panel === 'instrument'
-                ? TOOL[activeInstrument].name
-                : panelTitle[panel]}
-          </h2>
-          {(panel === 'instrument' || panel === 'tray' || panel === 'whiteboard') && <p className="lab-use">{TOOL[panel === 'instrument' ? activeInstrument : panel].use}</p>}
+          <h2>{panel === 'agent' ? `${cast[agent].name} · ${cast[agent].role}` : tool ? groupOf(tool)!.name : panelTitle[panel]}</h2>
+          {tool && <p className="lab-use">{TOOL[tool].use}</p>}
+          {tool && <GroupTabs active={tool} onPick={openTool} />}
+          {tool && <Guide key={tool} id={tool} steps={TOOL[tool].steps} open={guide} onClose={() => setGuide(false)} />}
 
           {/* Live 3D Instrument Diagnostic HUD Drawer (A1) */}
           {panel === 'instrument' && (() => {
             return (
               <div className="spike-tech-sheet" data-testid="instrument-sheet" data-instrument={activeInstrument}>
-                <Explainer {...EXPLAIN[activeInstrument]} />
-
                 {activeInstrument === 'mutacion' && (
-                  <MutationConsole lab={lab} busy={mutVerifying} stamp={mutVerifyStamp} onReload={() => void runLiveMutationVerification()} onAsk={text => askFor({ text })} />
+                  <MutationConsole lab={lab} busy={mutVerifying} stamp={mutVerifyStamp} onReload={() => void runLiveMutationVerification()} onAsk={text => askFor({ text })}
+                    blocked={block('check-run')} onRun={async () => { await api.startCheck(); await reload.current() }} onStop={async () => { await api.stopCheck(); await reload.current() }} />
                 )}
                 {activeInstrument === 'osciloscopio' && (
                   <TrustConsole lab={lab} tasks={reviewTasks} onAsk={target => askFor({ target })} onTray={openTray} onAgent={queue => { setAgent(queue); setPanel('agent') }} onCalibrate={() => openInstrument('mesa-holografica')} />
                 )}
                 {activeInstrument === 'supercomputador' && (
-                  <LockConsole tasks={tasks} running={runningIds} queued={data ? data.stats.by_status.pending ?? 0 : null} overview={overview} blocked={writeBlock}
+                  <LockConsole tasks={tasks} running={runningIds} queued={data ? queuedCount : null} overview={overview} blocked={writeBlock}
                     onChanged={async () => { await Promise.all([refreshBoard(), api.getRunOverview().then(setOverview)]) }} />
                 )}
                 {activeInstrument === 'cerebro' && (
@@ -1216,6 +1274,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                     runs={shownRuns ?? []}
                     links={links}
                     stalled={stalled}
+                    blocked={block('stalled')}
+                    onClose={closeStalled}
                     running={tasks.filter(t => runningIds.has(t.id))}
                     onTask={id => void showTask(id, 'trace')}
                     onAgent={queue => { setAgent(queue); setPanel('agent') }}
@@ -1223,14 +1283,19 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                   />
                 )}
                 {activeInstrument === 'muro-curvo' && (
-                  <TimelineConsole week={simMode && !shownEvents.length ? null : week} events={roomEvents} review={data?.summary?.needs_you ?? null} onTray={() => openTray()} onTask={id => void showTask(id, 'trace')} />
+                  <TimelineConsole tasks={tasks} week={simMode && !shownEvents.length ? null : week} events={roomEvents} review={data?.summary?.needs_you ?? null} onTray={() => openTray()} onTask={id => void showTask(id, 'trace')} />
                 )}
                 {activeInstrument === 'local' && (
                   <LocalConsole blocked={writeBlock} providers={providers} servers={localServers} simulated={simMode || simLocalMode}
-                    onSimulate={() => { if (simMode) { setSimMode(false); setSimLocalMode(false) } else setSimLocalMode(v => !v) }} onAsked={() => scene.current?.triggerTaskCreated('local')} />
+                    onSimulate={() => { if (simMode) { setSimMode(false); setSimLocalMode(false) } else setSimLocalMode(v => !v) }} onAsked={() => scene.current?.triggerTaskCreated('local')}
+                    onStart={async () => {
+                      const why = block('ollama-start')
+                      if (why) return { ok: false, text: why }
+                      try { await api.startOllama(); window.setTimeout(() => void reload.current(), 1500); return { ok: true, text: 'Ollama is starting. Its models appear here in a moment.' } } catch (e) { return { ok: false, text: e instanceof Error && e.message ? e.message : 'The engine did not answer.' } }
+                    }} />
                 )}
                 {activeInstrument === 'mesa-holografica' && (
-                  <MatchConsole tasks={tasks} agents={agentNames} roster={data?.agents ?? []} skills={data?.skills ?? []} stalled={stalledIds} blocked={writeBlock}
+                  <MatchConsole tasks={tasks} agents={agentNames} roster={data?.agents ?? []} skills={data?.skills ?? []} stalled={stalledIds} blocked={block('tasks-run')}
                     prompt={abPrompt} onPrompt={setAbPrompt} onTray={openTray}
                     onLaunched={async pair => { pair.forEach(q => scene.current?.triggerTaskCreated(q)); await refreshBoard() }} />
                 )}
@@ -1257,34 +1322,22 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
           )}
 
           {panel === 'stalled' && (
-            <StalledConsole tasks={stalled} onOpen={task => { setAgent(queues.includes(task.queue as Queue) ? task.queue as Queue : agent); void showTask(task.id, 'trace') }} />
+            <div className="spike-rd-module" data-testid="stalled-console">
+              <p className="lab-digest">These tasks were sent and nothing is running them.</p>
+              <StalledList tasks={stalled} blocked={block('stalled')} onOpen={id => void showTask(id)} onClose={closeStalled} />
+            </div>
           )}
 
           {/* Plan Whiteboard Editable Panel */}
           {panel === 'whiteboard' && (
-            <PlanConsole runs={simMode ? [] : shownRuns ?? []} onTask={id => void showTask(id, 'trace')} plan={draftPlan} onPlan={setDraftPlan} agents={agentNames} skills={data?.skills ?? []} blocked={writeBlock} busy={planBusy} message={planSaid}
+            <PlanConsole runs={simMode ? [] : shownRuns ?? []} finished={shownFinished} route={route} handlers={parts} onCancel={async id => { await api.cancelRun(id); await reload.current() }} onResult={openTray}
+              plan={draftPlan} onPlan={p => { setPlanSaid(null); setDraftPlan(p) }} agents={agentNames} skills={data?.skills ?? []} blocked={writeBlock} busy={planBusy} message={planSaid}
               onPropose={() => void proposePlan()} onLaunch={() => void launchWhiteboardPlan()} />
           )}
 
-          {(panel === 'delivery' || panel === 'trace') && detail && (
-            <>
-              <p className="spike-mono-id">Task #{detail.id}</p>
-              {panel === 'delivery' ? (
-                <pre>{detail.result || 'No delivery available.'}</pre>
-              ) : detail.timeline.length ? (
-                <ol>
-                  {detail.timeline.map(event => (
-                    <li key={event.seq}>
-                      {new Date(event.ts * 1000).toLocaleString('en-US')} · {event.kind} ·{' '}
-                      {event.status}
-                      {event.reason ? ` · ${event.reason}` : ''}
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p>This task has no recorded events yet.</p>
-              )}
-            </>
+          {panel === 'trace' && detail && (
+            <TaskPanel task={detail} blocked={block('title')} onDecide={openTray} onAgain={text => askFor({ text })}
+              onSaved={async () => { setDetail(await api.getTask(detail.id)); await refreshBoard() }} />
           )}
 
           {message && <p role="status">{message}</p>}
@@ -1293,7 +1346,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         )}
       </div>
 
-      {!publicView && <nav className="spike-cast" aria-label="Office desks">
+      {!publicView && <nav className="spike-cast" aria-label="Office desks" data-open={rail}>
+        <button type="button" className="spike-cast-fold" aria-expanded={rail} title={rail ? 'Hide the people' : 'Show the people'} onClick={() => setRail(!rail)}>{rail ? 'Hide people' : 'People'}</button>
         {seats.map(queue => {
           const { pose } = effectivePeople[queue]
           const isHandoff = activeHandoff && (activeHandoff.from === queue || activeHandoff.to === queue)

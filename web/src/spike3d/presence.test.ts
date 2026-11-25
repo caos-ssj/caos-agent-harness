@@ -114,7 +114,7 @@ describe('resolveLocalServers (Sala Local · Ollama)', () => {
       presence: {
         queues: {
           qwen: { status: 'trabajando', source: 'consola en curso', since: null, processes: 1, history: null },
-          llama: { status: 'te_necesita', source: 'entregas por decidir', since: null, processes: 1, history: null },
+          llama: { status: 'te_necesita', source: 'herdr blocked', since: null, processes: 1, history: null },
         },
         herdr: 'sin conexión',
         observed_at: 1,
@@ -132,6 +132,15 @@ describe('resolveLocalServers (Sala Local · Ollama)', () => {
     expect(res[0]).toMatchObject({ name: 'qwen', online: true, working: 1, needsYou: false })
     expect(res[1]).toMatchObject({ name: 'llama', online: true, needsYou: true, statusLabel: 'NEEDS YOU' })
     expect(res[2]).toMatchObject({ name: 'gemma', online: true, working: 1, pending: 1 })
+  })
+
+  it('una entrega por decidir no pone a nadie en ámbar: solo quien espera una respuesta', () => {
+    const at = (source: string) => resolveLocalServers({
+      data: baseData, runs: null, overview: null, simLocalMode: false, providers: null,
+      presence: { queues: { llama: { status: 'te_necesita', source, since: null, processes: 1, history: null } }, herdr: 'sin conexión' } as never,
+    }).find(x => x.name === 'llama')!.needsYou
+    expect(at('herdr · entregas por decidir en el tablero')).toBe(false)
+    expect(at('herdr blocked')).toBe(true)
   })
 
   it('activa simulación aislada en simLocalMode sin inventar te_necesita', () => {

@@ -2,76 +2,12 @@ import { useState, type ReactNode } from 'react'
 import { type ActivityEvent, type LabMutationGroup, type LabMutationItem, type OfficeLab, type OfficeOrchestration, type Task } from '../api'
 import { activeSeats } from './seats'
 import { BRAIN_REGIONS } from './Brain'
-import type { LabInstrumentId } from './Camera'
 import { cast, poses as poseLabel, queues, type FigureState, type Queue } from './Cast'
-import { CHANNELS, CHANNEL_COLOR, CHANNEL_LABEL, EVENT_LABEL, agentName, taskTitle, channelOf, faultName, faultStatus, delegations, eventsPerDay, isWorking, type AgentLink, type BusChannel } from './labData'
-import { TOOL, ZONES, type ToolId } from './names'
+import { CHANNELS, CHANNEL_COLOR, CHANNEL_LABEL, EVENT_LABEL, agentName, taskTitle, titleOf, channelOf, faultName, faultStatus, delegations, eventsPerDay, isWorking, type AgentLink, type BusChannel } from './labData'
+import { TOOL, ZONES, groupOf, type ToolId } from './names'
 import { useKept } from './kept'
-import { Hero } from './Panel'
-
-/** What it is, what goes in, what comes out. One sentence each, no jargon. */
-export const EXPLAIN: Record<LabInstrumentId, { what: string; takes: string; gives: string }> = {
-  mutacion: {
-    what: 'Breaks the code on purpose to check that the tests notice.',
-    takes: 'Faults planted on purpose in the code.',
-    gives: 'Which ones the suite catches and which ones escape.',
-  },
-  local: {
-    what: 'The models that run on this machine, no cloud.',
-    takes: 'Your question and one or two installed models.',
-    gives: 'Their answers with the real time taken.',
-  },
-  osciloscopio: {
-    what: 'Who you can delegate to, and how sure that is.',
-    takes: 'Every delivery you accepted or returned.',
-    gives: 'Acceptance at the first try per agent and expert, with its interval.',
-  },
-  archivo: {
-    what: 'Everything the agents delivered, searchable.',
-    takes: 'The deliveries on the board and your questions.',
-    gives: 'What each agent answered, to read again or compare.',
-  },
-  supercomputador: {
-    what: 'Nothing lands without a blind review and passing tests.',
-    takes: 'The changes agents made in their own worktrees.',
-    gives: 'A checked change on its own branch, that you can undo.',
-  },
-  'mesa-holografica': {
-    what: 'The same task for two agents, several times, judged blind.',
-    takes: 'One task, two agents and how many runs each.',
-    gives: 'Accepted runs per side, and both texts with their differences.',
-  },
-  cerebro: {
-    what: 'The map of who is thinking now. Each region is an agent.',
-    takes: 'Each agent\'s signal and the plans in progress.',
-    gives: 'Who works, who waits and which agents are linked.',
-  },
-  'muro-curvo': {
-    what: 'What happened in the lab, and when.',
-    takes: 'The events of the board.',
-    gives: 'A lane per channel you can filter, and the week day by day.',
-  },
-}
-
-export function Explainer({ what, takes, gives }: { what: string; takes: string; gives: string }) {
-  const [open, setOpen] = useState(() => {
-    try { return localStorage.getItem('lab-explain') === 'si' } catch { return false }
-  })
-  return (
-    <details className="lab-explainer" data-testid="instrument-explainer" open={open}
-      onToggle={e => {
-        const now = e.currentTarget.open
-        setOpen(now)
-        try { localStorage.setItem('lab-explain', now ? 'si' : 'no') } catch { /* private window: keep it for this visit */ }
-      }}>
-      <summary>{what}</summary>
-      <dl>
-        <div><dt>Takes</dt><dd>{takes}</dd></div>
-        <div><dt>Gives</dt><dd>{gives}</dd></div>
-      </dl>
-    </details>
-  )
-}
+import { Example, Hero, More, Now, Proof, Says } from './Panel'
+import { StalledList } from './Stalled'
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="lab-empty">{children}</p>
 
@@ -83,13 +19,26 @@ const GROUP: Record<LabMutationGroup, { label: string; color: string }> = {
   router: { label: 'Router', color: '#A78BFA' },
 }
 
-export function MutationConsole({ lab, busy, stamp, onReload, onAsk }: {
+export function MutationConsole({ lab, busy, stamp, blocked = null, onReload, onAsk, onRun, onStop }: {
   lab: OfficeLab | null
   busy: boolean
   stamp: { ok: boolean; text: string } | null
+  blocked?: string | null
   onReload: () => void
   onAsk?: (text: string) => void
+  onRun?: () => Promise<unknown>
+  onStop?: () => Promise<unknown>
 }) {
+  const check = lab?.check ?? null
+  const [armed, setArmed] = useState(false)
+  const [acting, setActing] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  async function act(run?: () => Promise<unknown>) {
+    if (!run) return
+    setActing(true)
+    setFailed(null)
+    try { await run() } catch (e) { setFailed(e instanceof Error && e.message ? e.message : 'The engine did not answer.') } finally { setActing(false); setArmed(false) }
+  }
   const [filter, setFilter] = useState<'all' | LabMutationGroup>('all')
   const [picked, setPicked] = useState<number | null>(null)
   const items: LabMutationItem[] = lab?.mutation.items ?? []
@@ -97,70 +46,75 @@ export function MutationConsole({ lab, busy, stamp, onReload, onAsk }: {
   // The first thing to look at is what got through
   const selected = items.find(i => i.id === picked) ?? escaped[0] ?? null
   return (
-    <div className="spike-rd-module" data-testid="mutation-inspector">
+    <div className="spike-rd-module lab-frame" data-testid="mutation-inspector">
+      <Says>
       {escaped.length
-        ? <Hero value={escaped.length} tone="bad" label={escaped.length === 1 ? 'planted fault got through' : 'planted faults got through'} sub={`${lab!.mutation.caught} of ${lab!.mutation.total} caught · ${lab!.mutation.source}`} />
+        ? <Hero value={escaped.length} tone="bad" label={escaped.length === 1 ? 'planted fault got through' : 'planted faults got through'} sub={`${lab!.mutation.caught} of ${lab!.mutation.total} caught`} />
         : <Hero value={lab && lab.mutation.total ? lab.mutation.caught : '—'} of={lab && lab.mutation.total ? ` / ${lab.mutation.total}` : undefined} tone={items.length ? 'ok' : undefined}
-            label="planted faults caught" sub={!lab ? 'report not read' : lab.mutation.total > 0 ? lab.mutation.source : 'no report in this project'} />}
-      {escaped.length > 0 && (
-        <ul className="lab-escaped" data-testid="mutation-escaped">
-          {escaped.map(item => (
-            <li key={item.id}>
-              <button type="button" onClick={() => setPicked(item.id)}><b>Escaped</b> {faultName(item.label)}</button>
-            </li>
-          ))}
-        </ul>
-      )}
+            label="planted faults caught" sub={!lab ? 'report not read' : lab.mutation.total > 0 ? 'the tests noticed every one' : 'never checked in this project'} />}
+      </Says>
+      <Now>
+        {check?.running ? (
+          <div className="lab-progress" data-testid="check-running">
+            <p>Checking: {check.done} of {check.total || '…'} faults tried. The lab keeps working meanwhile.</p>
+            <span className="lab-bar"><i style={{ width: `${check.total ? check.done / check.total * 100 : 2}%` }} /></span>
+            <button type="button" onClick={() => void act(onStop)} disabled={acting}>Stop the check</button>
+          </div>
+        ) : armed ? (
+          <div className="lab-confirm" role="alertdialog" aria-label="Confirm">
+            <p>It plants {lab?.mutation.total || 26} faults in copies of the harness and runs the tests for each: 15 to 45 minutes of this machine, no quota. The report is replaced at the end.</p>
+            <button type="button" className="btn-accept" disabled={acting} onClick={() => void act(onRun)}>Start</button>
+            <button type="button" onClick={() => setArmed(false)}>Cancel</button>
+          </div>
+        ) : (
+          <div className="tech-sheet-actions">
+            {selected && selected.status !== 'detectada' && onAsk
+              ? <button type="button" className="btn-accept" data-testid="mutation-ask" onClick={() => onAsk(`Write a test that fails when this fault is planted and passes without it: ${faultName(selected.label)} (${GROUP[selected.group].label}). Do not weaken any existing test.`)}>Ask for a test that catches it</button>
+              : <button type="button" className="btn-accept" disabled={Boolean(blocked)} onClick={() => setArmed(true)}>Check the tests now…</button>}
+            <More>
+              {selected && selected.status !== 'detectada' && <button type="button" disabled={Boolean(blocked)} onClick={() => setArmed(true)}>Check the tests now…</button>}
+              <button type="button" data-testid="mutation-verify-btn" disabled={busy} onClick={onReload}>{busy ? 'Reading…' : 'Read the report again'}</button>
+            </More>
+          </div>
+        )}
+        {blocked && <small className="lab-note">{blocked}</small>}
+        {(failed || check?.error) && <p className="spike-rd-stamp" data-ok={false} role="status">{failed ?? (check!.error === 'stopped' ? 'The check was stopped. The report is the one before.' : `The check ended badly: ${check!.error}.`)}</p>}
+        {stamp && <p className="spike-rd-stamp" data-ok={stamp.ok} data-testid="mutation-verify-status">{stamp.text}</p>}
+      </Now>
+      <Proof>
       {items.length > 0 && <div className="tech-sheet-actions" data-testid="mutation-group-filter">
         <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All ({items.length})</button>
         {(Object.keys(GROUP) as LabMutationGroup[]).map(g => (
-          <button key={g} type="button" aria-pressed={filter === g} onClick={() => setFilter(g)}>
-            {GROUP[g].label} ({lab?.mutation.groups[g] ?? 0})
-          </button>
+          <button key={g} type="button" aria-pressed={filter === g} onClick={() => setFilter(g)}>{GROUP[g].label} ({lab?.mutation.groups[g] ?? 0})</button>
         ))}
       </div>}
       {items.length ? (
         <div className="lab-matrix" data-testid="mutation-matrix-grid" role="group" aria-label="Planted faults">
           {items.map(item => (
-            <button
-              key={item.id}
-              type="button"
-              data-status={item.status}
-              data-dim={filter !== 'all' && filter !== item.group}
-              aria-pressed={selected?.id === item.id}
+            <button key={item.id} type="button" data-status={item.status} data-dim={filter !== 'all' && filter !== item.group} aria-pressed={selected?.id === item.id}
               aria-label={`Fault ${item.id}: ${faultName(item.label)}, ${faultStatus(item.status)}`}
-              style={{ ['--cell' as string]: item.status === 'detectada' ? GROUP[item.group].color : '#F87171' }}
-              onClick={() => setPicked(item.id)}
-            >
+              style={{ ['--cell' as string]: item.status === 'detectada' ? GROUP[item.group].color : '#F87171' }} onClick={() => setPicked(item.id)}>
               {String(item.id).padStart(2, '0')}
             </button>
           ))}
         </div>
-      ) : <Empty>This project has no mutation report.</Empty>}
+      ) : <Example first="Open the harness's own folder and run the check: each cell is one fault."><div className="lab-matrix">{[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => <span key={n} data-bad={n === 4} />)}</div></Example>}
       {selected ? (
         <div className="lab-card" data-testid="mutation-selected-card">
-          <span className="spike-mono-id">#{String(selected.id).padStart(2, '0')} · {GROUP[selected.group].label}</span>
+          <span className="spike-mono-id">Fault {selected.id} · {GROUP[selected.group].label}</span>
           <strong>{faultName(selected.label)}</strong>
           <em data-status={selected.status}>{faultStatus(selected.status)}</em>
-          {selected.status !== 'detectada' && onAsk && (
-            <div className="tech-sheet-actions">
-              <button type="button" className="btn-accept" data-testid="mutation-ask" onClick={() => onAsk(`Write a test that fails when this fault is planted and passes without it: ${faultName(selected.label)} (${GROUP[selected.group].label}). Do not weaken any existing test.`)}>Ask for a test that catches it</button>
-            </div>
-          )}
         </div>
       ) : items.length > 0 && <Empty>Pick a cell to see which fault it planted.</Empty>}
-      <button type="button" data-testid="mutation-verify-btn" disabled={busy} onClick={onReload}>
-        {busy ? 'Reading…' : 'Read the report again'}
-      </button>
-      {stamp && <p className="spike-rd-stamp" data-ok={stamp.ok} data-testid="mutation-verify-status">{stamp.text}</p>}
-      {lab && lab.tests.pytest_count + lab.tests.vitest_count > 0 && <small className="lab-note">{lab.tests.pytest_count} pytest and {lab.tests.vitest_count} vitest tests counted in {lab.tests.source}. This button reads the report; it does not run the suite.</small>}
+      {lab && lab.tests.pytest_count + lab.tests.vitest_count > 0 && <small className="lab-note">{lab.tests.pytest_count} Python tests and {lab.tests.vitest_count} web tests in this project{lab.mutation.source ? `. Report: ${lab.mutation.source}` : ''}.</small>}
+      </Proof>
     </div>
   )
 }
 
 // --- Timeline ----------------------------------------------------------------------------
 
-function Lanes({ events, onTask }: { events: readonly ActivityEvent[]; onTask: (id: number) => void }) {
+function Lanes({ events, names, onTask }: { events: readonly ActivityEvent[]; names: (ev: ActivityEvent) => string; onTask: (id: number) => void }) {
   const [channel, setChannel] = useKept<'ALL' | BusChannel>('osc:canal', 'ALL')
   const sorted = [...events].sort((a, b) => a.ts - b.ts)
   const first = sorted[0]?.ts ?? 0
@@ -204,7 +158,7 @@ function Lanes({ events, onTask }: { events: readonly ActivityEvent[]; onTask: (
           <li key={`${ev.ts}-${i}`}>
             <button type="button" className="lab-line-btn" onClick={() => onTask(ev.task_id)} title="Open this task">
               <small style={{ color: CHANNEL_COLOR[channelOf(ev)] }}>{day(ev.ts)} · {agentName(ev.agent)} · {EVENT_LABEL[ev.kind]} #{ev.task_id}</small>
-              <strong>{taskTitle(ev.text || ev.note, 110)}</strong>
+              <strong>{names(ev)}</strong>
             </button>
           </li>
         ))}
@@ -225,14 +179,16 @@ const REGION_PATH: Record<Queue, { d: string; x: number; y: number }> = {
   pickle: { d: 'M60 168C78 174 94 170 106 174C116 188 130 196 146 200C142 224 96 234 72 212C58 198 56 180 60 168Z', x: 98, y: 208 },
 }
 
-export function BrainConsole({ people, runs, links: history, stalled, running, onTask, onAgent, onFocus }: {
+export function BrainConsole({ people, runs, links: history, stalled, running, blocked = null, onTask, onClose, onAgent, onFocus }: {
   people: Record<Queue, FigureState>
   runs: readonly OfficeOrchestration[]
   links: readonly AgentLink[]
   stalled: readonly Task[]
   /** Tasks being worked on right now. */
   running: readonly Task[]
+  blocked?: string | null
   onTask: (id: number) => void
+  onClose: (id: number, how: 'retry' | 'fail' | 'discard') => Promise<unknown>
   onAgent: (queue: Queue) => void
   onFocus: (queue: Queue) => void
 }) {
@@ -252,18 +208,23 @@ export function BrainConsole({ people, runs, links: history, stalled, running, o
     return `M${p.x} ${p.y - 16}Q${(p.x + q.x) / 2} ${Math.max(4, (p.y + q.y) / 2 - 34 - .5 * Math.abs(p.x - q.x))} ${q.x} ${q.y - 16}`
   }
   return (
-    <div className="spike-rd-module" data-testid="brain-console">
-      <Hero value={working.length} of={` / ${activeSeats().length}`} label="agents working" sub={links.length ? `${links.filter(l => l.state === 'running').length} of ${links.length} delegations running` : 'nobody is delegating now'} />
-      {running.length + stalled.length > 0 && (
+    <div className="spike-rd-module lab-frame" data-testid="brain-console">
+      <Says>
+      <Hero value={working.length} of={` / ${activeSeats().filter(q => q !== 'person').length}`} label="agents working" tone={stalled.length ? 'bad' : undefined}
+        sub={stalled.length ? `${stalled.length} stopped answering` : links.length ? `${links.filter(l => l.state === 'running').length} of ${links.length} delegations running` : 'nobody is delegating now'} />
+      </Says>
+      <Now>
+        {stalled.length + running.length === 0 && <Empty>Everybody is free. Give work from the bar below.</Empty>}
+        {stalled.length > 0 && <StalledList tasks={stalled} blocked={blocked} onOpen={onTask} onClose={onClose} />}
+        {running.length > 0 && (
         <ul className="lab-lines" data-testid="team-now">
           {running.map(t => (
-            <li key={t.id}><button type="button" className="lab-line-btn" onClick={() => onTask(t.id)}><small style={{ color: cast[(t.agent ?? t.queue) as Queue]?.accent }}>{agentName(t.agent ?? t.queue)} · running #{t.id}</small><strong>{taskTitle(t.text, 90)}</strong></button></li>
-          ))}
-          {stalled.map(t => (
-            <li key={t.id} data-bad="true"><button type="button" className="lab-line-btn" onClick={() => onTask(t.id)}><small>{agentName(t.agent ?? t.queue)} · no response #{t.id}</small><strong>{taskTitle(t.text, 90)}</strong></button></li>
+            <li key={t.id}><button type="button" className="lab-line-btn" onClick={() => onTask(t.id)}><small style={{ color: cast[(t.agent ?? t.queue) as Queue]?.accent }}>{agentName(t.agent ?? t.queue)} · working on #{t.id}</small><strong>{titleOf(t, 90)}</strong></button></li>
           ))}
         </ul>
-      )}
+        )}
+      </Now>
+      <Proof title="Who and with whom">
       <svg className="lab-brain" viewBox="24 14 316 240" data-testid="brain-node-map" role="group" aria-label="Brain regions by agent">
         <path d="M146 200C158 214 164 232 160 248L184 248C186 228 182 212 176 202Z" className="lab-stem" />
         {activeSeats().map(q => {
@@ -312,33 +273,41 @@ export function BrainConsole({ people, runs, links: history, stalled, running, o
           ))}
         </ul>
       )}
+      </Proof>
     </div>
   )
 }
 
 type Screen = 'actividad' | 'ritmo'
 
-export function TimelineConsole({ events, week, review, onTray, onTask }: {
+export function TimelineConsole({ events, tasks = [], week, review, onTray, onTask }: {
   events: readonly ActivityEvent[]
+  tasks?: readonly Task[]
   /** Every moment of the last days, when the engine counts them; the listed events stop at sixty. */
   week?: readonly number[] | null
   review: number | null
   onTray: () => void
   onTask: (id: number) => void
 }) {
+  const byId = new Map(tasks.map(t => [t.id, t]))
+  // The feed carries a piece of the text; the task itself carries its name
+  const names = (ev: ActivityEvent) => { const t = byId.get(ev.task_id); return t ? titleOf(t, 110) : taskTitle(ev.text || ev.note, 110) }
   const [screen, setScreen] = useKept<Screen>('muro:vista', 'actividad')
   const perDay = eventsPerDay(week ? week.map(ts => ({ ts })) : events, Date.now() / 1000)
   const top = Math.max(1, ...perDay)
   return (
-    <div className="spike-rd-module" data-testid="timeline-console">
-      <Hero value={review ?? '—'} label={review === 1 ? 'delivery waits for you' : 'deliveries wait for you'} tone={review ? 'needs' : undefined} sub={`${perDay[6]} ${perDay[6] === 1 ? 'event' : 'events'} today`} />
+    <div className="spike-rd-module lab-frame" data-testid="timeline-console">
+      <Says><Hero value={perDay[6]} label={perDay[6] === 1 ? 'event today' : 'events today'} sub={review ? `${review} ${review === 1 ? 'delivery waits' : 'deliveries wait'} for you` : 'nothing waits for you'} /></Says>
+      <Now>
       <div className="tech-sheet-actions">
-        {review ? <button type="button" className="btn-accept" onClick={onTray}>Decide deliveries</button> : null}
         {([['actividad', 'Lanes'], ['ritmo', 'Week']] as const).map(([id, label]) => (
           <button key={id} type="button" aria-pressed={screen === id} onClick={() => setScreen(id)}>{label}</button>
         ))}
+        {review ? <More><button type="button" onClick={onTray}>Decide deliveries</button></More> : null}
       </div>
-      {screen === 'actividad' && <Lanes events={events} onTask={onTask} />}
+      </Now>
+      <Proof title="Events">
+      {screen === 'actividad' && <Lanes events={events} names={names} onTask={onTask} />}
       {screen === 'ritmo' && (
         <svg className="lab-scope" viewBox="0 0 360 150" role="img" aria-label={`Events per day: ${perDay.join(', ')}`}>
           {perDay.map((n, i) => {
@@ -354,35 +323,31 @@ export function TimelineConsole({ events, week, review, onTray, onTask }: {
         </svg>
       )}
       {screen === 'ritmo' && !week && <small className="lab-note">The board exposes its last {events.length} events; earlier days may be missing.</small>}
+      </Proof>
     </div>
   )
 }
 
 // --- Equipment bar -----------------------------------------------------------------------
 
-export function EquipmentBar({ active, review, onPick, onPlan, onTray }: {
+export function EquipmentBar({ active, review, onPick }: {
   active: ToolId | null
   review: number | null
-  onPick: (id: LabInstrumentId) => void
-  onPlan: () => void
-  onTray: () => void
+  onPick: (id: ToolId) => void
 }) {
+  const mine = groupOf(active)
   return (
     <nav className="lab-equipment-bar" data-testid="lab-equipment-bar" aria-label="Lab equipment">
       {ZONES.map(zone => (
-        <section key={zone.id} className="lab-zone" data-zone={zone.id} aria-label={`${zone.name}: ${zone.use}`}>
+        <section key={zone.id} className="lab-zone" data-zone={zone.id} aria-label={zone.name}>
           <header><b>{zone.name}</b></header>
           <div>
-            {zone.items.map(id => {
-              const tool = TOOL[id]
-              return (
-                <button key={id} type="button" aria-pressed={active === id} title={tool.use} data-tool={id}
-                  data-vista={id === 'whiteboard' ? 'pizarra' : id === 'tray' ? 'bandeja' : undefined}
-                  onClick={() => (id === 'whiteboard' ? onPlan() : id === 'tray' ? onTray() : onPick(id))}>
-                  {tool.name}{id === 'tray' && review ? <b>{review}</b> : null}
-                </button>
-              )
-            })}
+            {zone.groups.map(group => (
+              <button key={group.id} type="button" aria-pressed={mine?.id === group.id} title={TOOL[group.tools[0]].use} data-tool={group.id}
+                data-vista={group.id === 'plan' ? 'pizarra' : group.id === 'decide' ? 'bandeja' : undefined} onClick={() => onPick(group.tools[0])}>
+                {group.name}{group.id === 'decide' && review ? <b>{review}</b> : null}
+              </button>
+            ))}
           </div>
         </section>
       ))}
@@ -390,48 +355,13 @@ export function EquipmentBar({ active, review, onPick, onPlan, onTray }: {
   )
 }
 
-// --- Plan board --------------------------------------------------------------------------
-
-export function PlanGraph({ orchestrator, subtasks }: {
-  orchestrator: string
-  subtasks: readonly { id: string; title: string; agent: string; mode: string; depends_on?: readonly string[] }[]
-}) {
-  const byId = new Map(subtasks.map(sub => [sub.id, sub]))
-  const wave = (id: string, seen: readonly string[] = []): number => {
-    const deps = seen.includes(id) ? [] : (byId.get(id)?.depends_on ?? []).filter(d => byId.has(d))
-    return deps.length ? 1 + Math.max(...deps.map(d => wave(d, [...seen, id]))) : 0
-  }
-  const rows = subtasks.map(sub => ({ sub, wave: wave(sub.id) })).sort((a, b) => a.wave - b.wave)
-  const waves = new Set(rows.map(r => r.wave)).size
-  const height = Math.max(90, Math.max(1, rows.length) * 40 + 14)
-  const mid = height / 2
-  const hue = (a: string) => cast[a as Queue]?.accent ?? '#EBD3BB'
-  const y = (i: number) => 27 + i * 40 + (height - 14 - Math.max(1, rows.length) * 40) / 2
-  const row = new Map(rows.map((r, i) => [r.sub.id, i]))
+/** The tools that share a panel. */
+export function GroupTabs({ active, onPick }: { active: ToolId; onPick: (id: ToolId) => void }) {
+  const group = groupOf(active)
+  if (!group || group.tools.length < 2) return null
   return (
-    <svg className="lab-plan" viewBox={`0 0 360 ${height}`} data-testid="plan-graph" role="img"
-      aria-label={`${agentName(orchestrator)} splits ${subtasks.length} subtasks in ${waves} ${waves === 1 ? 'wave' : 'waves'}`}>
-      {rows.map(({ sub, wave: w }, i) => {
-        const x = 156 + Math.min(3, w) * 16
-        const deps = (sub.depends_on ?? []).filter(d => row.has(d))
-        return (
-          <g key={sub.id}>
-            {deps.length
-              ? deps.map(d => {
-                const j = row.get(d)!
-                const px = 156 + Math.min(3, rows[j].wave) * 16
-                return <path key={d} d={`M${px + 6} ${y(j) + 16}V${y(i)}H${x}`} fill="none" stroke={hue(sub.agent)} strokeWidth="2" strokeOpacity=".8" />
-              })
-              : <path d={`M92 ${mid}C130 ${mid} 118 ${y(i)} ${x} ${y(i)}`} fill="none" stroke={hue(sub.agent)} strokeWidth="2" strokeOpacity=".8" />}
-            <rect x={x} y={y(i) - 16} width={356 - x} height="32" rx="6" fill="#0b0e15" stroke={hue(sub.agent)} strokeOpacity=".7" />
-            <text x={x + 10} y={y(i) - 2} fill={hue(sub.agent)} className="lab-plan-agent">{waves > 1 ? `Wave ${w + 1} · ` : ''}{agentName(sub.agent)} · {sub.mode === 'readonly' ? 'read' : 'worktree'}</text>
-            <text x={x + 10} y={y(i) + 11} fill="#dcd8d2">{sub.title.length > 24 - w * 2 ? `${sub.title.slice(0, 23 - w * 2)}…` : sub.title}</text>
-          </g>
-        )
-      })}
-      <circle cx="50" cy={mid} r="36" fill="#0b0e15" stroke={hue(orchestrator)} strokeWidth="2" />
-      <text x="50" y={mid - 1} textAnchor="middle" fill="#edeae5" className="lab-plan-agent">{agentName(orchestrator)}</text>
-      <text x="50" y={mid + 13} textAnchor="middle" fill="#93939f">orchestrates</text>
-    </svg>
+    <div className="lab-tabs" role="tablist" aria-label={group.name}>
+      {group.tools.map(id => <button key={id} type="button" role="tab" aria-selected={active === id} onClick={() => onPick(id)}>{TOOL[id].name}</button>)}
+    </div>
   )
 }

@@ -1,13 +1,14 @@
 import * as T from 'three'
-import type { OfficeOrchestration, OrchestrationPlan, Task } from '../api'
+import type { Task } from '../api'
 import { mergeBakedGeometries } from './Batch'
 import { cast, queues, type Pose, type Queue } from './Cast'
-import { agentName, isWorking, taskTitle } from './labData'
+import { agentName, isWorking, titleOf } from './labData'
 import { consoleCenter } from './LabLayout'
-import { BLUE, CYAN, DIM, MINT, NEEDS, RED, code, eyebrow, livingKit, noise, plate, reseed, sans } from './Living'
+import { BLUE, CYAN, DIM, MINT, NEEDS, RED, eyebrow, livingKit, noise, plate, reseed, sans } from './Living'
 import { TOOL } from './names'
 import { part, type MachineMaterials } from './Machines'
-import { treeNodes, type TreeNode } from './MachinesRun'
+import type { TreeNode } from './MachinesRun'
+import { routeSpots, stateWord, type Route } from './route'
 import { deskTop, keyboardAt } from './Typing'
 
 // --- The table of the agents --------------------------------------------------------------
@@ -128,8 +129,8 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
   channels.position.y = deskTop + .006
   const plates = kit.labels(desks.map(q => {
     const { desk: [x, z], side } = cast[q]
-    return { at: [x - x0 + (side < 0 ? -.28 : .23), deskTop + .56, z - z0 + side * .22] as [number, number, number], width: .62, ratio: .36, min: .022, near: 14 }
-  }), 512)
+    return { at: [x - x0 + (side < 0 ? -.28 : .23), deskTop + .56, z - z0 + side * .22] as [number, number, number], width: .74, ratio: .44, min: .024, near: 16 }
+  }), 560)
   const tint = new T.Color()
   return {
     update(elapsed: number, poses: Record<Queue, Pose>, active: readonly Queue[], tasks: readonly Task[], runningIds: ReadonlySet<number>, reducedMotion: boolean) {
@@ -146,16 +147,19 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
         const mine = tasks.filter(t => (t.agent ?? t.queue) === q)
         const now = mine.find(t => runningIds.has(t.id))
         const next = mine.filter(t => t.status === 'pending').length
-        const skill = now?.skill ?? null
-        plates.set(i, here ? `${cast[q].name}|${now?.id}|${skill}|${next}|${needs}` : '', here ? (c, w, h) => {
-          plate(c, w, h, needs ? NEEDS : cast[q].accent, .84)
+        const first = mine.filter(t => t.status === 'pending').sort((p, q2) => (p.position ?? p.id) - (q2.position ?? q2.id))[0]
+        const what = now ?? first ?? null
+        const line = needs ? 'needs you' : now ? (now.skill ? `working as ${now.skill}` : 'working') : next ? `${next} in its queue` : 'free'
+        plates.set(i, here ? `${cast[q].name}|${what?.id}|${what?.title}|${line}` : '', here ? (c, w, h) => {
+          plate(c, w, h, needs ? NEEDS : cast[q].accent, .90)
           c.textAlign = 'left'
           c.fillStyle = '#F2F8FF'
           c.font = sans(600, 58)
-          c.fillText(cast[q].name, 28, 76, w - 60)
+          c.fillText(cast[q].name, 28, 72, w - 60)
           c.fillStyle = needs ? NEEDS : now ? CYAN : '#B4C8DA'
-          c.font = sans(500, 42)
-          c.fillText(needs ? 'needs you' : now ? `#${now.id}${skill ? ` as ${skill}` : ''}` : next ? `${next} queued` : 'free', 28, 140, w - 50)
+          c.font = sans(500, 40)
+          c.fillText(line, 28, 128, w - 50)
+          if (what) { c.fillStyle = '#DCE8F3'; c.fillText(titleOf(what, 30), 28, 192, w - 50) }
         } : null)
       })
       seams.instanceColor!.needsUpdate = true
@@ -179,158 +183,171 @@ function joinStrips(list: T.BufferGeometry[]): T.BufferGeometry {
   return out
 }
 
-// --- The globe: what is being worked on, out of the well -------------------------------------
+// --- The route: goal, steps, result --------------------------------------------------------
 
 const MAX_NODES = 16
-const STATE: Record<string, string> = { delivered: MINT, running: CYAN, failed: RED, draft: BLUE, queued: '#7E98B4' }
-const R = 1.22
-const CENTRE = 2.08
+const STATE: Record<string, string> = { delivered: MINT, running: CYAN, failed: RED, cancelled: '#8A6A74', draft: BLUE, example: '#6F8AA3', queued: '#7E98B4' }
+const GLOBE = { r: .46, y: 1.22 }
+const LINE_Y = 2.46
+const GOAL_X = -3.55, RESULT_X = 3.55
 
-/** Without a plan the globe holds the loose tasks: what runs and what waits. */
-export function globeNodes(runs: readonly OfficeOrchestration[], draft: OrchestrationPlan | null, tasks: readonly Task[], runningIds: ReadonlySet<number>): { nodes: TreeNode[]; plan: boolean } {
-  const plan = treeNodes(runs, draft)
-  if (plan.length) return { nodes: plan, plan: true }
-  const loose = tasks.filter(t => t.queue !== 'person' && (runningIds.has(t.id) || t.status === 'pending'))
-    .sort((a, b) => Number(runningIds.has(b.id)) - Number(runningIds.has(a.id)) || a.id - b.id)
-  return { plan: false, nodes: loose.map(t => ({ id: `t${t.id}`, title: taskTitle(t.text, 60), agent: t.agent ?? t.queue, state: runningIds.has(t.id) ? 'running' : 'queued', level: runningIds.has(t.id) ? 1 : 0, parents: [] } as TreeNode)) }
-}
-
-/** A wave is a parallel of the globe: the first one south, what depends on it further north. */
-export function globeSpots(nodes: readonly TreeNode[]): Map<string, [number, number, number]> {
-  const levels = Math.max(1, ...nodes.map(n => n.level + 1))
-  const out = new Map<string, [number, number, number]>()
-  for (let l = 0; l < levels; l++) {
-    const row = nodes.filter(n => n.level === l)
-    const lat = levels === 1 ? .10 : -.62 + 1.24 * l / (levels - 1)
-    row.forEach((n, i) => {
-      const lon = (i + .5) / row.length * Math.PI * 2 + l * .7
-      out.set(n.id, [Math.sin(lon) * Math.cos(lat) * R, Math.sin(lat) * R, Math.cos(lon) * Math.cos(lat) * R])
-    })
-  }
-  return out
-}
-
-export function createOrchestration(parent: T.Group) {
+/** Reads from left to right over the table: what is wanted, who does each part and what it waits for, and what came out. The globe in the well fills as parts arrive. */
+export function createRoute(parent: T.Group) {
   reseed(61)
-  const kit = livingKit(parent, 'caos-plan-globe', [consoleCenter[0], 0, consoleCenter[2]])
-  const on = { value: 0 }
-  const sphere = kit.shine(new T.SphereGeometry(R, 64, 40), kit.light({ on }, `
+  const kit = livingKit(parent, 'caos-plan-route', [consoleCenter[0], 0, consoleCenter[2]])
+  const on = { value: 0 }, level = { value: 0 }, tone = { value: new T.Color(CYAN) }
+  const sphere = kit.shine(new T.SphereGeometry(GLOBE.r, 48, 32), kit.light({ on, level, tone }, `
     varying vec3 vP; varying vec3 vN; varying vec3 vV;
     void main() { vP = normalize(position); vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`, `
-    uniform float clock; uniform float on; varying vec3 vP; varying vec3 vN; varying vec3 vV;
+    uniform float clock; uniform float on; uniform float level; uniform vec3 tone; varying vec3 vP; varying vec3 vN; varying vec3 vV;
     float line(float v, float w) { float d = abs(fract(v) - .5); return 1. - smoothstep(0., w * fwidth(v), .5 - d); }
     void main() {
-      float lat = asin(clamp(vP.y, -1., 1.)), lon = atan(vP.x, vP.z) + clock * .05;
-      float rim = pow(max(0., 1. - abs(dot(normalize(vN), normalize(vV)))), 3.);
-      float g = max(line(lat / .2618, 1.3), line(lon / .2618, 1.3) * step(abs(lat), 1.31));
-      float sweep = exp(-pow((fract(clock * .10) * 3.4 - 1.7 - vP.y) * 7., 2.));
-      float front = gl_FrontFacing ? 1. : .35;
-      gl_FragColor = vec4(vec3(.22, .74, 1.) * (rim * .30 + g * (.07 + .10 * on) * front + sweep * (.03 + .10 * on) * front), 1.);
+      float lat = asin(clamp(vP.y, -1., 1.)), lon = atan(vP.x, vP.z) + clock * .15 * on;
+      float rim = pow(max(0., 1. - abs(dot(normalize(vN), normalize(vV)))), 2.4);
+      float g = max(line(lat / .3927, 1.2), line(lon / .3927, 1.2) * step(abs(lat), 1.3));
+      float top = level * 2. - 1., full = smoothstep(top + .03, top - .03, vP.y) * step(.001, level);
+      float edge = exp(-pow((vP.y - top) * 26., 2.)) * step(.001, level) * step(level, .999);
+      gl_FragColor = vec4(tone * (rim * .55 + g * .10 + full * .15 + edge * 1.4), 1.);
     }`), 2)
-  sphere.position.y = CENTRE
-  kit.beam(TABLE.well - .12, .92, CENTRE - R * .72 - deskTop + .06, [0, (deskTop + CENTRE - R * .72) / 2, 0], CYAN, .55)
-  kit.cloud(360, () => ({ p: [0, deskTop, 0], q: [noise(), noise() * 6.283, noise(), .4 + noise() * .6], s: .3 + noise() * .4, c: new T.Color(CYAN) }), `
-    float u = fract(q.x + t * .16 * q.w); float w = mix(.40, .84, u) * sqrt(q.z); p.x += cos(q.y + u * 2.) * w; p.z += sin(q.y + u * 2.) * w; p.y += u * 1.05; al = (.25 + .55 * on) * (1. - u) * smoothstep(0., .08, u);`, 8, { on }, 'uniform float on;')
-  const ball = new T.Group()
-  ball.position.y = CENTRE
-  kit.group.add(ball)
-  const nodes = kit.instances(new T.OctahedronGeometry(.075, 0), new T.MeshBasicMaterial({ toneMapped: false }), MAX_NODES)
-  ball.add(nodes)
-  const links = kit.shine(new T.BufferGeometry(), kit.light({}, `
+  sphere.position.y = GLOBE.y
+  kit.beam(TABLE.well - .16, GLOBE.r, .40, [0, deskTop + .16, 0], CYAN, .5)
+  kit.cloud(160, () => ({ p: [0, deskTop, 0], q: [noise(), noise() * 6.283, noise(), .4 + noise() * .6], s: .3 + noise() * .4, c: new T.Color(CYAN) }), `
+    float u = fract(q.x + t * .16 * q.w); float w = .40 * sqrt(q.z); p.x += cos(q.y + u * 2.) * w; p.z += sin(q.y + u * 2.) * w; p.y += u * .5; al = .7 * on * (1. - u) * smoothstep(0., .08, u);`, 7, { on }, 'uniform float on;')
+  const streams = kit.shine(new T.BufferGeometry(), kit.light({}, `
     attribute vec3 hue; attribute float go; varying vec3 vH; varying float vG; varying vec2 vUv;
     void main() { vUv = uv; vH = hue; vG = go; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`, `
     uniform float clock; varying vec3 vH; varying float vG; varying vec2 vUv;
-    void main() { float p = pow(fract(vUv.x * 1.6 - clock * .55), 8.); gl_FragColor = vec4(vH * (.34 + vG * (.3 + 2.2 * p)), 1.); }`))
-  links.visible = false
-  ball.add(links)
-  const cards = kit.labels(Array.from({ length: MAX_NODES }, () => ({ at: [0, -9, 0] as [number, number, number], width: .58, ratio: .46, min: .030 })), 448)
-  const head = kit.labels([{ at: [0, CENTRE + R + .42, 0], width: 1.5, ratio: .30, min: .052 }], 896)
-  const hitMesh = kit.hit('caos-plan-whiteboard-hit', [R * 1.9, R * 1.9, R * 1.9], [0, CENTRE, 0])
-  const dummy = new T.Object3D(), tint = new T.Color(), q = new T.Vector3()
-  const born = new Map<string, number>()
+    void main() { float p = pow(fract(vUv.x * 1.4 - clock * .55), 8.); gl_FragColor = vec4(vH * (.42 + vG * (.35 + 2.4 * p)), 1.); }`), 5)
+  streams.visible = false
+  const cards = kit.labels(Array.from({ length: MAX_NODES }, () => ({ at: [0, -9, 0] as [number, number, number], width: 1.16, ratio: .40, min: .060 })), 560)
+  const ends = kit.labels([GOAL_X, RESULT_X].map(x => ({ at: [x, LINE_Y, 0] as [number, number, number], width: 1.5, ratio: .56, min: .078 })), 704)
+  const head = kit.labels([{ at: [0, 3.86, 0], width: 1.5, ratio: .30, min: .052, cut: .34, far: 15 }], 896)
+  const hitMesh = kit.hit('caos-plan-whiteboard-hit', [8.6, 2.6, .6], [0, LINE_Y, 0])
+  const globeHit = kit.hit('caos-plan-globe-hit', [.95, .95, .95], [0, GLOBE.y, 0])
   let signature: string | null = null
   let shown: TreeNode[] = []
-  let spots = new Map<string, [number, number, number]>()
+  let spots = new Map<string, [number, number]>()
+  const born = new Map<string, number>()
+  const wrap = (c: CanvasRenderingContext2D, text: string, max: number, lines: number) => {
+    const out: string[] = []
+    let now = ''
+    for (const word of text.split(' ')) {
+      if (c.measureText(`${now} ${word}`).width > max && now) { out.push(now); now = word } else now = now ? `${now} ${word}` : word
+      if (out.length === lines) break
+    }
+    if (out.length < lines && now) out.push(now)
+    else if (out.length === lines) out[lines - 1] = `${out[lines - 1].replace(/.{1,2}$/, '')}…`
+    return out
+  }
+  const node = new T.Vector3()
   return {
-    hitMesh,
-    update(elapsed: number, runs: readonly OfficeOrchestration[], draft: OrchestrationPlan | null, tasks: readonly Task[], runningIds: ReadonlySet<number>, unread: boolean, reducedMotion: boolean) {
-      const t = reducedMotion ? 4 : elapsed
-      kit.clock.value = t
-      const { nodes: all, plan } = globeNodes(runs, draft, tasks, runningIds)
-      const run = runs[0]
-      const sig = JSON.stringify([all, plan, unread, run?.phase, run?.orchestrator, draft?.goal])
+    hitMesh, globeHit,
+    /** The part nearest to a point of the screen, in pixels, or null. */
+    pick(camera: T.Camera, px: number, py: number, width: number, height: number): string | null {
+      let best: string | null = null, near = 95
+      for (const n of shown) {
+        const p = spots.get(n.id)
+        if (!p || n.state === 'example') continue
+        node.set(consoleCenter[0] + p[0], LINE_Y + p[1], consoleCenter[2]).project(camera)
+        const d = Math.hypot(((node.x + 1) / 2 * width - px) / 1.6, (1 - node.y) / 2 * height - py)
+        if (node.z < 1 && d < near) { near = d; best = n.id }
+      }
+      return near < 46 ? best : null
+    },
+    update(elapsed: number, route: Route, unread: boolean, reducedMotion: boolean) {
+      kit.clock.value = reducedMotion ? 4 : elapsed
+      const sig = JSON.stringify([route, unread])
+      level.value += ((route.nodes.length && route.kind !== 'example' ? route.done / route.nodes.length : 0) - level.value) * (reducedMotion ? 1 : .06)
       if (sig !== signature) {
         const first = signature === null
         signature = sig
-        shown = all.slice(0, MAX_NODES)
-        spots = globeSpots(shown)
+        shown = route.nodes.slice(0, MAX_NODES)
+        spots = routeSpots(shown)
+        on.value = route.busy ? 1 : 0
+        tone.value.set(route.failed || (route.kind === 'finished' && !route.done) ? RED : route.kind === 'finished' ? MINT : CYAN)
         for (const id of [...born.keys()]) if (!spots.has(id)) born.delete(id)
-        shown.forEach((n, i) => { if (!born.has(n.id)) born.set(n.id, first || reducedMotion ? -99 : elapsed + i * .14) })
+        shown.forEach((n, i) => { if (!born.has(n.id)) born.set(n.id, first || reducedMotion ? -99 : elapsed + i * .12) })
+        const ghost = route.kind === 'example'
         const tubes: { g: T.BufferGeometry; hue: string; go: number }[] = []
-        for (const n of shown) for (const from of n.parents) {
-          const a = spots.get(from), b = spots.get(n.id)
-          if (!a || !b) continue
-          const va = new T.Vector3(...a), vb = new T.Vector3(...b), points: T.Vector3[] = []
-          for (let k = 0; k <= 20; k++) points.push(va.clone().lerp(vb, k / 20).normalize().multiplyScalar(R * 1.01))
-          tubes.push({ g: new T.TubeGeometry(new T.CatmullRomCurve3(points), 30, .009, 6), hue: STATE[n.state] ?? DIM, go: n.state === 'running' ? 1 : 0 })
+        const at = (id: string) => { const p = spots.get(id)!; return new T.Vector3(p[0], LINE_Y + p[1], 0) }
+        const join = (a: T.Vector3, b: T.Vector3, hue: string, go: number, w = .010) => {
+          const mid = (a.x + b.x) / 2
+          tubes.push({ g: new T.TubeGeometry(new T.CubicBezierCurve3(a, new T.Vector3(mid, a.y, a.z), new T.Vector3(mid, b.y, b.z), b), 26, w, 5), hue, go })
         }
-        links.geometry.dispose()
-        links.geometry = kit.own.keep(joinTubes(tubes))
-        links.visible = tubes.length > 0
+        const goal = new T.Vector3(GOAL_X + .62, LINE_Y, 0), result = new T.Vector3(RESULT_X - .62, LINE_Y, 0)
+        for (const n of shown) {
+          const hue = ghost ? '#3C5468' : STATE[n.state] ?? DIM, go = n.state === 'running' ? 1 : 0, p = at(n.id)
+          const ups = n.parents.filter(q => spots.has(q))
+          if (ups.length) for (const q of ups) join(at(q).add(new T.Vector3(.50, 0, 0)), p.clone().add(new T.Vector3(-.50, 0, 0)), hue, go)
+          else join(goal, p.clone().add(new T.Vector3(-.50, 0, 0)), hue, go)
+          if (!shown.some(o => o.parents.includes(n.id))) join(p.clone().add(new T.Vector3(.50, 0, 0)), result, ghost ? '#3C5468' : n.state === 'delivered' ? MINT : '#2C4258', 0)
+          // Down to the desk of whoever is working on it
+          if (go && n.agent in cast) {
+            const { desk: [x, z], side } = cast[n.agent as Queue]
+            tubes.push({ g: new T.TubeGeometry(new T.QuadraticBezierCurve3(p.clone().add(new T.Vector3(0, -.20, 0)), new T.Vector3(x - consoleCenter[0], 1.6, (z - consoleCenter[2] + side * .3) * .8), new T.Vector3(x - consoleCenter[0], 1.02, z - consoleCenter[2] + side * .24)), 22, .006, 5), hue: cast[n.agent as Queue].accent, go: 1 })
+          }
+        }
+        streams.geometry.dispose()
+        streams.geometry = kit.own.keep(joinTubes(tubes))
+        streams.visible = tubes.length > 0
         shown.forEach((n, i) => {
           const hue = STATE[n.state] ?? DIM
-          nodes.setColorAt(i, tint.set(hue).multiplyScalar(n.state === 'running' ? 2 : n.state === 'queued' ? .8 : 1.3))
           cards.set(i, `${n.id}|${n.title}|${n.state}|${n.agent}`, (c, w, h) => {
-            plate(c, w, h, hue, .90)
+            c.globalAlpha = ghost ? .62 : 1
+            plate(c, w, h, hue, .95)
+            c.globalAlpha = ghost ? .62 : 1
+            c.fillStyle = hue
+            c.beginPath(); c.roundRect(4, 4, 14, h - 8, 7); c.fill()
             c.textAlign = 'left'
             c.fillStyle = '#F2F8FF'
-            c.font = sans(600, 44)
-            const words = n.title || 'untitled'
-            c.fillText(words.length > 20 ? `${words.slice(0, 19)}…` : words, 26, 72, w - 50)
+            c.font = sans(600, 50)
+            const title = wrap(c, n.title || 'untitled', w - 70, 2)
+            title.forEach((l, k) => c.fillText(l, 42, 74 + k * 54))
             c.fillStyle = cast[n.agent as Queue]?.accent ?? '#B4C8DA'
-            c.font = sans(600, 38)
-            c.fillText(agentName(n.agent), 26, 126, w - 50)
+            c.font = sans(600, 42)
+            c.fillText(agentName(n.agent), 42, 196, w * .5)
+            c.textAlign = 'right'
             c.fillStyle = hue
-            c.font = code(600, 34)
-            c.fillText(n.state, 26, 176)
+            c.fillText(stateWord(n.state), w - 30, 196)
+            c.globalAlpha = 1
           })
         })
         for (let i = shown.length; i < MAX_NODES; i++) { cards.move(i, 0, -9, 0); cards.set(i, '', null) }
-        if (nodes.instanceColor) nodes.instanceColor.needsUpdate = true
-        const done = all.filter(n => n.state === 'delivered').length, busy = all.filter(n => n.state === 'running').length
-        on.value = busy ? 1 : all.length ? .5 : .12
-        const waves = new Set(all.map(n => n.level)).size
+        const block = (i: number, name: string, hue: string, text: string, foot: string, dim = false) => ends.set(i, `${name}|${text}|${foot}|${hue}|${dim}`, (c, w, h) => {
+          c.globalAlpha = dim ? .62 : 1
+          plate(c, w, h, hue, .95)
+          c.globalAlpha = dim ? .62 : 1
+          eyebrow(c, name, w / 2, 74, hue, 38)
+          c.fillStyle = '#F2F8FF'
+          c.font = sans(600, 54)
+          wrap(c, text, w - 70, 3).forEach((l, k) => c.fillText(l, w / 2, 148 + k * 60))
+          c.fillStyle = '#B4C8DA'
+          c.font = sans(500, 44)
+          c.fillText(foot, w / 2, h - 36, w - 60)
+          c.globalAlpha = 1
+        })
+        const all = route.nodes.length
+        block(0, ghost ? 'EXAMPLE · GOAL' : 'GOAL', CYAN, unread ? 'not read' : route.goal || 'Write what you want', unread || !all ? '' : `led by ${agentName(route.leader)}`, ghost || !all)
+        block(1, ghost ? 'EXAMPLE · RESULT' : 'RESULT', route.kind === 'finished' ? '#A78BFA' : MINT,
+          unread ? '—' : ghost ? 'One answer to decide' : route.kind === 'finished' ? (route.done ? 'Ready: decide it' : 'No part arrived: close it') : route.kind === 'draft' ? 'Not launched yet' : route.kind === 'running' ? `${route.done} of ${all} ready` : 'Nothing yet',
+          ghost ? 'yours will be here' : route.failed ? `${route.failed} failed` : route.busy ? `${route.busy} working now` : '', ghost || !all)
         head.set(0, sig, (c, w, h) => {
-          plate(c, w, h, CYAN, .86)
+          plate(c, w, h, CYAN, .90)
           eyebrow(c, TOOL.whiteboard.name.toUpperCase(), w / 2, 66, CYAN, 36)
           c.fillStyle = '#F2F8FF'
           c.font = sans(600, 74)
-          c.fillText(unread ? '—' : run ? `${done} of ${all.length} delivered` : plan ? `Draft plan, ${all.length} tasks` : all.length ? `${busy} running · ${all.length - busy} queued` : 'Nothing in progress', w / 2, 152, w - 40)
+          c.fillText(unread ? '—' : route.kind === 'running' ? `${route.done} of ${all} ready` : route.kind === 'finished' ? (route.done ? 'Result waits for you' : 'No part arrived') : route.kind === 'draft' ? `Draft, ${all} ${all === 1 ? 'part' : 'parts'}` : 'No plan', w / 2, 152, w - 40)
           c.fillStyle = '#B4C8DA'
           c.font = sans(500, 46)
-          c.fillText(unread ? 'not read' : run ? `led by ${agentName(run.orchestrator)} · ${busy} running` : plan ? `${waves} ${waves === 1 ? 'wave' : 'waves'} · ${draft?.goal ?? ''}` : all.length ? 'loose tasks, no plan' : 'give a task or write a plan', w / 2, 220, w - 40)
+          c.fillText(unread ? 'not read' : all && !ghost ? 'goal, parts in order, result' : 'write a goal and an agent proposes the parts', w / 2, 220, w - 40)
         })
       }
-      ball.rotation.y = reducedMotion ? .3 : elapsed * .07
-      const turn = ball.rotation.y, cos = Math.cos(turn), sin = Math.sin(turn)
-      nodes.count = shown.length
-      nodes.visible = shown.length > 0
       shown.forEach((n, i) => {
-        const [x, y, z] = spots.get(n.id)!
-        const u = Math.min(1, Math.max(0, (elapsed - (born.get(n.id) ?? -99)) / 1.6)), e = 1 - (1 - u) ** 3
-        // It comes out of the well and opens to its place
-        q.set(x * e, T.MathUtils.lerp(deskTop - CENTRE, y, e), z * e)
-        dummy.position.copy(q)
-        dummy.rotation.set(0, reducedMotion ? 0 : elapsed * (n.state === 'running' ? 2.4 : .4), 0)
-        dummy.scale.setScalar((n.state === 'running' && !reducedMotion ? 1.15 + .2 * Math.sin(elapsed * 4 + i) : 1) * (.3 + .7 * e))
-        dummy.updateMatrix()
-        nodes.setMatrixAt(i, dummy.matrix)
-        const out = 1.20
-        // What is behind the globe keeps its light, not its card
-        const depth = q.z * cos - q.x * sin
-        cards.move(i, (q.x * cos + q.z * sin) * out, depth < -.15 ? -9 : CENTRE + q.y + .16, depth * out)
+        const [x, y] = spots.get(n.id)!
+        const u = Math.min(1, Math.max(0, (elapsed - (born.get(n.id) ?? -99)) / 1.2)), e = 1 - (1 - u) ** 3
+        // It comes out of the globe and opens to its place
+        cards.move(i, x * e, T.MathUtils.lerp(GLOBE.y, LINE_Y + y, e), .02)
       })
-      if (shown.length) nodes.instanceMatrix.needsUpdate = true
     },
     dispose: kit.own.dispose,
   }

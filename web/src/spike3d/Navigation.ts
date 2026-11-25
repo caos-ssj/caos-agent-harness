@@ -9,6 +9,7 @@ import {
   balconyLampPos,
   balconyNorth,
   balconySouth,
+  brainReserve,
   consoleCenter,
   eastWall,
   frontCut,
@@ -102,6 +103,7 @@ export const OBSTACLES: readonly Obstacle[] = [
   box(localAnchor[0] - 1.75, localAnchor[0] + 1.75, localAnchor[2] - 0.85, localAnchor[2] + 0.85, 0.12),
 
   // Review · timeline, your desk and the delivery that floats over it, memory
+  circle(brainReserve[0], brainReserve[2], 0.42, 0.10),
   box(DATA_WALL_POS[0] - 2.30, DATA_WALL_POS[0] + 2.30, DATA_WALL_POS[2] - 2.40, DATA_WALL_POS[2] - 0.80, 0.14),
   box(DIRECTOR_DESK_POS[0] - 1.35, DIRECTOR_DESK_POS[0] + 1.35, DIRECTOR_DESK_POS[2] - 0.10, DIRECTOR_DESK_POS[2] + 0.36, 0.08),
   circle(DIRECTOR_DESK_POS[0], DIRECTOR_DESK_POS[2] - 1.09, 0.70, 0.10),

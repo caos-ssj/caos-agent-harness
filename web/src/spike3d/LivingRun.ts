@@ -7,7 +7,7 @@ import { part, type MachineMaterials } from './Machines'
 
 // --- Lock: what it takes for a change to land --------------------------------------------
 
-const GATES = [{ x: -2.7, name: 'ISOLATED', color: BLUE }, { x: 0, name: 'CHECKED', color: CYAN }, { x: 2.7, name: 'LANDED', color: MINT }] as const
+const GATES = [{ x: -2.7, name: 'IN ITS OWN COPY', color: BLUE }, { x: 0, name: 'CHECKED', color: CYAN }, { x: 2.7, name: 'SAVED', color: MINT }] as const
 const CLUSTERS = 10
 const VOXELS = 42
 const STRATA = 12
@@ -67,7 +67,7 @@ export function createLock(parent: T.Group, at: T.Vector3, shared: MachineMateri
   const strata = kit.instances(new T.BoxGeometry(.74, .045, .90), new T.MeshBasicMaterial({ toneMapped: false }), STRATA)
   const shape = Array.from({ length: VOXELS }, () => [Math.round(bell() * 2.0) * .076, Math.round(bell() * 1.8) * .076, Math.round(bell() * 1.8) * .076, noise()] as const)
   const signs = kit.labels(GATES.map(({ x }) => ({ at: [x, 2.62, 0] as [number, number, number], width: .92, ratio: .42, min: .046 })), 512)
-  const title = kit.labels([{ at: [0, 3.30, 0], width: 1.5, ratio: .30, min: .052, near: 9 }], 896)
+  const title = kit.labels([{ at: [0, 3.30, 0], width: 1.5, ratio: .30, min: .050, cut: .34, far: 13 }], 896)
   const note = kit.labels([{ at: [0, .62, 1.15], width: 1.15, ratio: .30, min: .062 }], 640)
   const hitMesh = kit.hit('caos-supercomputer-hit', [9.0, 2.6, 1.8], [0, 1.3, 0])
   const dummy = new T.Object3D()
@@ -76,7 +76,9 @@ export function createLock(parent: T.Group, at: T.Vector3, shared: MachineMateri
   const open = new T.Vector3()
   return {
     hitMesh,
-    update(elapsed: number, r: LockReading, unread: boolean, reducedMotion: boolean) {
+    update(elapsed: number, reading: LockReading, unread: boolean, examples: boolean, reducedMotion: boolean) {
+      const ghost = examples && !unread && !reading.running && !reading.waiting && !reading.landed && !reading.blocked.length
+      const r: LockReading = ghost ? { queued: reading.queued, running: 1, waiting: 1, landed: 3, blocked: [] } : reading
       const t = reducedMotion ? 5 : elapsed
       kit.clock.value = t
       // A gate opens for what may pass it: running work, worktrees that wait to be checked, changes already landed
@@ -121,20 +123,21 @@ export function createLock(parent: T.Group, at: T.Vector3, shared: MachineMateri
       }
       strata.instanceMatrix.needsUpdate = true
       strata.instanceColor!.needsUpdate = true
-      title.set(0, `${r.waiting}|${r.blocked.length}|${r.landed}|${unread}`, (c, w, h) => {
+      title.set(0, `${r.waiting}|${r.blocked.length}|${r.landed}|${unread}|${ghost}`, (c, w, h) => {
         plate(c, w, h, CYAN, .86)
-        eyebrow(c, TOOL.supercomputador.name.toUpperCase(), w / 2, 66, CYAN, 36)
+        eyebrow(c, `${ghost ? 'EXAMPLE · ' : ''}${TOOL.supercomputador.name.toUpperCase()}`, w / 2, 66, ghost ? '#8FA5BA' : CYAN, 36)
         c.fillStyle = r.blocked.length ? RED : '#F2F8FF'
         c.font = sans(600, 74)
-        c.fillText(unread ? '—' : r.blocked.length ? `${r.blocked.length} blocked` : r.waiting ? `${r.waiting} to check` : 'Nothing to check', w / 2, 152, w - 40)
+        c.fillText(unread ? '—' : ghost ? 'Nothing waits' : r.blocked.length ? `${r.blocked.length} blocked` : r.waiting ? `${r.waiting} to check` : 'Nothing to check', w / 2, 152, w - 40)
         c.fillStyle = '#B4C8DA'
         c.font = sans(500, 46)
-        c.fillText(unread ? 'not read' : 'blind review, tests, then it lands', w / 2, 220, w - 40)
+        c.fillText(unread ? 'not read' : ghost ? 'a change made in its own copy arrives here' : 'another agent reads it, tests run, it is saved', w / 2, 220, w - 40)
       })
+      const ex = ghost ? 'example' : null
       const read = [
-        [r.queued === null ? '—' : `${r.running} running`, r.queued === null ? 'not read' : `${r.queued} queued`],
-        [unread ? '—' : `${r.waiting} waiting`, unread ? 'not read' : r.blocked.length ? `${r.blocked.length} blocked` : 'blind review and tests'],
-        [unread ? '—' : `${r.landed} landed`, unread ? 'not read' : r.landed ? 'can be undone' : 'nothing yet'],
+        [r.queued === null ? '—' : `${r.running} running`, r.queued === null ? 'not read' : ex ?? `${r.queued} queued`],
+        [unread ? '—' : `${r.waiting} waiting`, unread ? 'not read' : ex ?? (r.blocked.length ? `${r.blocked.length} blocked` : 'review and tests')],
+        [unread ? '—' : `${r.landed} saved`, unread ? 'not read' : ex ?? (r.landed ? 'can be undone' : 'nothing yet')],
       ]
       GATES.forEach(({ name, color }, i) => signs.set(i, read[i].join('|'), (c, w, h) => {
         plate(c, w, h, color)

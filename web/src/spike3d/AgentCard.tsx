@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import type { Agent, SkillInfo, Task } from '../api'
 import { api, toAgent } from './seats'
 import { cast, poses, type FigureState, type Queue } from './Cast'
-import { agentName, taskTitle, type AgentLink } from './labData'
+import { agentName, titleOf, type AgentLink } from './labData'
 import { useKept } from './kept'
 import { ExpertSelect, readOnlyNote } from './ExpertSelect'
 
@@ -99,7 +99,7 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
       {[...doing, ...waiting, ...review].length > 0 && (
         <ul className="lab-lines" data-testid="agent-tasks">
           {[...doing.map(t => [t, 'running'] as const), ...waiting.map(t => [t, 'queued'] as const), ...review.map(t => [t, t.state === 'person' ? 'waits for you' : t.state === 'verify' ? 'waits for proof' : 'to decide'] as const)].slice(0, 6).map(([t, what]) => (
-            <li key={t.id}><button type="button" className="lab-line-btn" onClick={() => (what === 'running' || what === 'queued' ? onTask?.(t.id) : onTray(t.id))}><small>#{t.id} · {what}</small><strong>{taskTitle(t.text, 80)}</strong></button></li>
+            <li key={t.id}><button type="button" className="lab-line-btn" onClick={() => (what === 'running' || what === 'queued' ? onTask?.(t.id) : onTray(t.id))}><small>#{t.id} · {what}</small><strong>{titleOf(t, 80)}</strong></button></li>
           ))}
         </ul>
       )}
@@ -112,7 +112,7 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
         {review.length > 0 && <button type="button" className="btn-accept" onClick={() => onTray(review[0].id)}>Decide {review.length}</button>}
         {first && queue !== 'person' && (
           <button type="button" data-testid="run-next" disabled={busy || Boolean(blocked)} onClick={() => void runNext()}
-            title={taskTitle(first.text)}>{next ? `Confirm: run #${first.id}` : `Run next (#${first.id})…`}</button>
+            title={titleOf(first)}>{next ? `Confirm: run #${first.id}` : `Run next (#${first.id})…`}</button>
         )}
         {stuck.length > 0 && <button type="button" onClick={onStalled}>View no response</button>}
         <button type="button" onClick={onFocus}>Go to desk</button>

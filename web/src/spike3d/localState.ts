@@ -104,7 +104,6 @@ export function resolveLocalServers({
     const qStatus = presence?.queues[name]?.status
     const workingTasks = tasks.filter(t => t.queue === name && !stalled.has(t.id) && (t.status === 'sending' || byRunning.has(t.id))).length
     const pendingTasks = tasks.filter(t => t.queue === name && t.status === 'pending').length
-    const needsTasks = tasks.filter(t => t.queue === name && (t.state === 'to_review' || t.state === 'verify' || t.state === 'person')).length
     const orchWorking = (runs ?? []).reduce((n, r) => n + r.subtasks.filter(s => s.agent === name && s.state === 'running').length, 0)
     const orchPending = (runs ?? []).reduce((n, r) => n + r.subtasks.filter(s => s.agent === name && s.state === 'queued').length, 0)
     const myRuns = activeLocalRuns.filter(lr => lr.agent === name)
@@ -134,7 +133,8 @@ export function resolveLocalServers({
       psMatch ? 1 : 0,
     )
     const pending = Math.max(ag?.pending ?? 0, pendingTasks, orchPending)
-    const needsYou = qStatus === 'te_necesita' || needsTasks > 0 || runNeeds
+    // A delivery to decide stops nobody; only an answer it is waiting for does
+    const needsYou = runNeeds || (qStatus === 'te_necesita' && !/entregas por decidir/.test(presence?.queues[name]?.source ?? ''))
     const online = ollamaOnline || working > 0 || pending > 0 || needsYou || psMatch
     const statusLabel = needsYou
       ? 'NEEDS YOU'

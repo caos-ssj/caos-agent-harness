@@ -108,7 +108,7 @@ export function livingKit(parent: T.Group, name: string, at: readonly [number, n
       return mesh
     },
     /** Labels that always face the camera and never get smaller than `min` (fraction of the distance). One draw call for all of them. */
-    labels(specs: readonly { at: [number, number, number]; width: number; ratio?: number; min?: number; near?: number }[], px = 512) {
+    labels(specs: readonly { at: [number, number, number]; width: number; ratio?: number; min?: number; near?: number; /** Share of the plate, from below, that is only drawn closer than `far`. */ cut?: number; far?: number }[], px = 512) {
       const ratio = specs[0].ratio ?? .4
       const cols = Math.ceil(Math.sqrt(specs.length * ratio)), rows = Math.ceil(specs.length / cols)
       const cw = px, ch = Math.round(px * ratio)
@@ -119,13 +119,14 @@ export function livingKit(parent: T.Group, name: string, at: readonly [number, n
       const map = own.keep(new T.CanvasTexture(canvas))
       map.colorSpace = T.SRGBColorSpace
       map.anisotropy = 8
-      const center: number[] = [], corner: number[] = [], uv: number[] = [], size: number[] = [], index: number[] = []
+      const center: number[] = [], corner: number[] = [], uv: number[] = [], size: number[] = [], part2: number[] = [], index: number[] = []
       specs.forEach((s, i) => {
         for (const [x, y] of [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]]) {
           center.push(...s.at)
           corner.push(x, y)
           uv.push((i % cols + x + .5) / cols, 1 - (Math.floor(i / cols) + .5 - y) / rows)
           size.push(s.width, s.min ?? .05, s.near ?? 0)
+          part2.push(s.cut ?? 0, s.far ?? 0)
         }
         index.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3)
       })
@@ -135,21 +136,23 @@ export function livingKit(parent: T.Group, name: string, at: readonly [number, n
       g.setAttribute('corner', new T.Float32BufferAttribute(corner, 2))
       g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
       g.setAttribute('dims', new T.Float32BufferAttribute(size, 3))
+      g.setAttribute('low', new T.Float32BufferAttribute(part2, 2))
       g.setIndex(index)
       const material = own.keep(new T.ShaderMaterial({
         uniforms: { map: { value: map }, ratio: { value: ch / cw } },
         transparent: true, depthWrite: false, toneMapped: false,
         vertexShader: `
-          attribute vec2 corner; attribute vec3 dims; uniform float ratio; varying vec2 vUv; varying float vFade;
+          attribute vec2 corner; attribute vec3 dims; attribute vec2 low; uniform float ratio; varying vec2 vUv; varying float vFade; varying float vLow;
           void main() {
             vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.);
             float w = max(dims.x, -mv.z * dims.y);
-            vFade = (dims.z > 0. ? smoothstep(dims.z, dims.z * .8, -mv.z) : 1.) * smoothstep(1.4, 2.4, -mv.z);   // never across the face of whoever looks
+            vFade = (dims.z > 0. ? smoothstep(dims.z, dims.z * .8, -mv.z) : 1.) * smoothstep(dims.x * 1.3, dims.x * 2.5, -mv.z);   // never across the face of whoever looks
+            vLow = low.x > 0. && -mv.z > low.y ? corner.y + .5 - low.x : 1.;   // from far only the name and the figure
             mv.xy += vec2(corner.x * w, corner.y * w * ratio); gl_Position = projectionMatrix * mv;
           }`,
         fragmentShader: `
-          uniform sampler2D map; varying vec2 vUv; varying float vFade;
-          void main() { vec4 c = texture2D(map, vUv); c.a *= vFade; if (c.a < .02) discard; gl_FragColor = c;
+          uniform sampler2D map; varying vec2 vUv; varying float vFade; varying float vLow;
+          void main() { if (vLow < 0.) discard; vec4 c = texture2D(map, vUv); c.a *= vFade; if (c.a < .02) discard; gl_FragColor = c;
             #include <colorspace_fragment>
           }`,
       }))

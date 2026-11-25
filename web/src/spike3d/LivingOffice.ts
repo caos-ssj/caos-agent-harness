@@ -1,6 +1,6 @@
 import * as T from 'three'
 import type { ActivityEvent, OfficeLab, Task } from '../api'
-import { CHANNELS, CHANNEL_COLOR, EVENT_LABEL, agentName, channelOf, taskTitle } from './labData'
+import { CHANNELS, CHANNEL_COLOR, EVENT_LABEL, agentName, channelOf, titleOf } from './labData'
 import { eyebrow, BLUE, CYAN, MINT, NEEDS, RED, SANS, VIOLET, code, livingKit, noise, plate, reseed, ringShape, sans } from './Living'
 import { TOOL } from './names'
 import { lit, mono, part, type MachineMaterials } from './Machines'
@@ -53,10 +53,11 @@ export function createOffice(parent: T.Group, desk: readonly [number, number, nu
     return mesh
   })
   const waiting = { value: 0 }
-  kit.cloud(MOTES, i => ({ p: [...CORE] as [number, number, number], q: [i, noise(), noise(), 0], s: 1.9, c: new T.Color(NEEDS) }), `
+  const motes = { value: new T.Color(VIOLET) }
+  kit.cloud(MOTES, i => ({ p: [...CORE] as [number, number, number], q: [i, noise(), noise(), 0], s: 1.9, c: null }), `
     float n = max(1., min(${MOTES}., waiting)); float a = q.x / n * 6.2832 + t * .12;
-    p.x += cos(a) * 1.12; p.z += sin(a) * .80; p.y += .12 * sin(a * 3. + t * .6) + .06; al = q.x < waiting ? 1.3 : 0.;
-  `, 10, { waiting }, 'uniform float waiting;')
+    p.x += cos(a) * 1.12; p.z += sin(a) * .80; p.y += .12 * sin(a * 3. + t * .6) + .06; al = q.x < waiting ? 1.3 : 0.; c = motes;
+  `, 10, { waiting, motes }, 'uniform float waiting; uniform vec3 motes;')
   kit.cloud(200, () => ({ p: [0, 0, 0], q: [(noise() - .5) * 1.5, noise(), noise(), 0], s: .3 + noise() * .3, c: new T.Color(BLUE) }),
     'p = vec3(sin(q.x) * .92, 1.04 + q.y * .09 * sin(t + q.z * 20.), .10 - cos(q.x) * .92); al = .6;', 8)
 
@@ -88,12 +89,12 @@ export function createOffice(parent: T.Group, desk: readonly [number, number, nu
   const glass = kit.own.keep(new T.ShaderMaterial({
     uniforms: { clock: kit.clock, map: { value: map } }, transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, toneMapped: false,
     vertexShader: `varying vec2 vUv; varying float vD; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying float vD; void main() { vec4 c = texture2D(map, vUv); c.a *= smoothstep(1.2, 2.2, vD); if (c.a < .01) discard; gl_FragColor = c;
+    fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying float vD; void main() { vec4 c = texture2D(map, vUv); c.a *= smoothstep(2.0, 3.2, vD); if (c.a < .01) discard; gl_FragColor = c;
             #include <colorspace_fragment>
     }`,
   }))
   kit.shine(panes, glass, 8)
-  const title = kit.labels([{ at: [0, 3.18, -1.9], width: 1.2, ratio: .36, min: .050 }], 768)
+  const title = kit.labels([{ at: [0, 3.18, -1.9], width: 1.2, ratio: .36, min: .046 }], 768)
   const hitMesh = kit.hit('caos-delivery-tray-hit', [3.4, 2.2, 1.4], [0, 1.6, -1.6])
   const dummy = new T.Object3D()
   const tint = new T.Color()
@@ -128,8 +129,11 @@ export function createOffice(parent: T.Group, desk: readonly [number, number, nu
       const t = reducedMotion ? 6 : elapsed
       kit.clock.value = t
       const n = input.needsYou ?? input.inbox.length
+      // Amber is kept for who is stopped waiting for your answer; deliveries are counted in violet
+      const asks = input.inbox.filter(x => x.state === 'person').length
+      motes.value.set(asks ? NEEDS : VIOLET)
       waiting.value = Math.min(MOTES, n)
-      ;(seam.material as T.MeshBasicMaterial).color.set(n ? NEEDS : CYAN).multiplyScalar(1.5)
+      ;(seam.material as T.MeshBasicMaterial).color.set(asks ? NEEDS : n ? VIOLET : CYAN).multiplyScalar(1.5)
       orbits.forEach((o, i) => { o.rotation.z = t * (i ? -.35 : .5) })
       const top = input.inbox.find(x => x.id === input.open?.id) ?? input.inbox[0] ?? null
       // Voxels: one part of the body per changed line, in its proportion. No file changes: a calm blue body.
@@ -154,26 +158,26 @@ export function createOffice(parent: T.Group, desk: readonly [number, number, nu
       voxels.instanceColor!.needsUpdate = true
 
       const row = top ? input.lab?.trust?.find(r => r.agent === (top.agent ?? top.queue) && r.skill === (top.skill ?? '')) ?? null : null
-      const sig = JSON.stringify([n, input.needsYou, input.inbox.slice(0, 5).map(x => [x.id, x.state, x.queue, x.agent, x.skill, x.text]), top?.id, top?.criteria, row, input.running, input.queued, input.plan, added, removed])
+      const sig = JSON.stringify([n, asks, input.needsYou, input.inbox.slice(0, 5).map(x => [x.id, x.state, x.queue, x.agent, x.skill, x.text]), top?.id, top?.criteria, row, input.running, input.queued, input.plan, added, removed])
       if (sig === signature) return
       signature = sig
-      title.set(0, `${n}|${input.needsYou === null}`, (c, w, h) => {
-        plate(c, w, h, n ? NEEDS : CYAN, .86)
-        eyebrow(c, TOOL.tray.name.toUpperCase(), w / 2, 78, n ? NEEDS : CYAN, 38)
+      title.set(0, `${n}|${asks}|${input.needsYou === null}`, (c, w, h) => {
+        plate(c, w, h, asks ? NEEDS : n ? VIOLET : CYAN, .86)
+        eyebrow(c, TOOL.tray.name.toUpperCase(), w / 2, 78, asks ? NEEDS : n ? VIOLET : CYAN, 38)
         c.fillStyle = '#F2F8FF'
         c.font = sans(600, 82)
         c.fillText(input.needsYou === null && !input.inbox.length ? '—' : n ? `${n} wait for you` : 'Nothing to decide', w / 2, 180, w - 40)
       })
-      pane(0, n ? NEEDS : CYAN, (w) => {
-        say(input.needsYou === null && !input.inbox.length ? '—' : String(n), 56, 220, sans(600, 210), n ? NEEDS : '#F2F8FF')
+      pane(0, asks ? NEEDS : n ? VIOLET : CYAN, (w) => {
+        say(input.needsYou === null && !input.inbox.length ? '—' : String(n), 56, 220, sans(600, 210), asks ? NEEDS : n ? '#CFC1FF' : '#F2F8FF')
         ctx.font = sans(600, 210)
         const wide = ctx.measureText(String(n)).width
         say(input.needsYou === null && !input.inbox.length ? 'not read' : n ? 'wait for you' : 'all clear', 92 + wide, 210, sans(500, 66), '#D6E4F0', w - wide - 150)
         input.inbox.slice(0, 5).forEach((x, i) => {
           const y = 350 + i * 140
-          if (x.id === top?.id) { ctx.fillStyle = 'rgba(255, 176, 0, .14)'; ctx.beginPath(); ctx.roundRect(32, y - 74, w - 64, 126, 16); ctx.fill() }
+          if (x.id === top?.id) { ctx.fillStyle = 'rgba(167, 139, 250, .18)'; ctx.beginPath(); ctx.roundRect(32, y - 74, w - 64, 126, 16); ctx.fill() }
           say(`#${x.id}`, 56, y, code(600, 52), '#B4C8DA')
-          say(taskTitle(x.text, 34), 220, y - 8, sans(600, 54), '#F2F8FF', w - 280)
+          say(titleOf(x, 34), 220, y - 8, sans(600, 54), '#F2F8FF', w - 280)
           say(`${agentName(x.agent ?? x.queue)}${x.skill ? ` · ${x.skill}` : ''}${x.state === 'verify' ? ' · needs proof' : ''}`, 220, y + 40, sans(400, 42), '#9DB8CF', w - 280)
         })
         if (n > 5) say(`and ${n - 5} more`, 56, 1030, sans(500, 42), '#9DB8CF')
@@ -397,7 +401,7 @@ export function drawTimeline(c: CanvasRenderingContext2D, W: number, H: number, 
   }
   if (review) {
     c.textAlign = 'right'
-    c.fillStyle = NEEDS
+    c.fillStyle = '#CFC1FF'
     c.font = sans(600, 56)
     c.fillText(`${review} wait for you`, W - 50, H - 50)
     c.textAlign = 'left'

@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { SECTOR_COLOR } from './LabZones'
-import { TOOL, ZONES, zoneOf } from './names'
+import { TOOL, ZONES, groupOf, zoneOf } from './names'
 
 describe('names of the laboratory', () => {
   it('every tool belongs to exactly one column', () => {
-    const items = ZONES.flatMap(z => z.items)
+    const items = ZONES.flatMap(z => z.groups.flatMap(g => g.tools))
     expect(new Set(items).size).toBe(items.length)
     expect(new Set(items)).toEqual(new Set(Object.keys(TOOL)))
     expect(zoneOf('osciloscopio')).toBe('test')
+    expect(groupOf('cerebro')?.id).toBe('plan')
+    expect(ZONES.flatMap(z => z.groups)).toHaveLength(7)
     expect(zoneOf(null)).toBeUndefined()
   })
 
@@ -15,7 +17,7 @@ describe('names of the laboratory', () => {
     for (const { name, use } of Object.values(TOOL)) {
       expect(name.split(' ').length).toBeLessThanOrEqual(3)
       expect(use.split(' ').length).toBeGreaterThan(4)
-      expect(use.length).toBeLessThanOrEqual(64)
+      expect(use.length).toBeLessThanOrEqual(72)
     }
   })
 

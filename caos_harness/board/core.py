@@ -78,7 +78,7 @@ class Board:
         written by an older version. Idempotent: only what is missing is added. A task with no `position` is ordered by its id."""
         have = {r[1] for r in self.conn.execute("PRAGMA table_info(tasks)").fetchall()}
         for col, kind in (("parent_id", "INTEGER"), ("criteria", "TEXT"), ("worktree_key", "TEXT"),
-                          ("position", "REAL"), ("effort", "TEXT"), ("research", "INTEGER NOT NULL DEFAULT 0")):
+                          ("position", "REAL"), ("effort", "TEXT"), ("title", "TEXT"), ("research", "INTEGER NOT NULL DEFAULT 0")):
             if col not in have:
                 self.conn.execute(f"ALTER TABLE tasks ADD COLUMN {col} {kind}")
         self.conn.commit()
@@ -246,6 +246,31 @@ class Board:
             n = self.conn.execute("UPDATE tasks SET status='discarded' WHERE id=? AND status='pending'", (task_id,)).rowcount
             if n:
                 self._move(task_id, "pending", "discarded")
+        return n == 1
+
+    def rename(self, task_id: int, title: str) -> bool:
+        """A short name for a task, only for people: the agent always receives the text. An empty one goes back to the name taken from the text."""
+        title = " ".join(CONTROL_RE.sub(" ", title).split())[:80]
+        with self._write():
+            n = self.conn.execute("UPDATE tasks SET title=? WHERE id=?", (title or None, task_id)).rowcount
+        return n == 1
+
+    def close_stalled(self, task_id: int, how: str, note: str = "") -> bool:
+        """A task that was sent and never came back, closed by a person who checked that nobody is running it: `retry` puts it back in its
+        queue (nothing is sent), `fail` closes it with no delivery, `discard` takes it off the board. Only a task still marked as being sent."""
+        if how not in ("retry", "fail", "discard"):
+            raise ValueError(f"unknown way to close it: {how}")
+        too = {"retry": "pending", "fail": "sent", "discard": "discarded"}[how]
+        with self._write():
+            if how == "fail":
+                n = self.conn.execute("UPDATE tasks SET status='sent', result='', review='superseded', review_note=?, reviewed_at=? WHERE id=? AND status='sending'",
+                                      (note or "no response: closed without a delivery", self.clock(), task_id)).rowcount
+            elif how == "retry":
+                n = self.conn.execute("UPDATE tasks SET status='pending', queue=COALESCE(queue, agent), agent=NULL, sent_at=NULL WHERE id=? AND status='sending'", (task_id,)).rowcount
+            else:
+                n = self.conn.execute("UPDATE tasks SET status='discarded' WHERE id=? AND status='sending'", (task_id,)).rowcount
+            if n:
+                self._move(task_id, "sending", too)
         return n == 1
 
     # ─ reads ─

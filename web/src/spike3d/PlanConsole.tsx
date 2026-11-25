@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import type { OfficeOrchestration, OrchestrationPlan, OrchestrationSubtask, SkillInfo } from '../api'
 import { ExpertSelect } from './ExpertSelect'
 import { cast, type Queue } from './Cast'
-import { Explainer, PlanGraph } from './InstrumentConsole'
 import { agentName } from './labData'
-import { subtaskLabels } from './Meeting'
-import { Hero } from './Panel'
+import { Example, Hero, More, Now, Proof, Says } from './Panel'
+import { routeOf, type Route } from './route'
+import { RouteView, type PartHandlers } from './RouteView'
 import { seatOptions } from './seats'
 
 export const EMPTY_PLAN: OrchestrationPlan = {
@@ -39,10 +39,43 @@ export function withoutSubtask(subtasks: readonly OrchestrationSubtask[], id: st
   return subtasks.filter(s => s.id !== id).map(s => ({ ...s, depends_on: s.depends_on.filter(d => d !== id) }))
 }
 
-export function PlanConsole({ runs = [], onTask, plan, onPlan, agents, skills = [], blocked, busy, message, onPropose, onLaunch }: {
-  /** Plans running now. */
+type Draft = Pick<OrchestrationSubtask, 'title' | 'task' | 'criteria' | 'mode'> & { after?: readonly number[]; skill?: string }
+const TEMPLATES: readonly { id: string; name: string; parts: (goal: string) => readonly Draft[] }[] = [
+  { id: 'audit', name: 'Audit', parts: g => [
+    { title: 'List what there is', task: `Read everything that bears on this and list it with file and line. Goal: ${g}`, criteria: 'every item names its file and line', mode: 'readonly' },
+    { title: 'Look for problems', task: `Look for what is wrong, with evidence. Goal: ${g}`, criteria: 'each problem has a quoted line and why it matters', mode: 'readonly', skill: 'qa' },
+    { title: 'Check every problem', task: `Open each problem reported before at its file and line and mark it confirmed, wrong or unclear. Goal: ${g}`, criteria: 'no problem is left unmarked', mode: 'readonly', after: [0, 1], skill: 'qa' },
+  ] },
+  { id: 'research', name: 'Research', parts: g => [
+    { title: 'Search first sources', task: `Find first-hand sources with their date and link. Question: ${g}`, criteria: 'every claim has a link and a date', mode: 'readonly', skill: 'source-research' },
+    { title: 'Search against it', task: `Find what contradicts the expected answer, with sources. Question: ${g}`, criteria: 'at least one contrary source, or a statement that none was found', mode: 'readonly', skill: 'source-research' },
+    { title: 'Cross the sources', task: `Compare both deliveries, drop what has no source and say what stays unknown. Question: ${g}`, criteria: 'each conclusion names the sources it rests on', mode: 'readonly', after: [0, 1] },
+  ] },
+  { id: 'change', name: 'Checked change', parts: g => [
+    { title: 'Read the code', task: `Read what has to change and write the smallest way to do it. Change wanted: ${g}`, criteria: 'names the files and the test that will prove it', mode: 'readonly' },
+    { title: 'Write it', task: `Make the smallest change, with its test. Change wanted: ${g}`, criteria: 'the test fails before the change and passes after it', mode: 'isolated', after: [0], skill: 'coder' },
+    { title: 'Check it', task: `Read the change and run the tests. Say what is wrong, if anything. Change wanted: ${g}`, criteria: 'the output of the tests is quoted', mode: 'readonly', after: [1], skill: 'qa' },
+  ] },
+]
+
+/** Parts from a template: each with another agent while there are, and the skill only if this project has it. */
+export function fromTemplate(id: string, goal: string, options: readonly string[], leader: string, skills: readonly { name: string }[]): OrchestrationSubtask[] {
+  const order = [...options.filter(o => o !== leader), ...options.filter(o => o === leader)]
+  const parts = TEMPLATES.find(t => t.id === id)?.parts(goal.trim()) ?? []
+  return parts.map((p, i) => ({
+    id: `s${i + 1}`, title: p.title, agent: order[i % Math.max(1, order.length)] ?? leader, mode: p.mode, skill: p.skill && skills.some(s => s.name === p.skill) ? p.skill : null,
+    depends_on: (p.after ?? []).map(k => `s${k + 1}`), task: p.task, criteria: p.criteria, scout: false,
+  }))
+}
+
+export function PlanConsole({ runs = [], finished = [], route: given, handlers, onCancel, onResult, plan, onPlan, agents, skills = [], blocked, busy, message, onPropose, onLaunch }: {
+  /** Plans running now, and the ones that ended and wait for a decision. */
   runs?: readonly OfficeOrchestration[]
-  onTask?: (id: number) => void
+  finished?: readonly OfficeOrchestration[]
+  route?: Route
+  handlers?: PartHandlers
+  onCancel?: (run: string) => Promise<unknown>
+  onResult?: (task: number) => void
   plan: OrchestrationPlan
   onPlan: (next: OrchestrationPlan) => void
   agents: ReadonlySet<string>
@@ -55,7 +88,10 @@ export function PlanConsole({ runs = [], onTask, plan, onPlan, agents, skills = 
   onLaunch: () => void
 }) {
   const [armed, setArmed] = useState(false)
-  const [replace, setReplace] = useState(false)
+  const [replace, setReplace] = useState<string | null>(null)
+  const [stopping, setStopping] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
   const options = seatOptions(agents)
   const lead = options.includes(plan.orchestrator) ? plan.orchestrator : options[0] ?? plan.orchestrator
   useEffect(() => { if (lead !== plan.orchestrator) onPlan({ ...plan, orchestrator: lead }) }, [lead, plan.orchestrator])
@@ -63,103 +99,118 @@ export function PlanConsole({ runs = [], onTask, plan, onPlan, agents, skills = 
   const edit = (patch: Partial<OrchestrationPlan>) => { setArmed(false); onPlan({ ...plan, ...patch, source: 'edited' }) }
   const editSub = (id: string, patch: Partial<OrchestrationSubtask>) =>
     edit({ subtasks: plan.subtasks.map(s => (s.id === id ? { ...s, ...patch } : s)) })
-  const writers = plan.subtasks.filter(s => s.mode === 'isolated').length
+  const writers = plan.subtasks.filter(s => s.mode === 'isolated')
+  const here = given ?? routeOf(runs, finished, null, [], false)
+  const live = here.kind === 'running' || here.kind === 'finished'
+  const draft = routeOf([], [], plan, [], false)
+  const calls = plan.subtasks.length + 1
+  const fill = (id: string) => {
+    if (plan.subtasks.length && replace !== id) return setReplace(id)
+    setReplace(null)
+    edit({ subtasks: fromTemplate(id, plan.goal, options, plan.orchestrator, skills) })
+  }
   return (
-    <div className="spike-plan-editor spike-tech-sheet" data-testid="plan-console">
-      {runs.map(run => {
-        const done = run.subtasks.filter(x => x.state === 'delivered').length
-        return (
-          <section key={run.id} className="lab-run" data-testid="plan-running">
-            <Hero value={done} of={` / ${run.subtasks.length}`} label={run.phase === 'synthesizing' ? 'delivered, writing the synthesis' : 'subtasks delivered'} sub={`led by ${agentName(run.orchestrator)}`} />
-            <ul className="lab-lines">
-              {run.subtasks.map(x => (
-                <li key={x.id} data-bad={x.state === 'failed'}>
-                  <button type="button" className="lab-line-btn" disabled={x.task_id === null} onClick={() => x.task_id !== null && onTask?.(x.task_id)}>
-                    <small style={{ color: cast[x.agent as Queue]?.accent }}>{agentName(x.agent)} · {subtaskLabels[x.state].toLowerCase()}</small><strong>{x.title}</strong>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )
-      })}
-      <Explainer
-        what="Build a plan and split it across agents."
-        takes="A goal and, per subtask, the exact instruction each agent receives."
-        gives="A real orchestration once you confirm the launch."
-      />
-      {plan.subtasks.length > 0 && <PlanGraph orchestrator={plan.orchestrator} subtasks={plan.subtasks} />}
-      <label>Goal
-        <textarea value={plan.goal} rows={2} onChange={e => edit({ goal: e.target.value })} data-testid="plan-goal" />
-      </label>
-      <label>Orchestrator
-        <select value={plan.orchestrator} onChange={e => edit({ orchestrator: e.target.value })}>
-          {options.map(q => <option key={q} value={q}>{agentName(q)}</option>)}
-        </select>
-      </label>
-      <div className="spike-plan-subhead">
-        <strong>Subtasks ({plan.subtasks.length})</strong>
-        <button type="button" onClick={() => edit({ subtasks: [...plan.subtasks, nextSubtask(plan.subtasks, options[0] ?? 'claude')] })}>Add</button>
-      </div>
-      {plan.subtasks.map((sub, i) => (
-        <div key={sub.id} className="spike-subtask-row" data-testid="plan-subtask" style={{ ['--row' as string]: cast[sub.agent as Queue]?.accent ?? '#ebd3bb' }}>
-          <label>Title
-            <input type="text" value={sub.title} onChange={e => editSub(sub.id, { title: e.target.value })} aria-label={`Title of subtask ${i + 1}`} />
-          </label>
-          <label>Instruction the agent receives
-            <textarea value={sub.task} rows={3} onChange={e => editSub(sub.id, { task: e.target.value })} aria-label={`Instruction of subtask ${i + 1}`} />
-          </label>
-          <label>What it must prove
-            <input type="text" value={sub.criteria} onChange={e => editSub(sub.id, { criteria: e.target.value })} aria-label={`Criteria of subtask ${i + 1}`} />
-          </label>
-          <ExpertSelect skills={skills} value={sub.skill ?? ''} onChange={name => editSub(sub.id, { skill: name || null })} label="Works as" />
-          {i > 0 && (
-            <fieldset className="lab-waits">
-              <legend>Waits for</legend>
-              {plan.subtasks.slice(0, i).map((before, j) => (
-                <label key={before.id} className="tech-check">
-                  <input type="checkbox" checked={sub.depends_on.includes(before.id)}
-                    onChange={e => editSub(sub.id, { depends_on: e.target.checked ? [...sub.depends_on, before.id] : sub.depends_on.filter(d => d !== before.id) })} />
-                  {' '}{before.title || `Subtask ${j + 1}`}
-                </label>
-              ))}
-            </fieldset>
-          )}
-          <div className="spike-subtask-meta">
-            <select value={sub.agent} onChange={e => editSub(sub.id, { agent: e.target.value })} aria-label={`Agent of subtask ${i + 1}`}>
-              {!options.includes(sub.agent) && <option value={sub.agent}>{agentName(sub.agent)} (not here)</option>}
-              {options.map(q => <option key={q} value={q}>{agentName(q)}</option>)}
-            </select>
-            <select value={sub.mode} onChange={e => editSub(sub.id, { mode: e.target.value as OrchestrationSubtask['mode'] })} aria-label={`Mode of subtask ${i + 1}`}>
-              <option value="readonly">Read-only</option>
-              <option value="isolated">Writes in a worktree</option>
-            </select>
-            <button type="button" onClick={() => edit({ subtasks: withoutSubtask(plan.subtasks, sub.id) })} aria-label={`Remove subtask ${i + 1}`}>×</button>
+    <div className="spike-plan-editor spike-tech-sheet lab-frame" data-testid="plan-console">
+      {live && (
+        <Says>
+          <div data-testid="plan-running">
+            <Hero value={here.done} of={` / ${here.nodes.length}`} tone={here.failed || (here.kind === 'finished' && !here.done) ? 'bad' : here.kind === 'finished' ? 'ok' : undefined}
+              label={here.kind === 'finished' ? (here.done ? 'parts ready, the result waits for you' : 'parts arrived: close this plan') : 'parts ready'} sub={`led by ${agentName(here.leader)}${here.failed ? ` · ${here.failed} failed` : ''}`} />
           </div>
+          <RouteView route={here} h={handlers} />
+          <div className="tech-sheet-actions">
+            {here.kind === 'finished' && here.resultTask !== null && onResult && <button type="button" className="btn-accept" onClick={() => onResult(here.resultTask!)}>{here.done ? 'Decide the result' : 'Close it'}</button>}
+            {here.kind === 'running' && here.id && onCancel && (stopping
+              ? <><button type="button" className="btn-accept" disabled={Boolean(blocked)} onClick={() => { setFailed(null); void onCancel(here.id!).catch(e => setFailed(e instanceof Error ? e.message : 'The engine did not answer.')).finally(() => setStopping(false)) }}>Confirm: stop the whole plan</button><button type="button" onClick={() => setStopping(false)}>Keep going</button></>
+              : <button type="button" disabled={Boolean(blocked)} onClick={() => setStopping(true)}>Stop the whole plan…</button>)}
+          </div>
+          {failed && <p className="spike-rd-stamp" data-ok={false} role="status">{failed}</p>}
+        </Says>
+      )}
+      <Now title={live ? 'Prepare the next plan' : undefined}>
+        <label>Goal
+          <textarea value={plan.goal} rows={2} onChange={e => edit({ goal: e.target.value })} data-testid="plan-goal" placeholder="What you want to have at the end" />
+        </label>
+        <label>Who leads
+          <select value={plan.orchestrator} onChange={e => edit({ orchestrator: e.target.value })}>
+            {options.map(q => <option key={q} value={q}>{agentName(q)}</option>)}
+          </select>
+        </label>
+        <div className="tech-sheet-actions" role="group" aria-label="Parts">
+          <button type="button" className={plan.subtasks.length ? undefined : 'btn-accept'} data-testid="plan-propose" disabled={busy || Boolean(blocked) || !plan.goal.trim()}
+            onClick={() => { if (plan.subtasks.length && replace !== 'ask') return setReplace('ask'); setReplace(null); onPropose() }}>{busy ? 'Thinking…' : replace === 'ask' ? `Replace ${plan.subtasks.length} parts` : `Ask ${agentName(plan.orchestrator)} for the parts`}</button>
+          {TEMPLATES.map(t => <button key={t.id} type="button" data-testid={`plan-template-${t.id}`} disabled={!plan.goal.trim() || !options.length} onClick={() => fill(t.id)}>{replace === t.id ? `Replace ${plan.subtasks.length} parts` : t.name}</button>)}
         </div>
-      ))}
-      <div className="lab-actions">
-        {message && <p role="status" data-ok={message.ok}>{message.text}</p>}
-        {blocked
-          ? <p role="status" data-ok={false}>{blocked}</p>
-          : problems.length > 0 && plan.subtasks.length + plan.goal.length > 0 && <p data-ok={false} data-testid="plan-problems">{problems[0]}{problems.length > 1 ? ` And ${problems.length - 1} more.` : ''}</p>}
-        {armed && !problems.length && !blocked ? (
-          <>
-            <p data-testid="plan-summary">
-              {plan.subtasks.length === 1 ? 'This creates 1 real task led by' : `This creates ${plan.subtasks.length} real tasks led by`} {cast[plan.orchestrator as Queue]?.name ?? plan.orchestrator}
-              {writers ? `; ${writers} may write in their worktree` : '; read-only'}. It spends quota.
-            </p>
-            <button type="button" className="btn-accept" data-testid="plan-confirm" disabled={busy} onClick={() => { setArmed(false); onLaunch() }}>Confirm launch</button>
-            <button type="button" onClick={() => setArmed(false)}>Cancel</button>
-          </>
-        ) : (
-          <>
-            <button type="button" className="btn-accept" data-testid="plan-launch" disabled={busy || Boolean(blocked) || problems.length > 0} onClick={() => setArmed(true)}>Launch plan…</button>
-            <button type="button" data-testid="plan-propose" disabled={busy || Boolean(blocked) || !plan.goal.trim()} onClick={() => { if (plan.subtasks.length && !replace) return setReplace(true); setReplace(false); onPropose() }}>{busy ? 'Thinking…' : replace ? `Replace ${plan.subtasks.length} subtasks` : 'Suggest subtasks'}</button>
-            {(plan.goal || plan.subtasks.length > 0) && <button type="button" onClick={() => { setReplace(false); edit(EMPTY_PLAN) }}>Clear</button>}
-          </>
+        {!plan.subtasks.length && !live && (
+          <Example first="Write the goal, then ask for the parts or start from Audit, Research or Checked change.">
+            <RouteView route={routeOf([], [], null, [], true)} />
+          </Example>
         )}
-      </div>
+        {plan.subtasks.length > 0 && <RouteView route={draft} />}
+        {plan.subtasks.map((sub, i) => (
+          <details key={sub.id} className="spike-subtask-row" data-testid="plan-subtask" style={{ ['--row' as string]: cast[sub.agent as Queue]?.accent ?? '#ebd3bb' }}
+            open={editing === sub.id || !sub.title.trim() || !sub.task.trim()} onToggle={e => { if (e.currentTarget.open) setEditing(sub.id); else if (editing === sub.id) setEditing(null) }}>
+            <summary><b>{sub.title || `Part ${i + 1}`}</b><small>{agentName(sub.agent)} · {sub.mode === 'isolated' ? 'writes in its own copy' : 'only reads'}{sub.depends_on.length ? ` · after ${sub.depends_on.map(d => plan.subtasks.find(s => s.id === d)?.title || d).join(', ')}` : ''}</small></summary>
+            <label>Title
+              <input type="text" value={sub.title} onChange={e => editSub(sub.id, { title: e.target.value })} aria-label={`Title of subtask ${i + 1}`} />
+            </label>
+            <label>Instruction the agent receives
+              <textarea value={sub.task} rows={3} onChange={e => editSub(sub.id, { task: e.target.value })} aria-label={`Instruction of subtask ${i + 1}`} />
+            </label>
+            <label>What it must prove
+              <input type="text" value={sub.criteria} onChange={e => editSub(sub.id, { criteria: e.target.value })} aria-label={`Criteria of subtask ${i + 1}`} />
+            </label>
+            <ExpertSelect skills={skills} value={sub.skill ?? ''} onChange={name => editSub(sub.id, { skill: name || null })} label="Works as" />
+            {i > 0 && (
+              <fieldset className="lab-waits">
+                <legend>Waits for</legend>
+                {plan.subtasks.slice(0, i).map((before, j) => (
+                  <label key={before.id} className="tech-check">
+                    <input type="checkbox" checked={sub.depends_on.includes(before.id)}
+                      onChange={e => editSub(sub.id, { depends_on: e.target.checked ? [...sub.depends_on, before.id] : sub.depends_on.filter(d => d !== before.id) })} />
+                    {' '}{before.title || `Part ${j + 1}`}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            <div className="spike-subtask-meta">
+              <select value={sub.agent} onChange={e => editSub(sub.id, { agent: e.target.value })} aria-label={`Agent of subtask ${i + 1}`}>
+                {!options.includes(sub.agent) && <option value={sub.agent}>{agentName(sub.agent)} (not here)</option>}
+                {options.map(q => <option key={q} value={q}>{agentName(q)}</option>)}
+              </select>
+              <select value={sub.mode} onChange={e => editSub(sub.id, { mode: e.target.value as OrchestrationSubtask['mode'] })} aria-label={`Mode of subtask ${i + 1}`}>
+                <option value="readonly">Only reads</option>
+                <option value="isolated">Writes in its own copy</option>
+              </select>
+              <button type="button" onClick={() => edit({ subtasks: withoutSubtask(plan.subtasks, sub.id) })} aria-label={`Remove subtask ${i + 1}`}>Remove</button>
+            </div>
+          </details>
+        ))}
+        <div className="tech-sheet-actions">
+          <button type="button" onClick={() => edit({ subtasks: [...plan.subtasks, nextSubtask(plan.subtasks, options[0] ?? 'claude')] })}>Add a part by hand</button>
+          {(plan.goal || plan.subtasks.length > 0) && <More><button type="button" onClick={() => { setReplace(null); edit(EMPTY_PLAN) }}>Clear</button></More>}
+        </div>
+        <div className="lab-actions">
+          {message && <p role="status" data-ok={message.ok}>{message.text}</p>}
+          {blocked
+            ? <p role="status" data-ok={false}>{blocked}</p>
+            : problems.length > 0 && plan.subtasks.length + plan.goal.length > 0 && <p data-ok={false} data-testid="plan-problems">{problems[0]}{problems.length > 1 ? ` And ${problems.length - 1} more.` : ''}</p>}
+          {armed && !problems.length && !blocked ? (
+            <>
+              <div data-testid="plan-summary" className="lab-summary">
+                <p>This creates {plan.subtasks.length} real {plan.subtasks.length === 1 ? 'task' : 'tasks'} led by {cast[plan.orchestrator as Queue]?.name ?? plan.orchestrator} and makes {calls} calls: one per part and one to join them. It spends quota.</p>
+                <p>Agents: {[...new Set(plan.subtasks.map(s => s.agent))].map(agentName).join(', ')}.</p>
+                <p>{writers.length ? `${writers.map(s => `${agentName(s.agent)} (${s.title})`).join(', ')} may write, in their own copy.` : 'Nobody may write.'}</p>
+              </div>
+              <button type="button" className="btn-accept" data-testid="plan-confirm" disabled={busy} onClick={() => { setArmed(false); onLaunch() }}>Confirm launch</button>
+              <button type="button" onClick={() => setArmed(false)}>Cancel</button>
+            </>
+          ) : (
+            <button type="button" className={plan.subtasks.length ? 'btn-accept' : undefined} data-testid="plan-launch" disabled={busy || Boolean(blocked) || problems.length > 0} onClick={() => setArmed(true)}>Launch plan…</button>
+          )}
+        </div>
+      </Now>
+      {live && <Proof title="Deliveries"><p className="lab-empty">Open a part on the route to read what it delivered.</p></Proof>}
     </div>
   )
 }
