@@ -648,6 +648,8 @@ export interface LabInstallationsUpdate {
   tasks: Task[]
   agents: readonly Agent[]
   runningIds: ReadonlySet<number>
+  /** Seat -> what its agent reports now. Empty in the public view. */
+  live?: Readonly<Record<string, string>>
   events: ActivityEvent[]
   week: readonly number[] | null
   stalledIds: ReadonlySet<number>
@@ -761,7 +763,7 @@ export function createLabInstallations(
       lock.update(input.elapsed, lockReading(input.tasks, input.runningIds, input.tv.pending, input.overview), input.overview === null, input.examples, input.reducedMotion)
       calibration.update(input.elapsed, input.tasks, input.examples, input.reducedMotion)
       wall.update(input.elapsed, { events: input.events, review: input.tv.review, reducedMotion: input.reducedMotion }, input.quality.tvUpdateSec)
-      table.update(input.elapsed, input.poses, activeSeats(), input.tasks, input.runningIds, input.reducedMotion)
+      table.update(input.elapsed, input.poses, activeSeats(), input.tasks, input.runningIds, input.reducedMotion, input.live)
       floor.update(input.elapsed, input.runningIds.size, input.tv.review ?? 0, input.reducedMotion)
       steam.update(input.elapsed, input.reducedMotion)
       tv.update(input.elapsed, input.tv, input.reducedMotion, input.quality.tvUpdateSec, input.screenDetail)

@@ -1,8 +1,8 @@
 import type { LabInstrumentId } from './Camera'
 
 /** The tools that are about the team: they share the table and have no machine of their own. */
-export type TeamId = 'agents' | 'experts' | 'connections'
-export const isTeam = (id: string | null): id is TeamId => id === 'agents' || id === 'experts' || id === 'connections'
+export type TeamId = 'agents' | 'experts' | 'memory' | 'connections'
+export const isTeam = (id: string | null): id is TeamId => id === 'agents' || id === 'experts' || id === 'memory' || id === 'connections'
 export type ToolId = LabInstrumentId | TeamId | 'whiteboard' | 'tray'
 
 /** The name says what you do there, the line what you get, the steps how it goes. The room, the bar and the panels read it from here. */
@@ -31,6 +31,8 @@ export const TOOL: Record<ToolId, { name: string; use: string; gets: string; ste
     steps: ['Read who is behind each name and what a call costs.', 'See how often it is accepted.', 'Open one, or give it a task.'] },
   experts: { name: 'Experts', use: 'Pages of rules: any agent can work as any of them.', gets: 'The same agent as tester, researcher or writer.',
     steps: ['Find the expert the task needs.', 'Use it: the command bar opens with it chosen.', 'Its record grows with your verdicts.'] },
+  memory: { name: 'Memory', use: 'What every plan of this project is told, kept by you.', gets: 'Agents that do not start from zero each time.',
+    steps: ['A plan that ends may propose a sentence.', 'Keep it or discard it: nothing is kept by itself.', 'The next plans are told what you kept.'] },
   connections: { name: 'Connections', use: 'What the lab is plugged into on this machine, read now.', gets: 'What works today, and what is missing.',
     steps: ['Read what is ready and what is off.', 'Keys are never shown.', 'Change them in the office.'] },
 }
@@ -52,7 +54,7 @@ export const ZONES: readonly { id: string; name: string; groups: readonly Group[
     { id: 'history', name: 'History', tools: ['muro-curvo', 'archivo'] },
   ] },
   { id: 'team', name: 'Team', groups: [
-    { id: 'agents', name: 'Agents and experts', tools: ['agents', 'experts'] },
+    { id: 'agents', name: 'Agents and experts', tools: ['agents', 'experts', 'memory'] },
     { id: 'connections', name: 'Connections', tools: ['connections'] },
   ] },
 ]

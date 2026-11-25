@@ -1018,11 +1018,15 @@ class OrchestrationRun:
 
     def _own_check(self) -> str:
         """How the project checks itself, so that an agent runs that and not what happens to be installed in its shell."""
+        check = self._check_command()
+        return f" The project checks itself with: {shlex.join(check)}" if check else ""
+
+    def _check_command(self) -> list[str]:
         try:
             verify = landing_config(self.project)["verify"]
         except app.ConfigError:
-            return ""
-        return f" The project checks itself with: {shlex.join(x.replace('{project}', str(self.project.root)) for x in verify)}" if verify else ""
+            return []
+        return [x.replace("{project}", str(self.project.root)) for x in verify or []]
 
     def _with_brief(self, s: dict, d, cwd: Path | None):
         """Before a paid agent starts, the scout (free or cheap) reads for it. A scout that fails costs the executor nothing: it runs as it
@@ -1066,7 +1070,7 @@ class OrchestrationRun:
                 if s["mode"] == "readonly":
                     ag_obj = readonly_agent(ag_obj)
                 elif s["worktree"]:
-                    ag_obj = dataclasses.replace(ag_obj, command=tuple(toolbelt.may_write(list(ag_obj.command), family(ag_obj))))
+                    ag_obj = dataclasses.replace(ag_obj, command=tuple(toolbelt.may_write(list(ag_obj.command), family(ag_obj), self._check_command())))
                 override = {agent: ag_obj} if ag_obj != self.project.agents[agent] else None
                 with self._lock:
                     group = self._sub_procs[s["id"]] = app.ProcessGroup()

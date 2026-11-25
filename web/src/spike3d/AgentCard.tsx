@@ -1,13 +1,16 @@
 import { useState, type FormEvent } from 'react'
-import type { Agent, SkillInfo, Task } from '../api'
+import type { Agent, AgentLive, SkillInfo, Task } from '../api'
 import { api, toAgent } from './seats'
 import { cast, poses, type FigureState, type Queue } from './Cast'
 import { agentName, titleOf, type AgentLink } from './labData'
 import { useKept } from './kept'
+import { LiveWork } from './LiveWork'
 import { ExpertSelect, readOnlyNote } from './ExpertSelect'
 
 /** What you can decide about an agent: its state, what it owes you, what it is doing and what to ask next. */
-export function AgentCard({ queue, state, model, tasks, running, stalled, links, blocked, simulated, skills = [], agents = [], onFocus, onTray, onStalled, onTask, onCreated }: {
+export function AgentCard({ queue, state, model, tasks, running, stalled, links, blocked, simulated, skills = [], agents = [], onFocus, onTray, onStalled, onTask, onCreated, live, liveBlocked = null }: {
+  live?: AgentLive
+  liveBlocked?: string | null
   queue: Queue
   state: FigureState
   model: string | null
@@ -90,6 +93,7 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
           <small>{queue === 'person' ? 'you decide' : `${toAgent(queue)}${model ? ` · ${model}` : ''}`}</small>
         </div>
       </div>
+      {live && <LiveWork agent={toAgent(queue)} name={member.name} live={live} blocked={liveBlocked} />}
       <dl className="lab-counts">
         <div><dt>Running</dt><dd>{doing.length}</dd></div>
         <div><dt>Queued</dt><dd>{waiting.length}</dd></div>

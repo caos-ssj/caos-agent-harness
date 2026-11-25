@@ -13,6 +13,8 @@ export interface PartHandlers {
   onTask: (task: number) => void
   onStop: (part: string) => Promise<unknown>
   onAgain: (part: string, agent?: string) => Promise<unknown>
+  /** What the agent of a part reports while it works, or null. */
+  now?: (agent: string) => string | null
 }
 
 export function PartActions({ route, node, h }: { route: Route; node: TreeNode; h: PartHandlers }) {
@@ -31,7 +33,7 @@ export function PartActions({ route, node, h }: { route: Route; node: TreeNode; 
   return (
     <div className="lab-part-actions">
       <p className="lab-part-why">{node.state === 'queued' ? (waits.length ? `waits for ${waits.map(w => w.title).join(' and ')}` : `waits for ${agentName(node.agent)} to be free`)
-        : node.state === 'running' ? 'being done now' : node.state === 'delivered' ? 'ready' : node.state === 'empty' ? 'it answered with nothing: look at what it changed' : node.state === 'failed' ? 'it did not arrive' : node.state === 'cancelled' ? 'stopped, or ruled out by one that was' : stateWord(node.state)}</p>
+        : node.state === 'running' ? h.now?.(node.agent) ?? 'being done now' : node.state === 'delivered' ? 'ready' : node.state === 'empty' ? 'it answered with nothing: look at what it changed' : node.state === 'failed' ? 'it did not arrive' : node.state === 'cancelled' ? 'stopped, or ruled out by one that was' : stateWord(node.state)}</p>
       <div className="tech-sheet-actions">
         {task !== null && <button type="button" className="btn-accept" onClick={() => h.onTask(task)}>{node.state === 'delivered' ? 'Read it' : 'Open'}</button>}
         {again && <button type="button" disabled={busy || Boolean(h.blocked)} onClick={() => void act(() => h.onAgain(node.id))}>Give again</button>}
@@ -68,7 +70,8 @@ export function RouteView({ route, h }: { route: Route; h?: PartHandlers }) {
             <div key={n.id} className="lab-route-part" data-state={n.state} style={{ ['--hue' as string]: cast[n.agent as Queue]?.accent ?? '#8fa5ba' }}>
               <button type="button" aria-expanded={h ? open === n.id : undefined} disabled={!h} onClick={() => setOpen(open === n.id ? null : n.id)}>
                 <strong>{n.title || 'untitled'}</strong>
-                <small><i>{agentName(n.agent)}</i> · {stateWord(n.state)}</small>
+                <small><i>{agentName(n.agent)}</i> · {(n.state === 'running' && h?.now?.(n.agent)) || stateWord(n.state)}</small>
+                {n.tried ? <small className="lab-tried">{n.tried}</small> : null}
               </button>
               {h && open === n.id && <PartActions route={route} node={n} h={h} />}
             </div>

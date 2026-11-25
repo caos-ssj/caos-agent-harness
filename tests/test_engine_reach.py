@@ -351,6 +351,29 @@ def test_a_part_with_its_own_copy_may_write_and_what_the_operator_chose_stays():
         assert toolbelt.may_write(cmd, fam) == cmd
 
 
+def test_a_writer_may_run_the_check_of_the_project_and_nothing_else(tmp_path):
+    c = toolbelt.may_write(["claude", "-p"], "claude", ["/v/bin/python", "-m", "pytest", "-q"])
+    assert c[-2:] == ["--allowedTools", "Bash(/v/bin/python -m pytest -q:*)"]
+    assert "--allowedTools" not in toolbelt.may_write(["claude", "-p"], "claude", ["x", "a),Bash(*"])   # nothing that could widen it
+    (tmp_path / ".mcp.json").write_text(json.dumps({"mcpServers": {"docs": {"command": "d"}}}))
+    both = toolbelt.attach(c, "claude", tmp_path)
+    assert both.count("--allowedTools") == 1 and "Bash(/v/bin/python -m pytest -q:*),mcp__docs" in both
+
+
+def test_an_agent_is_told_the_folder_it_really_works_in(make, monkeypatch):
+    monkeypatch.setenv("PWD", "/somewhere/else")
+    project = make(opencode="print(os.environ['PWD'] + ' ' + os.getcwd() + ' ' + str('OLDPWD' in os.environ))")
+    _, by = run(project, [sub("s1", "opencode"), sub("s2", "opencode", "isolated")])
+    for s, where in ((by["s1"], project.root), (by["s2"], Path(by["s2"]["worktree"]["path"]))):
+        assert s["result"] == f"{where} {where} False"
+
+
+def test_a_command_is_shown_without_the_folders_of_the_machine():
+    r = live.Reading("codex")
+    r.line(json.dumps({"type": "item.started", "item": {"type": "command_execution", "command": "/bin/bash -lc 'cat /home/someone/private/proj/src/a.py'"}}))
+    assert r.view()["now"] == "Running cat src/a.py"
+
+
 def test_a_worker_may_not_change_the_servers_the_next_one_will_run(make):
     project = make(opencode=SAY)
     wt = Path(worktrees.ensure(project.root, "w")["path"])

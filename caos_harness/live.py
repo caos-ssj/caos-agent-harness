@@ -6,6 +6,7 @@ output that is not understood is kept as the answer exactly as it was printed.""
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 
@@ -26,6 +27,9 @@ def live_command(cmd: list[str], family: str | None) -> list[str] | None:
     if family == "opencode" and len(cmd) > 1 and cmd[1] == "run" and "--format" not in cmd:
         return [*cmd[:2], "--format", "json", *cmd[2:]]
     return None
+
+
+_LONG = re.compile(r"(?<![\w.])/(?:[^\s/\"'`;|&]+/)+([^\s/\"'`;|&]+/[^\s/\"'`;|&]+)")
 
 
 def _short(path: str) -> str:
@@ -65,7 +69,9 @@ class Reading:
         if path:
             self._doing(f"{verb} {_short(path)}", path)
         elif isinstance(args.get("command"), str):
-            self._doing(f"Running {args['command'].splitlines()[0] if args['command'].strip() else ''}"[:100])
+            first = args["command"].strip().splitlines()[0] if args["command"].strip() else ""
+            first = re.sub(r"^/bin/(?:ba)?sh -l?c\s+['\"]?", "", first).rstrip("'\"")
+            self._doing(f"Running {_LONG.sub(lambda m: m.group(1), first)}"[:100])
         elif isinstance(args.get("pattern") or args.get("query"), str):
             self._doing(f"{verb} {args.get('pattern') or args.get('query')}")
         else:

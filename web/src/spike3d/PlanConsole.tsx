@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
-import type { OfficeOrchestration, OrchestrationPlan, OrchestrationSubtask, SkillInfo } from '../api'
+import type { AgentSuggestion, LiveState, OfficeOrchestration, OrchestrationPlan, OrchestrationSubtask, SkillInfo } from '../api'
 import { ExpertSelect } from './ExpertSelect'
+import { Spent } from './LiveWork'
 import { cast, type Queue } from './Cast'
 import { agentName } from './labData'
 import { Example, Hero, More, Now, Proof, Says } from './Panel'
 import { routeOf, type Route } from './route'
 import { RouteView, type PartHandlers } from './RouteView'
-import { seatOptions } from './seats'
+import { api, seatOptions, toSeat } from './seats'
 
 export const EMPTY_PLAN: OrchestrationPlan = {
   goal: '', orchestrator: 'claude', pool: [], scout: null, summary: '', recommended_orchestrator: 'claude', subtasks: [], source: 'edited', note: '',
@@ -68,7 +69,9 @@ export function fromTemplate(id: string, goal: string, options: readonly string[
   }))
 }
 
-export function PlanConsole({ runs = [], finished = [], route: given, handlers, onCancel, onResult, plan, onPlan, agents, skills = [], blocked, busy, message, onPropose, onLaunch }: {
+export function PlanConsole({ runs = [], finished = [], route: given, handlers, onCancel, onResult, plan, onPlan, agents, skills = [], blocked, busy, message, onPropose, onLaunch, spent = null, canSuggest = false }: {
+  spent?: LiveState['plans'][number] | null
+  canSuggest?: boolean
   /** Plans running now, and the ones that ended and wait for a decision. */
   runs?: readonly OfficeOrchestration[]
   finished?: readonly OfficeOrchestration[]
@@ -104,6 +107,18 @@ export function PlanConsole({ runs = [], finished = [], route: given, handlers, 
   const live = here.kind === 'running' || here.kind === 'finished'
   const draft = routeOf([], [], plan, [], false)
   const calls = plan.subtasks.length + 1
+  const cap = plan.cap ?? { calls: Math.min(80, 2 * plan.subtasks.length + 1), minutes: 60 }
+  const [offers, setOffers] = useState<Record<string, AgentSuggestion[]>>({})
+  const asked = plan.subtasks.map(s => `${s.mode}|${s.skill ?? ''}`)
+  useEffect(() => {
+    if (!canSuggest) return
+    for (const key of new Set(asked)) {
+      if (offers[key]) continue
+      const [mode, skill] = key.split('|')
+      void api.suggestAgents(mode, skill || null).then(r => setOffers(o => ({ ...o, [key]: r.agents })), () => undefined)
+    }
+  }, [asked.join(','), canSuggest])
+  const offerFor = (s: OrchestrationSubtask) => (offers[`${s.mode}|${s.skill ?? ''}`] ?? []).map(o => ({ ...o, seat: toSeat(o.agent) })).find(o => options.includes(o.seat))
   const fill = (id: string) => {
     if (plan.subtasks.length && replace !== id) return setReplace(id)
     setReplace(null)
@@ -118,6 +133,7 @@ export function PlanConsole({ runs = [], finished = [], route: given, handlers, 
               label={here.kind === 'finished' ? (here.done ? 'parts ready, the result waits for you' : 'parts arrived: close this plan') : 'parts ready'} sub={`led by ${agentName(here.leader)}${here.failed ? ` · ${here.failed} did not arrive` : ''}`} />
           </div>
           <RouteView route={here} h={handlers} />
+          {spent && <Spent plan={spent} />}
           <div className="tech-sheet-actions">
             {here.kind === 'finished' && here.resultTask !== null && onResult && <button type="button" className="btn-accept" onClick={() => onResult(here.resultTask!)}>{here.done ? 'Decide the result' : 'Close it'}</button>}
             {here.kind === 'running' && here.id && onCancel && (stopping
@@ -182,6 +198,7 @@ export function PlanConsole({ runs = [], finished = [], route: given, handlers, 
                 <option value="readonly">Only reads</option>
                 <option value="isolated">Writes in its own copy</option>
               </select>
+              {(() => { const o = offerFor(sub); return o ? <small className="lab-offer" data-testid="part-offer">{o.seat === sub.agent ? `${agentName(o.seat)} is the one this lab would pick: ${o.why}.` : <>This lab would pick {agentName(o.seat)}: {o.why}. <button type="button" onClick={() => editSub(sub.id, { agent: o.seat })}>Use {agentName(o.seat)}</button></>}</small> : null })()}
               <button type="button" onClick={() => edit({ subtasks: withoutSubtask(plan.subtasks, sub.id) })} aria-label={`Remove subtask ${i + 1}`}>Remove</button>
             </div>
           </details>
@@ -190,6 +207,14 @@ export function PlanConsole({ runs = [], finished = [], route: given, handlers, 
           <button type="button" onClick={() => edit({ subtasks: [...plan.subtasks, nextSubtask(plan.subtasks, options[0] ?? 'claude')] })}>Add a part by hand</button>
           {(plan.goal || plan.subtasks.length > 0) && <More><button type="button" onClick={() => { setReplace(null); edit(EMPTY_PLAN) }}>Clear</button></More>}
         </div>
+        {plan.subtasks.length > 0 && (
+          <fieldset className="lab-cap">
+            <legend>Limits</legend>
+            <label>Calls at most<input type="number" min={1} max={80} value={cap.calls} aria-label="Calls at most" onChange={e => edit({ cap: { ...cap, calls: Math.max(1, Math.min(80, Math.round(Number(e.target.value) || 1))) } })} /></label>
+            <label>Minutes at most<input type="number" min={1} max={480} value={cap.minutes} aria-label="Minutes at most" onChange={e => edit({ cap: { ...cap, minutes: Math.max(1, Math.min(480, Math.round(Number(e.target.value) || 1))) } })} /></label>
+            <label className="tech-check"><input type="checkbox" checked={plan.again !== false} onChange={e => edit({ again: e.target.checked })} /> If a part fails, try again and then give it to another agent</label>
+          </fieldset>
+        )}
         <div className="lab-actions">
           {message && <p role="status" data-ok={message.ok}>{message.text}</p>}
           {blocked
@@ -198,7 +223,7 @@ export function PlanConsole({ runs = [], finished = [], route: given, handlers, 
           {armed && !problems.length && !blocked ? (
             <>
               <div data-testid="plan-summary" className="lab-summary">
-                <p>This creates {plan.subtasks.length} real {plan.subtasks.length === 1 ? 'task' : 'tasks'} led by {cast[plan.orchestrator as Queue]?.name ?? plan.orchestrator} and makes {calls} calls: one per part and one to join them. It spends quota.</p>
+                <p>This creates {plan.subtasks.length} real {plan.subtasks.length === 1 ? 'task' : 'tasks'} led by {cast[plan.orchestrator as Queue]?.name ?? plan.orchestrator} and makes {calls} calls: one per part and one to join them{plan.again !== false ? `, and more if a part fails, never above ${cap.calls}` : ''}. It spends quota and stops after {cap.minutes} minutes.</p>
                 <p>Agents: {[...new Set(plan.subtasks.map(s => s.agent))].map(agentName).join(', ')}.</p>
                 <p>{writers.length ? `${writers.map(s => `${agentName(s.agent)} (${s.title})`).join(', ')} may write, in their own copy.` : 'Nobody may write.'}</p>
               </div>

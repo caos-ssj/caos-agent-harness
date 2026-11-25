@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, type Agent, type OfficeLab, type ProvidersResponse, type SkillInfo, type SkillOverview, type ToolInfo } from '../api'
+import { api, type Agent, type OfficeLab, type ProvidersResponse, type SkillInfo, type SkillOverview, type ToolInfo, type Toolbelt } from '../api'
 import { cast, poses, queues, type FigureState, type Queue } from './Cast'
+import { agentName } from './labData'
 import { Hero, Now, Proof, Says } from './Panel'
 import { seatOptions, toAgent } from './seats'
 
@@ -123,7 +124,7 @@ const READY = new Set(['online', 'ready'])
 const WORD: Record<string, string> = { online: 'connected', ready: 'ready', key_present: 'key set', missing_key: 'no key', invalid_key: 'key refused', offline: 'off', optional: 'not installed', configured: 'configured' }
 
 /** Only what was read from this machine: never a key, and nothing is called to find out. */
-export function ConnectionsConsole({ providers, onManage }: { providers: ProvidersResponse | null; onManage: () => void }) {
+export function ConnectionsConsole({ providers, belt = null, onManage }: { providers: ProvidersResponse | null; belt?: Toolbelt | null; onManage: () => void }) {
   const [tools, setTools] = useState<readonly ToolInfo[] | null>(null)
   useEffect(() => {
     let on = true
@@ -142,6 +143,7 @@ export function ConnectionsConsole({ providers, onManage }: { providers: Provide
         <Wires title="Agent tools" rows={clis} none={providers ? 'No agent tool was found.' : 'Reading…'} />
         <Wires title="Local models" rows={local} none="No Ollama host is set up." />
         <Wires title="API keys" rows={keys} none="No API provider is set up." />
+        {belt && <Wires title="Servers of this project (MCP)" none="No .mcp.json in this project." rows={belt.servers.map(x => ({ name: x.name, state: 'given to who may write', on: true, about: `${belt.agents.map(agentName).join(', ') || 'no agent here'} can take it${x.needs_env ? '; Codex does not, because it needs an environment' : ''}` }))} />}
         <Wires title="What agents can use" rows={own} none={tools ? 'No tools were found.' : 'Reading…'} />
         <div className="tech-sheet-actions"><button type="button" onClick={onManage}>Manage in the office…</button></div>
       </Now>

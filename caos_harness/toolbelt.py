@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from pathlib import Path
 
 NAME = re.compile(r"[A-Za-z0-9_-]{1,40}")
@@ -46,6 +47,9 @@ def attach(cmd: list[str], family: str | None, root: Path) -> list[str]:
         if "--mcp-config" in cmd:
             return cmd
         allowed = ",".join(f"mcp__{n}" for n in have)
+        if "--allowedTools" in cmd:   # one list: what it may already use, and the servers
+            k = cmd.index("--allowedTools") + 1
+            return [*cmd[:k], f"{cmd[k]},{allowed}", *cmd[k + 1:], "--mcp-config", str(root / ".mcp.json")]
         return [*cmd, "--mcp-config", str(root / ".mcp.json"), "--allowedTools", allowed]
     extra: list[str] = []
     for n, e in have.items():
@@ -56,12 +60,17 @@ def attach(cmd: list[str], family: str | None, root: Path) -> list[str]:
     return [*cmd[:2], *extra, *cmd[2:]] if len(cmd) > 1 and cmd[1] == "exec" else cmd
 
 
-def may_write(cmd: list[str], family: str | None) -> list[str]:
+def may_write(cmd: list[str], family: str | None, check: list[str] | None = None) -> list[str]:
     """`cmd` able to edit the files of the folder it runs in, for a part that has a copy of its own. Claude Code and Codex refuse to write
-    when nobody is there to say yes; whatever the operator chose in harness.toml stays as it is."""
+    when nobody is there to say yes; whatever the operator chose in harness.toml stays as it is. With `check`, the command the project
+    checks itself with, Claude Code may also run that one and no other: a worker that cannot run the tests cannot know if it is done."""
     cmd = list(cmd)
     if family == "claude" and not any(f in cmd for f in ("--permission-mode", "--dangerously-skip-permissions")):
-        return [*cmd, "--permission-mode", "acceptEdits"]
+        out = [*cmd, "--permission-mode", "acceptEdits"]
+        line = shlex.join(check or [])
+        if line and not any(c in line for c in "(),*") and "--allowedTools" not in out:
+            out += ["--allowedTools", f"Bash({line}:*)"]
+        return out
     if family == "codex" and len(cmd) > 1 and cmd[1] == "exec" and not any(f in cmd for f in ("--sandbox", "-s", "--full-auto", "--dangerously-bypass-approvals-and-sandbox", "--yolo")):
         return [*cmd[:2], "--sandbox", "workspace-write", *cmd[2:]]
     return cmd

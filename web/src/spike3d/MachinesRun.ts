@@ -1,19 +1,20 @@
 import * as T from 'three'
 import type { OfficeOrchestration, OrchestrationPlan, Task } from '../api'
 import { cast, queues, type Queue } from './Cast'
+import { agentName } from './labData'
 import { machineKit } from './Machines'
 
 
 // --- Plan: holographic tree --------------------------------------------------------------
 
-export interface TreeNode { id: string; title: string; agent: string; state: string; level: number; parents: string[] }
+export interface TreeNode { id: string; title: string; agent: string; state: string; level: number; parents: string[]; /** What was tried before, in words. */ tried?: string }
 
 /** Level = longest chain of things it waits for, in the plan that runs or in the draft. */
 export function treeNodes(runs: readonly OfficeOrchestration[], draft: OrchestrationPlan | null): TreeNode[] {
   const run = runs[0]
   const list = run
-    ? run.subtasks.map(s => ({ id: s.id, title: s.title, agent: s.agent, state: (s.state === 'delivered' && s.empty ? 'empty' : s.state) as string, deps: s.depends_on ?? [] }))
-    : (draft?.subtasks ?? []).map(s => ({ id: s.id, title: s.title, agent: s.agent, state: 'draft', deps: s.depends_on }))
+    ? run.subtasks.map(s => ({ id: s.id, title: s.title, agent: s.agent, state: (s.state === 'delivered' && s.empty ? 'empty' : s.state) as string, deps: s.depends_on ?? [], tried: s.tried?.length ? `${s.tried.length === 1 ? 'one attempt' : `${s.tried.length} attempts`} before: ${[...new Set(s.tried.map(t => agentName(t.agent)))].join(', ')}` : undefined }))
+    : (draft?.subtasks ?? []).map(s => ({ id: s.id, title: s.title, agent: s.agent, state: 'draft', deps: s.depends_on, tried: undefined as string | undefined }))
   const byId = new Map(list.map(s => [s.id, s]))
   const depth = new Map<string, number>()
   const level = (id: string, seen: ReadonlySet<string> = new Set()): number => {

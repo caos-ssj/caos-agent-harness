@@ -424,7 +424,8 @@ class CommandDispatcher:
         if runner is subprocess.run:   # its own group: what one call started can be watched and ended without touching the rest
             runner = ProcessGroup()
         if isinstance(runner, ProcessGroup):
-            run_kw["env"] = {**os.environ, "TERM": "dumb", "NO_COLOR": "1", "COLUMNS": "9999"}
+            # PWD too: some tools believe it over the folder they were started in, and would work in the project instead of in their copy
+            run_kw["env"] = {**{k: v for k, v in os.environ.items() if k != "OLDPWD"}, "TERM": "dumb", "NO_COLOR": "1", "COLUMNS": "9999", "PWD": str(run_kw["cwd"])}
             family = orchestrator.family(a)
             reading = live.Reading(family)
             cmd = toolbelt.attach(cmd, family, self.project.root)

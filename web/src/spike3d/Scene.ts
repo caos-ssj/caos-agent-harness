@@ -86,6 +86,7 @@ export type SceneState = {
   offline?: boolean
   showLabels?: boolean
   publicView?: boolean
+  live?: Readonly<Record<string, string>>
   rainEnabled?: boolean
   links?: readonly AgentLink[]
 }
@@ -1258,6 +1259,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       tasks: latestState.tasks ?? [],
       agents: latestState.agents ?? [],
       runningIds: latestState.runningTaskIds ?? emptyTaskIds,
+      live: latestState.publicView ? undefined : latestState.live,
       screenDetail: camera.position.distanceToSquared(room.tvAnchor.position) < 13.2 ** 2,
       events: latestState.activityEvents ?? [],
       week: latestState.week ?? null,

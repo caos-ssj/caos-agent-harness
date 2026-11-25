@@ -126,7 +126,7 @@ const renamePlan = (p: OrchestrationPlan, f: (n: string) => string): Orchestrati
 })
 
 const seatRun = (run: OfficeOrchestration): OfficeOrchestration => ({
-  ...run, orchestrator: toSeat(run.orchestrator), subtasks: run.subtasks.map(s => ({ ...s, agent: toSeat(s.agent) })),
+  ...run, orchestrator: toSeat(run.orchestrator), subtasks: run.subtasks.map(s => ({ ...s, agent: toSeat(s.agent), ...(s.tried ? { tried: s.tried.map(t => ({ ...t, agent: toSeat(t.agent) })) } : {}) })),
 })
 
 const seatEvent = (ev: ActivityEvent): ActivityEvent => ({ ...ev, agent: toSeat(ev.agent) })

@@ -3,6 +3,8 @@ import {
   setBackendConnection,
   watchEvents,
   type ActivityEvent,
+  type LiveState,
+  type Toolbelt,
   type OfficeLab,
   type OfficeOrchestration,
   type OrchestrationPlan,
@@ -25,6 +27,8 @@ import { EMPTY_PLAN, PlanConsole, planProblems } from './PlanConsole'
 import { useKept } from './kept'
 import { PublicControls } from './PublicControls'
 import { GuideTour, STOPS } from './GuideTour'
+import { liveLine } from './LiveWork'
+import { MemoryConsole } from './MemoryConsole'
 import { AgentsConsole, ConnectionsConsole, ExpertsConsole } from './TeamConsole'
 import { publicEvents, publicRuns, publicTasks } from './publicView'
 import { createRecorder, FORMATS, type Format } from './Recorder'
@@ -43,7 +47,7 @@ import { LockConsole } from './LockConsole'
 import { Guide, Keys } from './Panel'
 import { TrustConsole } from './TrustConsole'
 import type { FramePerformance } from './Performance'
-import { activeSeats, api, extraAgents, seatOptions, simulateSeats } from './seats'
+import { activeSeats, api, extraAgents, seatOptions, simulateSeats, toAgent } from './seats'
 import './spike.css'
 import './panel.css'
 
@@ -313,6 +317,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     return null
   })
   const [message, setMessage] = useState('')
+  const [live, setLive] = useState<LiveState | null>(null)
+  const [belt, setBelt] = useState<Toolbelt | null>(null)
   const [teamTool, setTeamTool] = useState<TeamId>('agents')
   const [tour, setTour] = useState<{ at: number; playing: boolean; recording?: boolean } | null>(null)
   const [browserError, setBrowserError] = useState(false)
@@ -973,6 +979,25 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     }
   }
 
+  // What is being done now is read often while somebody works, and not at all while nobody does
+  const anyWork = !simMode && (runningIds.size > 0 || (runs ?? []).length > 0)
+  useEffect(() => {
+    if (!anyWork || !engine?.features.includes('live')) { setLive(null); return }
+    let on = true
+    const read = () => api.getLive().then(v => { if (on) setLive(v) }, () => undefined)
+    void read()
+    const id = window.setInterval(read, 1500)
+    return () => { on = false; window.clearInterval(id) }
+  }, [anyWork, engine?.started])
+  useEffect(() => {
+    if (panel === 'team' && teamTool === 'connections' && engine?.features.includes('toolbelt')) api.getToolbelt().then(setBelt, () => setBelt(null))
+  }, [panel, teamTool, engine?.started])
+  const liveOf = (queue: Queue) => live?.agents[toAgent(queue)]
+  const liveWords = useMemo(() => {
+    const out: Record<string, string> = {}
+    if (!publicView) for (const q of seats) { const line = liveLine(live?.agents[toAgent(q)]); if (line) out[q] = line }
+    return out
+  }, [live, publicView, seats.join()])
   const tool: ToolId | null = panel === 'instrument' ? activeInstrument : panel === 'team' ? teamTool : panel === 'whiteboard' || panel === 'tray' ? panel : null
   useEffect(() => { setGuide(false) }, [tool])
   /** The plan on the table, as the room shows it. The draft is shown by its own editor. */
@@ -983,6 +1008,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     taskOf: id => [...(shownRuns ?? []), ...shownFinished].flatMap(r => r.subtasks).find(x => x.id === id)?.task_id ?? (/^t\d+$/.test(id) ? Number(id.slice(1)) : null),
     onTask: id => { setNode(null); void showTask(id) },
     onStop: async id => { await api.cancelSubtask(route.id!, id); await reload.current() },
+    now: agent => (publicView ? null : liveLine(live?.agents[toAgent(agent as Queue)])),
     onAgain: async (id, to) => { await api.retrySubtask(route.id!, id, to); await reload.current() },
   }
   const touched = node ? route.nodes.find(n => n.id === node.part) ?? null : null
@@ -1305,7 +1331,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                   <TrustConsole lab={lab} tasks={reviewTasks} onAsk={target => askFor({ target })} onTray={openTray} onAgent={queue => { setAgent(queue); setPanel('agent') }} onCalibrate={() => openInstrument('mesa-holografica')} />
                 )}
                 {activeInstrument === 'supercomputador' && (
-                  <LockConsole tasks={tasks} running={runningIds} queued={data ? queuedCount : null} overview={overview} blocked={writeBlock}
+                  <LockConsole canPr={!simMode && Boolean(engine?.features.includes('pr'))} tasks={tasks} running={runningIds} queued={data ? queuedCount : null} overview={overview} blocked={writeBlock}
                     onChanged={async () => { await Promise.all([refreshBoard(), api.getRunOverview().then(setOverview)]) }} />
                 )}
                 {activeInstrument === 'cerebro' && (
@@ -1353,6 +1379,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
               links={links} blocked={writeBlock} simulated={simMode} skills={data?.skills ?? []} agents={data?.agents ?? []}
               model={data?.agents.find(a => a.name === agent)?.model ?? data?.agents.find(a => a.name === agent)?.system ?? null}
               onFocus={() => scene.current?.focus(agent)} onTray={openTray} onStalled={() => openPanel('stalled')} onTask={id => void showTask(id, 'trace')}
+              live={simMode ? undefined : liveOf(agent)} liveBlocked={block('live')}
               onCreated={async id => { knownTaskIdsRef.current?.add(id); scene.current?.triggerTaskCreated(agent); await refreshBoard() }} />
           )}
 
@@ -1361,7 +1388,9 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
               ? <AgentsConsole agents={data?.agents ?? []} lab={lab} people={effectivePeople} onAgent={queue => { setAgent(queue); setPanel('agent') }} onAsk={target => askFor({ target })} />
               : teamTool === 'experts'
                 ? <ExpertsConsole skills={data?.skills ?? []} onAsk={expert => askFor({ expert })} />
-                : <ConnectionsConsole providers={providers} onManage={() => window.location.assign(`${location.pathname}#providers`)} />
+                : teamTool === 'memory'
+                ? <MemoryConsole blocked={block('notes')} />
+                : <ConnectionsConsole providers={providers} belt={belt} onManage={() => window.location.assign(`${location.pathname}#providers`)} />
           )}
 
           {/* Delivery Tray Card: Accept, Return with Note, and Real Evidence */}
@@ -1380,6 +1409,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
           {panel === 'whiteboard' && (
             <PlanConsole runs={simMode ? [] : shownRuns ?? []} finished={shownFinished} route={route} handlers={parts} onCancel={async id => { await api.cancelRun(id); await reload.current() }} onResult={openTray}
               plan={draftPlan} onPlan={p => { setPlanSaid(null); setDraftPlan(p) }} agents={agentNames} skills={data?.skills ?? []} blocked={writeBlock} busy={planBusy} message={planSaid}
+              spent={live?.plans.find(p => p.id === route.id) ?? null} canSuggest={!simMode && Boolean(engine?.features.includes('suggest'))}
               onPropose={() => void proposePlan()} onLaunch={() => void launchWhiteboardPlan()} />
           )}
 
@@ -1430,7 +1460,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
             >
               <span aria-hidden="true" />
               <b>{cast[queue].name}</b>
-              <small>{label}</small>
+              <small>{liveWords[queue] ?? label}</small>
             </button>
           )
         })}

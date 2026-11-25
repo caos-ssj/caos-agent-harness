@@ -181,7 +181,7 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
   }), 560)
   const tint = new T.Color()
   return {
-    update(elapsed: number, poses: Record<Queue, Pose>, active: readonly Queue[], tasks: readonly Task[], runningIds: ReadonlySet<number>, reducedMotion: boolean) {
+    update(elapsed: number, poses: Record<Queue, Pose>, active: readonly Queue[], tasks: readonly Task[], runningIds: ReadonlySet<number>, reducedMotion: boolean, live: Readonly<Record<string, string>> = {}) {
       kit.clock.value = reducedMotion ? 2 : elapsed
       work.value += ((desks.some(q => active.includes(q) && isWorking(poses[q])) ? 1 : 0) - work.value) * (reducedMotion ? 1 : .05)
       desks.forEach((q, i) => {
@@ -198,7 +198,7 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
         const next = mine.filter(t => t.status === 'pending').length
         const first = mine.filter(t => t.status === 'pending').sort((p, q2) => (p.position ?? p.id) - (q2.position ?? q2.id))[0]
         const what = now ?? first ?? null
-        const line = needs ? 'needs you' : now ? (now.skill ? `working as ${now.skill}` : 'working') : next ? `${next} in its queue` : 'free'
+        const line = needs ? 'needs you' : live[q] ? live[q] : now ? (now.skill ? `working as ${now.skill}` : 'working') : next ? `${next} in its queue` : 'free'
         // The key holds the very words that are drawn: when the public view hides them, the plate is drawn again
         const words = what ? titleOf(what, 30) : ''
         plates.set(i, here ? `${cast[q].name}|${words}|${line}` : '', here ? (c, w, h) => {

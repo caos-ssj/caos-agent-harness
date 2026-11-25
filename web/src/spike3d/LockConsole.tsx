@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type CycleRecord, type RunOverview, type Task } from '../api'
 import { agentName } from './labData'
 import { lockReading } from './LivingRun'
+import { DraftPr } from './DraftPr'
 import { Hero, Now, Proof, Says } from './Panel'
 import { toAgent } from './seats'
 
@@ -19,7 +20,8 @@ const when = (ts: number) => new Intl.DateTimeFormat('en-US', { day: '2-digit', 
 
 type Armed = { what: 'check' | 'land' | 'discard'; key: string } | { what: 'undo'; commit: string } | null
 
-export function LockConsole({ tasks, running, queued, overview, blocked, onChanged }: {
+export function LockConsole({ tasks, running, queued, overview, blocked, onChanged, canPr = false }: {
+  canPr?: boolean
   tasks: readonly Task[]
   running: ReadonlySet<number>
   queued: number | null
@@ -149,6 +151,7 @@ export function LockConsole({ tasks, running, queued, overview, blocked, onChang
               onClick={() => setArmed({ what: 'undo', commit: tip.commit })}>Take back the last one…</button>
           </div>
           {diff?.key === 'landed' && <pre>{diff.text}</pre>}
+          {canPr && <DraftPr blocked={blocked} />}
         </>
       ) : <p className="lab-empty">Nothing has been saved yet.</p>}
 
