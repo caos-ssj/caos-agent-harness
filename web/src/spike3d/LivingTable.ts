@@ -5,7 +5,7 @@ import { mergeBakedGeometries } from './Batch'
 import { cast, queues, type Pose, type Queue } from './Cast'
 import { agentName, isWorking, titleOf } from './labData'
 import { consoleCenter } from './LabLayout'
-import { BLUE, CYAN, DIM, MINT, NEEDS, RED, eyebrow, livingKit, noise, plate, reseed, sans } from './Living'
+import { BLUE, CYAN, DIM, MINT, NEEDS, RED, STATION, STATION_PX, eyebrow, livingKit, noise, plate, reseed, sans, station } from './Living'
 import { TOOL } from './names'
 import { part, type MachineMaterials } from './Machines'
 import type { TreeNode } from './MachinesRun'
@@ -270,7 +270,7 @@ export function createRoute(parent: T.Group) {
   streams.visible = false
   const cards = kit.labels(Array.from({ length: MAX_NODES }, () => ({ at: [0, -9, 0] as [number, number, number], width: 1.16, ratio: .40, min: .060, shy: 6 })), 560)
   const ends = kit.labels([GOAL_X, RESULT_X].map(x => ({ at: [x, LINE_Y, 0] as [number, number, number], width: 1.5, ratio: .56, min: .078, shy: 6 })), 704)
-  const head = kit.labels([{ at: [GOAL_X, LINE_Y + .80, 0], width: 1.5, ratio: .30, min: .052, cut: .34, far: 15, shy: 6 }], 896)
+  const head = kit.labels([{ ...STATION, at: [GOAL_X, LINE_Y + .82, 0], shy: 6 }], STATION_PX)
   const hitMesh = kit.hit('caos-plan-whiteboard-hit', [8.6, 2.6, .6], [0, LINE_Y, 0])
   const globeHit = kit.hit('caos-plan-globe-hit', [.95, .95, .95], [0, GLOBE.y, 0])
   let signature: string | null = null
@@ -380,16 +380,7 @@ export function createRoute(parent: T.Group) {
         block(1, ghost ? 'EXAMPLE · RESULT' : 'RESULT', route.kind === 'finished' ? '#A78BFA' : MINT,
           unread ? '—' : ghost ? 'One answer to decide' : route.kind === 'finished' ? (route.done ? 'Ready: decide it' : 'No part arrived: close it') : route.kind === 'draft' ? 'Not launched yet' : route.kind === 'running' ? `${route.done} of ${all} ready` : 'Nothing yet',
           ghost ? 'yours will be here' : route.failed ? `${route.failed} did not arrive` : route.busy ? `${route.busy} working now` : '', ghost || !all)
-        head.set(0, sig, (c, w, h) => {
-          plate(c, w, h, CYAN, .90)
-          eyebrow(c, TOOL.whiteboard.name.toUpperCase(), w / 2, 66, CYAN, 36)
-          c.fillStyle = '#F2F8FF'
-          c.font = sans(600, 74)
-          c.fillText(unread ? '—' : route.kind === 'running' ? `${route.done} of ${all} ready` : route.kind === 'finished' ? (route.done ? 'Result waits for you' : 'No part arrived') : route.kind === 'draft' ? `Draft, ${all} ${all === 1 ? 'part' : 'parts'}` : 'No plan', w / 2, 152, w - 40)
-          c.fillStyle = '#B4C8DA'
-          c.font = sans(500, 46)
-          c.fillText(unread ? 'not read' : all && !ghost ? 'goal, parts in order, result' : 'write a goal and an agent proposes the parts', w / 2, 220, w - 40)
-        })
+        head.set(0, sig, (c, w, h) => station(c, w, h, TOOL.whiteboard.name, unread ? 'not read' : route.kind === 'running' ? `${route.done} of ${all} ready` : route.kind === 'finished' ? (route.done ? 'result waits for you' : 'no part arrived') : route.kind === 'draft' ? `draft, ${all} ${all === 1 ? 'part' : 'parts'}` : 'no plan yet', CYAN))
       }
       shown.forEach((n, i) => {
         const [x, y] = spots.get(n.id)!

@@ -1592,6 +1592,7 @@ class Api:
                 "pending": sum(1 for t in tasks if t["queue"] == a.name and t["status"] == "pending"),
                 "working": sum(1 for t in tasks if t["agent"] == a.name and t["status"] == "sending") + console_working.get(a.name, 0),
                 "test": orchestrator.family(a) is None,   # a plain command (cat, a script): a test engine, hidden from the pickers until it has work
+                "cost": scouting.cost_tier(a),
                 "readonly_enforced": orchestrator.readonly_enforced(a),   # False: a read-only task is only asked not to touch anything
                 "effort": a.effort,
                 "effort_support": dict(zip(("supported", "reason"), providers.effort_support(a.command, a.provider))),

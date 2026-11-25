@@ -28,7 +28,7 @@ export function livingKit(parent: T.Group, name: string, at: readonly [number, n
   const { own, group } = kit
   const clock = { value: 0 }
   const light = (uniforms: Record<string, { value: unknown }>, vertexShader: string, fragmentShader: string) => own.keep(new T.ShaderMaterial({
-    uniforms: { clock, ...uniforms }, vertexShader, fragmentShader,
+    uniforms: { clock, ...uniforms }, vertexShader, fragmentShader: fragmentShader.replace(/\}\s*$/, '\n#include <colorspace_fragment>\n}'),   // without the composer too
     transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, forceSinglePass: true, toneMapped: false,
   }))
   const shine = (geometry: T.BufferGeometry, material: T.Material, order = 3) => {
@@ -197,6 +197,22 @@ export function plate(c: CanvasRenderingContext2D, w: number, h: number, edge: s
   c.lineWidth = 3
   c.stroke()
   c.globalAlpha = 1
+}
+
+/** Every machine says the same two things, the same way and from anywhere: its name and what it reads now. */
+export const STATION = { width: 1.25, ratio: .34, min: .104 } as const
+export const STATION_PX = 640
+export function station(c: CanvasRenderingContext2D, w: number, h: number, name: string, says: string, hue: string, example = false) {
+  plate(c, w, h, hue, .84)
+  c.fillStyle = hue
+  c.fillRect(w / 2 - 46, h - 18, 92, 6)
+  c.textAlign = 'center'
+  c.fillStyle = '#FFFFFF'
+  c.font = sans(600, 72)
+  c.fillText(name, w / 2, 86, w - 36)
+  c.fillStyle = hue
+  c.font = sans(500, 54)
+  c.fillText(example ? `example · ${says}` : says, w / 2, 160, w - 36)
 }
 
 /** The name of the instrument, small and spaced, over its reading. */

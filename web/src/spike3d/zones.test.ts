@@ -9,7 +9,7 @@ describe('names of the laboratory', () => {
     expect(new Set(items)).toEqual(new Set(Object.keys(TOOL)))
     expect(zoneOf('osciloscopio')).toBe('test')
     expect(groupOf('cerebro')?.id).toBe('plan')
-    expect(ZONES.flatMap(z => z.groups)).toHaveLength(7)
+    expect(ZONES.flatMap(z => z.groups)).toHaveLength(9)
     expect(zoneOf(null)).toBeUndefined()
   })
 

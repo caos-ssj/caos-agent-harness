@@ -96,6 +96,7 @@ export function createCity(calm = false): CityRig {
           float band = exp(-pow((h - 0.10) * 7.5, 2.0)) * uGlowStrength * smoothstep(0.0, 0.14, h);
           col += uGlow * band;
           gl_FragColor = vec4(col, 1.0);
+          #include <colorspace_fragment>
         }
       `,
     }),
@@ -294,6 +295,7 @@ export function createCity(calm = false): CityRig {
           col += uReflectColor * edgeGlow * 0.14;
 
           gl_FragColor = vec4(col, 1.0);
+          #include <colorspace_fragment>
         }
       `,
     }),

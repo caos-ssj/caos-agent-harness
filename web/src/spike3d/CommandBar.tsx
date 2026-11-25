@@ -7,7 +7,7 @@ import { useKept } from './kept'
 import { api, seatOptions } from './seats'
 
 /** Something asked from another console: who should do it and the text to start from. `n` makes every request new. */
-export interface Ask { n: number; target?: string; text?: string }
+export interface Ask { n: number; target?: string; text?: string; expert?: string }
 
 const PLAN = '#plan'
 
@@ -42,6 +42,7 @@ export function CommandBar({ agents, roster, skills, blocked, ask, onPlan, onCre
     if (!ask) return
     if (ask.target && (ask.target === PLAN || options.includes(ask.target))) setTarget(ask.target)
     if (ask.text !== undefined) setText(ask.text)
+    if (ask.expert !== undefined) setExpert(ask.expert)
     setArmed(false)
     setOpen(true)
     input.current?.focus()

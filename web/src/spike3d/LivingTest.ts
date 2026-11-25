@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { OfficeLab, SkillEvidence, Task } from '../api'
 import { cast, type Queue } from './Cast'
 import { agentName, tally, trials, type Trial } from './labData'
-import { CYAN, DIM, EDGE, MINT, RED, VIOLET, bell, code, livingKit, noise, eyebrow, plate, reseed, ringShape, sans } from './Living'
+import { CYAN, DIM, EDGE, MINT, RED, VIOLET, bell, code, STATION, STATION_PX, station, livingKit, noise, plate, reseed, ringShape, sans } from './Living'
 import { TOOL } from './names'
 import type { MachineMaterials } from './Machines'
 
@@ -44,8 +44,8 @@ export function createTrust(parent: T.Group, anchor: T.Vector3, yaw: number, sha
   `, 11, { rate, spread, on, place, hue }, head)
   const cores = kit.instances(new T.CylinderGeometry(.004, .010, 1, 8).translate(0, .5, 0), new T.MeshBasicMaterial({ toneMapped: false }), COLUMNS)
   const halos = kit.instances(ringShape(1, .045), new T.MeshBasicMaterial({ toneMapped: false }), COLUMNS * 2)
-  const labels = kit.labels(Array.from({ length: COLUMNS }, () => ({ at: [0, .27, 1.0] as [number, number, number], width: .60, ratio: .72, min: .028 })), 384)
-  const title = kit.labels([{ at: [0, 2.82, 0], width: 1.5, ratio: .30, min: .056, cut: .34, far: 15 }], 768)
+  const labels = kit.labels(Array.from({ length: COLUMNS }, () => ({ at: [0, .27, 1.0] as [number, number, number], width: .60, ratio: .72, min: .028, near: 12 })), 384)
+  const title = kit.labels([{ ...STATION, at: [0, 2.82, 0] }], STATION_PX)
   const hitMesh = kit.hit('caos-oscilloscope-hit', [4.6, 2.6, 1.2], [0, 1.3, 0])
   const dummy = new T.Object3D()
   const tint = new T.Color()
@@ -88,14 +88,7 @@ export function createTrust(parent: T.Group, anchor: T.Vector3, yaw: number, sha
           } : null)
         }
         title.set(0, sig, (c, w, h) => {
-          plate(c, w, h, MINT, .86)
-          eyebrow(c, `${ghost ? 'EXAMPLE · ' : ''}${TOOL.osciloscopio.name.toUpperCase()}`, w / 2, 62, ghost ? '#8FA5BA' : MINT, 38)
-          c.fillStyle = '#F2F8FF'
-          c.font = sans(600, 68)
-          c.fillText('First-try acceptance', w / 2, 136, w - 40)
-          c.fillStyle = '#B4C8DA'
-          c.font = sans(500, 42)
-          c.fillText(lab === null ? 'not read' : ghost ? 'decide deliveries to see yours' : !rows.some(r => r.decided) ? 'nothing decided yet' : 'tall: accepted · narrow: enough sample', w / 2, 194, w - 40)
+          station(c, w, h, TOOL.osciloscopio.name, lab === null ? 'not read' : ghost ? 'first-try acceptance' : !rows.some(r => r.decided) ? 'nothing decided yet' : 'first-try acceptance', MINT, ghost)
         })
       }
       let moving = changed
@@ -211,8 +204,8 @@ export function createCalibration(parent: T.Group, at: readonly [number, number,
   kit.cloud(700, i => ({ p: [...ends[i % 2]] as [number, number, number], q: [noise() * 6.283, bell() * .22 + .42, bell() * .16, .4 + noise() * .5], s: .4 + noise() * .4, c: new T.Color(SIDES[i % 2].color) }), `
     float w = p.x < 0. ? busy.x : busy.y; float an = q.x + t * q.w; p.x += cos(an) * q.y; p.z += sin(an) * q.y; p.y += q.z + sin(an * 2.) * .05; al = .75 * w;
   `, 9, { busy }, 'uniform vec2 busy;')
-  const labels = kit.labels(SIDES.map(({ s }) => ({ at: [s * 1.20, 1.28, .30] as [number, number, number], width: .85, ratio: .52, min: .045 })), 512)
-  const foot = kit.labels([{ at: [0, .40, .86], width: 1.05, ratio: .34, min: .048 }], 640)
+  const labels = kit.labels(SIDES.map(({ s }) => ({ at: [s * 1.20, 1.28, .30] as [number, number, number], width: .85, ratio: .52, min: .045, near: 14 })), 512)
+  const foot = kit.labels([{ ...STATION, at: [0, .52, .92] }], STATION_PX)
   const hitMesh = kit.hit('caos-analysis-table-hit', [3.0, 2.4, 1.4], [0, 1.2, 0])
   return {
     hitMesh,
@@ -250,14 +243,7 @@ export function createCalibration(parent: T.Group, at: readonly [number, number,
         })
       })
       foot.set(0, `${trial?.prompt ?? 'none'}|${ghost}`, (c, w, h) => {
-        plate(c, w, h, '#DFF4FF')
-        c.fillStyle = '#F2F8FF'
-        c.font = sans(600, 54)
-        c.fillText(ghost ? 'Example' : trial ? 'Same task, same rules' : 'No comparison yet', w / 2, 122)
-        c.fillStyle = '#B4C8DA'
-        c.font = sans(500, 40)
-        c.fillText(trial ? trial.prompt : 'compare two agents', w / 2, 178, w - 40)
-        eyebrow(c, TOOL['mesa-holografica'].name.toUpperCase(), w / 2, 60, CYAN, 34)
+        station(c, w, h, TOOL['mesa-holografica'].name, ghost ? 'same task, two agents' : trial ? 'same task, two agents' : 'no comparison yet', CYAN, ghost)
       })
     },
     dispose: kit.own.dispose,
@@ -351,7 +337,7 @@ export function createIntegrity(parent: T.Group, anchor: T.Vector3, yaw: number,
       else { p = cell.xyz + (dir * .5 + vec3(q.y, q.z, q.x - .5) * .8) * k2 * .7; c = hue[k]; al *= exp(-k2 * 2.6); }
     }
   `, 10, { where, hue }, `uniform vec4 where[${CELLS}]; uniform vec3 hue[${CELLS}];`)
-  const label = kit.labels([{ at: [0, 3.36, 0], width: 1.25, ratio: .42, min: .060 }], 768)
+  const label = kit.labels([{ ...STATION, at: [0, 3.42, 0] }], STATION_PX)
   const foot = kit.labels([{ at: [0, .30, 1.42], width: 1.9, ratio: .12, min: .080, near: 14 }], 900)
   const hitMesh = kit.hit('caos-mutation-hit', [3.4, 3.2, 2.4], [0, 1.6, 0])
   const dummy = new T.Object3D()
@@ -392,14 +378,7 @@ export function createIntegrity(parent: T.Group, anchor: T.Vector3, yaw: number,
         cells.instanceMatrix.needsUpdate = true
         for (let i = at; i < CELLS; i++) where.value[i].set(0, -9, 0, 0)
         label.set(0, sig, (c, w, h) => {
-          plate(c, w, h, escapedCount ? RED : MINT, .80)
-          eyebrow(c, TOOL.mutacion.name.toUpperCase(), w / 2, 66, MINT, 40)
-          c.fillStyle = '#F2F8FF'
-          c.font = sans(600, 116)
-          c.fillText(lab?.mutation.total ? `${lab.mutation.caught} / ${lab.mutation.total}` : '—', w / 2, 184)
-          c.fillStyle = escapedCount ? RED : '#B4C8DA'
-          c.font = sans(600, 60)
-          c.fillText(lab === null ? 'not read' : !lab.mutation.total ? 'no report here' : escapedCount ? `${escapedCount} got through` : 'every fault caught', w / 2, 268)
+          station(c, w, h, TOOL.mutacion.name, lab === null ? 'not read' : !lab.mutation.total ? 'no report here' : escapedCount ? `${escapedCount} of ${lab.mutation.total} got through` : `${lab.mutation.caught} of ${lab.mutation.total} caught`, escapedCount ? RED : MINT)
         })
         foot.set(0, sig, items.length ? (c, w, h) => {
           plate(c, w, h, '#B4C8DA')

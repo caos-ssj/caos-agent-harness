@@ -177,7 +177,7 @@ export function controlCamera(
     apply()
   }
 
-  // Keeps the subject centered in the free part of the stage while a side panel is open
+  // Keeps the subject centered in the free part of the stage: a panel on the right is positive, a caption on the left negative
   let inset = 0
   function setInset(pixels: number) {
     inset = pixels
@@ -186,7 +186,7 @@ export function controlCamera(
   }
 
   function applyInset() {
-    if (inset > 0 && width - inset > 360) camera.setViewOffset(width, height, inset / 2, 0, width, height)
+    if (inset !== 0 && width - Math.abs(inset) > 360) camera.setViewOffset(width, height, inset / 2, 0, width, height)
     else camera.clearViewOffset()
   }
 

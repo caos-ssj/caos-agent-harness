@@ -24,6 +24,8 @@ import { AgentCard } from './AgentCard'
 import { EMPTY_PLAN, PlanConsole, planProblems } from './PlanConsole'
 import { useKept } from './kept'
 import { PublicControls } from './PublicControls'
+import { GuideTour, STOPS } from './GuideTour'
+import { AgentsConsole, ConnectionsConsole, ExpertsConsole } from './TeamConsole'
 import { publicEvents, publicRuns, publicTasks } from './publicView'
 import { createRecorder, FORMATS, type Format } from './Recorder'
 import { SettingsMenu, type Ambience } from './SettingsMenu'
@@ -36,7 +38,7 @@ import { TaskPanel } from './TaskPanel'
 import { chime } from './Sound'
 import { routeOf } from './route'
 import { CommandBar, type Ask } from './CommandBar'
-import { TOOL, groupOf, zoneOf, type ToolId } from './names'
+import { TOOL, isTeam, type TeamId, groupOf, zoneOf, type ToolId } from './names'
 import { LockConsole } from './LockConsole'
 import { Guide, Keys } from './Panel'
 import { TrustConsole } from './TrustConsole'
@@ -50,7 +52,7 @@ export { choosePose } from './Cast'
 /** Sources that watch the agents' terminals; with one of them, no signal really means nobody is there. */
 const MONITORS = new Set(['Herdr', 'agent-board'])
 
-type Panel = 'agent' | 'trace' | 'review' | 'tray' | 'whiteboard' | 'instrument' | 'stalled'
+type Panel = 'agent' | 'trace' | 'review' | 'tray' | 'whiteboard' | 'instrument' | 'stalled' | 'team'
 
 const INSTRUMENT_PRESET_MAP: Record<LabInstrumentId, CameraPreset> = {
   mutacion: 'mutacion',
@@ -63,7 +65,7 @@ const INSTRUMENT_PRESET_MAP: Record<LabInstrumentId, CameraPreset> = {
   cerebro: 'cerebro',
 }
 
-const ZONE_COLOR: Record<string, string> = { test: '#6EE7B7', run: '#5CE1E6', review: '#A78BFA' }
+const ZONE_COLOR: Record<string, string> = { test: '#6EE7B7', run: '#5CE1E6', review: '#A78BFA', team: '#F0A9C0' }
 
 function chipFor(item: Exclude<CameraPick, null>) {
   if (isLabInstrumentId(item) || item === 'review' || item === 'tray' || item === 'whiteboard') {
@@ -164,6 +166,7 @@ const panelTitle: Record<Panel, string> = {
   whiteboard: TOOL.whiteboard.name,
   instrument: 'Machine console',
   stalled: 'Tasks with no response',
+  team: 'The team',
 }
 
 function initialQueryPreset(): {
@@ -292,7 +295,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   const [touring, setTouring] = useState(false)
   const [recording, setRecording] = useState(false)
   const [captureSaid, setCaptureSaid] = useState('')
-  const markRef = useRef({ title: 'CAOS LAB', note: '' })
+  const markRef = useRef<ReturnType<Parameters<typeof createRecorder>[0]>>({ title: 'CAOS LAB', note: '' })
   const recorder = useRef<ReturnType<typeof createRecorder> | null>(null)
   const [wide, setWide] = useState(false)
   const panelRef = useRef<HTMLElement>(null)
@@ -310,6 +313,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     return null
   })
   const [message, setMessage] = useState('')
+  const [teamTool, setTeamTool] = useState<TeamId>('agents')
+  const [tour, setTour] = useState<{ at: number; playing: boolean; recording?: boolean } | null>(null)
   const [browserError, setBrowserError] = useState(false)
   const autoLaunchedRef = useRef(false)
   function openPanel(next: Panel, vista?: CameraPreset) {
@@ -327,6 +332,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   function openTool(id: ToolId) {
     if (id === 'whiteboard') openPanel('whiteboard', 'pizarra')
     else if (id === 'tray') openTray()
+    else if (isTeam(id)) { setTeamTool(id); setWide(false); openPanel('team', 'cerebro') }
     else openInstrument(id)
   }
   function openInstrument(id: LabInstrumentId) {
@@ -343,6 +349,34 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     scene.current?.overview()
     returnFocus.current?.focus()
     returnFocus.current = null
+  }
+  /** The guided tour: the camera goes to each machine and one caption says what it is. No panel is open meanwhile. */
+  function goStop(at: number) {
+    const id = STOPS[at].id
+    if (id === 'open' || id === 'close') scene.current?.overview()
+    else scene.current?.focusPreset(id === 'whiteboard' ? 'pizarra' : id === 'tray' ? 'bandeja' : isTeam(id) ? 'cerebro' : INSTRUMENT_PRESET_MAP[id])
+    setTour(prev => ({ playing: true, ...prev, at }))
+  }
+  function startGuide(record = false) {
+    if (panel) closePanel()
+    if (record) {
+      recorder.current ??= createRecorder(() => markRef.current)
+      try {
+        scene.current?.setCapture(FORMATS[format].height)
+        recorder.current.start(format)
+        setRecording(true)
+        setCaptureSaid('')
+      } catch {
+        scene.current?.setCapture(null)
+        return setCaptureSaid('This browser cannot record video.')
+      }
+    }
+    goStop(0)
+  }
+  function endGuide() {
+    setTour(null)
+    scene.current?.overview()
+    if (recorder.current?.recording) endTour()
   }
   const openTrayRef = useRef(openTray)
   openTrayRef.current = openTray
@@ -477,8 +511,9 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
 
   // Neither the panel nor the rail of people covers the subject: the camera recenters between the two
   useEffect(() => {
+    if (tour) return scene.current?.setInset(format === 'wide' && window.innerWidth > 900 && tour.at > 0 && tour.at < STOPS.length - 1 ? -420 : 0)
     scene.current?.setInset(panel ? (panelRef.current?.offsetWidth ?? 460) + 16 - (window.innerWidth > 900 ? 160 : 0) : 0)
-  }, [panel !== null, wide])
+  }, [panel !== null, wide, tour?.at, format])
 
   const firstPanel = useRef(true)
   useEffect(() => {
@@ -812,6 +847,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
 
   markRef.current = {
     title: 'CAOS LAB · 3D',
+    caption: tour ? { name: STOPS[tour.at].name, what: STOPS[tour.at].what, gets: STOPS[tour.at].gets, color: ZONE_COLOR[STOPS[tour.at].zone] ?? '#E4EEF7' } : undefined,
     note: simMode || simLocalMode ? 'SIMULATED DATA' : offline || !data ? 'NO LIVE DATA' : `LIVE BOARD · ${data.tasks.length} TASKS · TEXT HIDDEN`,
   }
   function enterPublic() {
@@ -937,7 +973,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     }
   }
 
-  const tool: ToolId | null = panel === 'instrument' ? activeInstrument : panel === 'whiteboard' || panel === 'tray' ? panel : null
+  const tool: ToolId | null = panel === 'instrument' ? activeInstrument : panel === 'team' ? teamTool : panel === 'whiteboard' || panel === 'tray' ? panel : null
   useEffect(() => { setGuide(false) }, [tool])
   /** The plan on the table, as the room shows it. The draft is shown by its own editor. */
   const route = useMemo(() => routeOf(simMode ? [] : shownRuns ?? [], shownFinished, null, simMode ? [] : tasks, false), [simMode, shownRuns, shownFinished, tasks])
@@ -1022,6 +1058,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       data-phase={phase}
       data-offline={offline ? 'true' : 'false'}
       data-public={publicView ? 'true' : 'false'}
+      data-tour={tour ? 'true' : 'false'}
       data-format={publicView ? format : 'wide'}
       data-quality={qualityStatus.level}
       data-reduced-motion={reducedMotion ? 'true' : 'false'}
@@ -1057,6 +1094,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
               {Boolean(data.summary?.needs_you) && <button type="button" className="lab-pill" data-needs="true" onClick={() => openTray()}>{data.summary!.needs_you} to decide</button>}
             </>
           )}
+          <button type="button" className="lab-what" data-testid="guide-open" onClick={() => startGuide()} title="A tour of the lab, explained">What is this?</button>
           <button type="button" onClick={() => { if (panel) closePanel(); else scene.current?.overview() }} title="Home or 0">Overview</button>
           <SettingsMenu
             ambience={ambience} onAmbience={setAmbience}
@@ -1194,7 +1232,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
           <>
             <p className="lab-mark" data-testid="public-mark"><b>{markRef.current.title}</b>{markRef.current.note}</p>
             <PublicControls format={format} onFormat={setFormat} touring={touring} recording={recording} message={captureSaid}
-              onTour={toggleTour} onRecord={toggleRecord} onPhoto={() => void takePhoto()} onExit={exitPublic} />
+              onGuide={() => startGuide(true)} onTour={toggleTour} onRecord={toggleRecord} onPhoto={() => void takePhoto()} onExit={exitPublic} />
           </>
         )}
         {!publicView && (
@@ -1204,10 +1242,12 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
             onOpen={queue => { if (queues.includes(queue as Queue)) { setAgent(queue as Queue); setPanel('agent') } }} />
         )}
         {!publicView && <EquipmentBar
-          active={panel === 'instrument' ? activeInstrument : panel === 'whiteboard' || panel === 'tray' ? panel : null}
+          active={tool}
           review={data?.summary?.needs_you ?? null}
           onPick={openTool}
         />}
+
+        {tour && <GuideTour at={tour.at} playing={tour.playing} onGo={goStop} onPlay={playing => setTour(prev => prev && { ...prev, playing })} onEnd={endGuide} />}
 
         {node && touched && !publicView && (
           <div className="lab-node" role="dialog" aria-label={touched.title} data-testid="part-card" style={{ left: node.x, top: node.y, ['--hue' as string]: cast[touched.agent as Queue]?.accent ?? '#8fa5ba' }}>
@@ -1314,6 +1354,14 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
               model={data?.agents.find(a => a.name === agent)?.model ?? data?.agents.find(a => a.name === agent)?.system ?? null}
               onFocus={() => scene.current?.focus(agent)} onTray={openTray} onStalled={() => openPanel('stalled')} onTask={id => void showTask(id, 'trace')}
               onCreated={async id => { knownTaskIdsRef.current?.add(id); scene.current?.triggerTaskCreated(agent); await refreshBoard() }} />
+          )}
+
+          {panel === 'team' && (
+            teamTool === 'agents'
+              ? <AgentsConsole agents={data?.agents ?? []} lab={lab} people={effectivePeople} onAgent={queue => { setAgent(queue); setPanel('agent') }} onAsk={target => askFor({ target })} />
+              : teamTool === 'experts'
+                ? <ExpertsConsole skills={data?.skills ?? []} onAsk={expert => askFor({ expert })} />
+                : <ConnectionsConsole providers={providers} onManage={() => window.location.assign(`${location.pathname}#providers`)} />
           )}
 
           {/* Delivery Tray Card: Accept, Return with Note, and Real Evidence */}

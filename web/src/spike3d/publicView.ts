@@ -10,7 +10,7 @@ export function publicTitle(task: Pick<Task, 'id' | 'text' | 'research' | 'paren
 }
 
 export function publicTasks(tasks: readonly Task[]): Task[] {
-  return tasks.map(t => ({ ...t, text: publicTitle(t), criteria: null, review_note: null, worktree_key: null, skill: null }))
+  return tasks.map(t => ({ ...t, text: publicTitle(t), title: null, criteria: null, review_note: null, worktree_key: null, skill: null }))
 }
 
 export function publicEvents(events: readonly ActivityEvent[], tasks: readonly Task[]): ActivityEvent[] {
@@ -22,5 +22,5 @@ export function publicEvents(events: readonly ActivityEvent[], tasks: readonly T
 }
 
 export function publicRuns(runs: readonly OfficeOrchestration[]): OfficeOrchestration[] {
-  return runs.map(run => ({ ...run, subtasks: run.subtasks.map((s, i) => ({ ...s, title: s.task_id === null ? `Subtask ${i + 1}` : `Task #${s.task_id}` })) }))
+  return runs.map(run => ({ ...run, goal: 'A goal, kept private', subtasks: run.subtasks.map((s, i) => ({ ...s, title: s.task_id === null ? `Subtask ${i + 1}` : `Task #${s.task_id}` })) }))
 }

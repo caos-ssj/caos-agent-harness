@@ -1,7 +1,7 @@
 import * as T from 'three'
 import type { ActivityEvent, OfficeLab, Task } from '../api'
 import { CHANNELS, CHANNEL_COLOR, EVENT_LABEL, agentName, channelOf, titleOf } from './labData'
-import { eyebrow, BLUE, CYAN, EDGE, MINT, NEEDS, RED, SANS, VIOLET, code, livingKit, noise, plate, reseed, ringShape, sans } from './Living'
+import { BLUE, CYAN, EDGE, MINT, NEEDS, RED, SANS, VIOLET, code, STATION, STATION_PX, station, livingKit, noise, plate, reseed, ringShape, sans } from './Living'
 import { TOOL } from './names'
 import { mono, part, type MachineMaterials } from './Machines'
 import { mergeBakedGeometries } from './Batch'
@@ -94,7 +94,7 @@ export function createOffice(parent: T.Group, desk: readonly [number, number, nu
     }`,
   }))
   kit.shine(panes, glass, 8)
-  const title = kit.labels([{ at: [0, 3.18, -1.9], width: 1.2, ratio: .36, min: .046 }], 768)
+  const title = kit.labels([{ ...STATION, at: [0, 3.05, -1.9] }], STATION_PX)
   const hitMesh = kit.hit('caos-delivery-tray-hit', [3.4, 2.2, 1.4], [0, 1.6, -1.6])
   const dummy = new T.Object3D()
   const tint = new T.Color()
@@ -162,11 +162,7 @@ export function createOffice(parent: T.Group, desk: readonly [number, number, nu
       if (sig === signature) return
       signature = sig
       title.set(0, `${n}|${asks}|${input.needsYou === null}`, (c, w, h) => {
-        plate(c, w, h, asks ? NEEDS : n ? VIOLET : CYAN, .86)
-        eyebrow(c, TOOL.tray.name.toUpperCase(), w / 2, 78, asks ? NEEDS : n ? VIOLET : CYAN, 38)
-        c.fillStyle = '#F2F8FF'
-        c.font = sans(600, 82)
-        c.fillText(input.needsYou === null && !input.inbox.length ? '—' : n ? `${n} wait for you` : 'Nothing to decide', w / 2, 180, w - 40)
+        station(c, w, h, TOOL.tray.name, input.needsYou === null && !input.inbox.length ? 'not read' : n ? `${n} wait for you` : 'nothing to decide', asks ? NEEDS : n ? VIOLET : CYAN)
       })
       pane(0, asks ? NEEDS : n ? VIOLET : CYAN, (w) => {
         say(input.needsYou === null && !input.inbox.length ? '—' : String(n), 56, 220, sans(600, 210), asks ? NEEDS : n ? '#CFC1FF' : '#F2F8FF')
@@ -243,7 +239,7 @@ export function createMemory(parent: T.Group, anchor: T.Vector3, shared: Machine
     void main() { vec2 d = min(vUv, 1. - vUv); float e = 1. - smoothstep(.02, .06, min(d.x, d.y)); float rows = step(.5, fract(vUv.y * 9.)) * step(.14, vUv.x) * step(vUv.x, .80) * step(.16, vUv.y) * step(vUv.y, .84);
       gl_FragColor = vec4(vC * (.10 + .95 * e + .22 * rows), 1.); }`)
   const slates = kit.instances(new T.PlaneGeometry(.24, .34), material, SLATES)
-  const label = kit.labels([{ at: [0, 1.80, -.5], width: 1.1, ratio: .44, min: .058, shy: 4.5 }], 704)
+  const label = kit.labels([{ ...STATION, at: [0, 1.80, -.5], shy: 4.5 }], STATION_PX)
   const hitMesh = kit.hit('caos-archive-hit', [3.2, 2.4, 1.2], [0, 1.2, 0])
   const dummy = new T.Object3D()
   const tint = new T.Color()
@@ -261,17 +257,9 @@ export function createMemory(parent: T.Group, anchor: T.Vector3, shared: Machine
         slates.visible = count > 0
         for (let i = 0; i < count; i++) slates.setColorAt(i, tint.set(REVIEW[kept[i].review ?? ''] ?? VIOLET).multiplyScalar(i === 0 ? 1.6 : 1.05))
         slates.instanceColor!.needsUpdate = true
-        const open = kept.filter(x => x.state === 'to_review' || x.state === 'verify').length, ok = kept.filter(x => x.review === 'ok').length
+        const ok = kept.filter(x => x.review === 'ok').length
         label.set(0, sig, (c, w, h) => {
-          c.fillStyle = 'rgba(6, 11, 18, .78)'
-          c.beginPath(); c.roundRect(4, 4, w - 8, h - 8, 16); c.fill()
-          eyebrow(c, TOOL.archivo.name.toUpperCase(), w / 2, 70, VIOLET, 40)
-          c.fillStyle = '#F2F8FF'
-          c.font = sans(600, 92)
-          c.fillText(traceCount === null ? '—' : `${traceCount} kept`, w / 2, 168, w - 40)
-          c.fillStyle = '#B4C8DA'
-          c.font = sans(500, 52)
-          c.fillText(traceCount === null ? 'not read' : readerPresent ? 'being read' : traceCount ? `${ok} accepted · ${open} open` : 'no deliveries yet', w / 2, 246, w - 40)
+          station(c, w, h, TOOL.archivo.name, traceCount === null ? 'not read' : traceCount ? `${traceCount} kept, ${ok} accepted` : 'no deliveries yet', VIOLET)
         })
       }
       const t = reducedMotion ? 0 : elapsed
@@ -353,17 +341,10 @@ export function createDies(parent: T.Group, anchor: T.Vector3, shared: MachineMa
     dummy.updateMatrix()
     cells.setMatrixAt(i * CELLS + k, dummy.matrix)
   }
-  const labels = kit.labels([0, 1, 2].map(i => ({ at: [at(i), .25, .52] as [number, number, number], width: .84, ratio: .36, min: .034 })), 448)
-  const head = kit.labels([{ at: [0, 1.30, Z], width: 1.2, ratio: .26, min: .034 }], 640)
+  const labels = kit.labels([0, 1, 2].map(i => ({ at: [at(i), .25, .52] as [number, number, number], width: .84, ratio: .36, min: .034, near: 11 })), 448)
+  const head = kit.labels([{ ...STATION, at: [0, 1.36, Z] }], STATION_PX)
   head.set(0, 'head', (c, w, high) => {
-    plate(c, w, high, EDGE, .86)
-    c.textAlign = 'center'
-    c.fillStyle = '#F2F8FF'
-    c.font = sans(600, 58)
-    c.fillText(TOOL.local.name, w / 2, 72, w - 40)
-    c.fillStyle = '#A9BCCD'
-    c.font = sans(500, 40)
-    c.fillText('private, nothing leaves this machine', w / 2, 130, w - 40)
+    station(c, w, high, TOOL.local.name, 'private, stays here', BLUE)
   })
   const hitMesh = kit.hit('caos-local-room-hit', [3.4, 1.8, 1.8], [0, .9, 0])
   return {
@@ -424,8 +405,8 @@ export function drawTimeline(c: CanvasRenderingContext2D, W: number, H: number, 
   const list = [...events].sort((a, b) => a.ts - b.ts)
   const x0 = 330, x1 = W - 70, y0 = 120, step = (H - 260) / CHANNELS.length
   c.fillStyle = '#F2F8FF'
-  c.font = sans(600, 46)
-  c.fillText(TOOL['muro-curvo'].name, 44, 70)
+  c.font = sans(600, 62)
+  c.fillText(TOOL['muro-curvo'].name, 44, 76)
   c.textAlign = 'right'
   c.fillStyle = '#9DB8CF'
   c.font = sans(500, 36)

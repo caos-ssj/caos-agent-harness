@@ -21,8 +21,39 @@ function save(blob: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
+/** The words of the tour, inside the film: the recorder copies the canvas and not the page. */
+function drawCaption(c: CanvasRenderingContext2D, say: { name: string; what: string; gets: string; color: string }, width: number, height: number, u: number) {
+  const x = 60 * u, wide = Math.min(width - 120 * u, 980 * u), sans = '"IBM Plex Sans", "Segoe UI", sans-serif'
+  const lines = (text: string, font: string) => {
+    c.font = font
+    const out: string[] = []
+    let now = ''
+    for (const word of text.split(' ')) {
+      if (now && c.measureText(`${now} ${word}`).width > wide) { out.push(now); now = word } else now = now ? `${now} ${word}` : word
+    }
+    return [...out, now]
+  }
+  const what = lines(say.what, `400 ${34 * u}px ${sans}`), gets = lines(say.gets, `500 ${30 * u}px ${sans}`)
+  const high = (96 + what.length * 44 + gets.length * 40 + 24) * u
+  const top = height - high - (width < height ? 190 : 60) * u
+  c.fillStyle = 'rgba(8, 12, 18, .66)'
+  c.beginPath(); c.roundRect(x - 34 * u, top - 34 * u, wide + 68 * u, high + 44 * u, 26 * u); c.fill()
+  c.fillStyle = say.color
+  c.fillRect(x - 34 * u, top - 4 * u, 6 * u, high - 16 * u)
+  c.textAlign = 'left'
+  c.fillStyle = '#F4F8FC'
+  c.font = `600 ${58 * u}px ${sans}`
+  c.fillText(say.name, x, top + 48 * u)
+  c.fillStyle = '#D3DEE8'
+  c.font = `400 ${34 * u}px ${sans}`
+  what.forEach((l, i) => c.fillText(l, x, top + (108 + i * 44) * u))
+  c.fillStyle = say.color
+  c.font = `500 ${30 * u}px ${sans}`
+  gets.forEach((l, i) => c.fillText(l, x, top + (116 + what.length * 44 + i * 40) * u))
+}
+
 /** Paints the scene and its mark into one canvas: what is saved always carries the mark. */
-export function createRecorder(mark: () => { title: string; note: string }) {
+export function createRecorder(mark: () => { title: string; note: string; caption?: { name: string; what: string; gets: string; color: string } }) {
   const out = document.createElement('canvas')
   const ctx = out.getContext('2d')!
   let size: Format | null = null
@@ -48,8 +79,9 @@ export function createRecorder(mark: () => { title: string; note: string }) {
     const scale = Math.max(width / source.width, height / source.height)
     const w = source.width * scale, h = source.height * scale
     ctx.drawImage(source, (width - w) / 2, (height - h) / 2, w, h)
-    const { title, note } = mark()
+    const { title, note, caption } = mark()
     const u = Math.min(width, height) / 1080
+    if (caption) drawCaption(ctx, caption, width, height, u)
     ctx.textBaseline = 'alphabetic'
     ctx.font = `600 ${24 * u}px "JetBrains Mono", monospace`
     const right = width - 36 * u, base = height - 36 * u

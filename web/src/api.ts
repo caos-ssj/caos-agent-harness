@@ -19,6 +19,8 @@ export interface Agent {
   working: number
   /** False: a read-only task is only asked not to touch anything, this agent has no read-only form to enforce. */
   readonly_enforced?: boolean
+  /** What one call costs: free, cheap or paid. */
+  cost?: string
   /** A plain command, not an AI agent: kept out of the pickers unless it has work. */
   test?: boolean
   /** The effort written for this agent in harness.toml, or null for the tool's own default. */

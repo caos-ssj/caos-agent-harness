@@ -26,8 +26,10 @@ describe('public view', () => {
   it('masks events, even of tasks it does not know, and running plans', () => {
     const ev: ActivityEvent = { ts: 1, kind: 'done', task_id: 99, text: SECRET, agent: 'codex', note: SECRET }
     expect(publicEvents([ev], [])[0]).toEqual({ ...ev, text: 'Task #99', note: '' })
-    const run = { id: 'r', phase: 'delegating' as const, orchestrator: 'claude', subtasks: [{ id: 's', title: SECRET, agent: 'codex', state: 'running' as const, task_id: null }] }
-    expect(JSON.stringify(publicRuns([run]))).not.toContain('private')
+    expect(JSON.stringify(publicTasks([task({ title: SECRET })]))).not.toMatch(/private|someone/)
+    const run = { goal: SECRET, id: 'r', phase: 'delegating' as const, orchestrator: 'claude', subtasks: [{ id: 's', title: SECRET, agent: 'codex', state: 'running' as const, task_id: null }] }
+    expect(JSON.stringify(publicRuns([run]))).not.toMatch(/private-|someone/)
+    expect(publicRuns([run])[0].goal).toBe('A goal, kept private')
   })
 })
 

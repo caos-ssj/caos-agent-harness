@@ -1,7 +1,7 @@
 import * as T from 'three'
 import type { RunOverview, Task } from '../api'
 import { mergeBakedGeometries } from './Batch'
-import { BLUE, CYAN, EDGE, MINT, RED, bell, eyebrow, livingKit, noise, plate, reseed, sans } from './Living'
+import { BLUE, CYAN, EDGE, MINT, RED, bell, STATION, STATION_PX, station, livingKit, noise, plate, reseed, sans } from './Living'
 import { TOOL } from './names'
 import { part, type MachineMaterials } from './Machines'
 
@@ -66,9 +66,9 @@ export function createLock(parent: T.Group, at: T.Vector3, shared: MachineMateri
   const voxels = kit.instances(new T.BoxGeometry(.066, .066, .066), new T.MeshBasicMaterial({ toneMapped: false }), CLUSTERS * VOXELS)
   const strata = kit.instances(new T.BoxGeometry(.74, .045, .90), new T.MeshBasicMaterial({ toneMapped: false }), STRATA)
   const shape = Array.from({ length: VOXELS }, () => [Math.round(bell() * 2.0) * .076, Math.round(bell() * 1.8) * .076, Math.round(bell() * 1.8) * .076, noise()] as const)
-  const signs = kit.labels(GATES.map(({ x }) => ({ at: [x, 2.62, 0] as [number, number, number], width: .92, ratio: .42, min: .046 })), 512)
-  const title = kit.labels([{ at: [0, 3.30, 0], width: 1.5, ratio: .30, min: .050, cut: .34, far: 13 }], 896)
-  const note = kit.labels([{ at: [0, .62, 1.15], width: 1.15, ratio: .30, min: .062 }], 640)
+  const signs = kit.labels(GATES.map(({ x }) => ({ at: [x, 2.62, 0] as [number, number, number], width: .92, ratio: .42, min: .046, near: 17 })), 512)
+  const title = kit.labels([{ ...STATION, at: [0, 3.46, 0] }], STATION_PX)
+  const note = kit.labels([{ at: [0, .62, 1.15], width: 1.15, ratio: .30, min: .062, near: 17 }], 640)
   const hitMesh = kit.hit('caos-supercomputer-hit', [9.0, 2.6, 1.8], [0, 1.3, 0])
   const dummy = new T.Object3D()
   const tint = new T.Color()
@@ -124,14 +124,7 @@ export function createLock(parent: T.Group, at: T.Vector3, shared: MachineMateri
       strata.instanceMatrix.needsUpdate = true
       strata.instanceColor!.needsUpdate = true
       title.set(0, `${r.waiting}|${r.blocked.length}|${r.landed}|${unread}|${ghost}`, (c, w, h) => {
-        plate(c, w, h, CYAN, .86)
-        eyebrow(c, `${ghost ? 'EXAMPLE · ' : ''}${TOOL.supercomputador.name.toUpperCase()}`, w / 2, 66, ghost ? '#8FA5BA' : CYAN, 36)
-        c.fillStyle = r.blocked.length ? RED : '#F2F8FF'
-        c.font = sans(600, 74)
-        c.fillText(unread ? '—' : ghost ? 'Nothing waits' : r.blocked.length ? `${r.blocked.length} blocked` : r.waiting ? `${r.waiting} to check` : 'Nothing to check', w / 2, 152, w - 40)
-        c.fillStyle = '#B4C8DA'
-        c.font = sans(500, 46)
-        c.fillText(unread ? 'not read' : ghost ? 'a change made in its own copy arrives here' : 'another agent reads it, tests run, it is saved', w / 2, 220, w - 40)
+        station(c, w, h, TOOL.supercomputador.name, unread ? 'not read' : ghost ? 'nothing waits' : r.blocked.length ? `${r.blocked.length} blocked` : r.waiting ? `${r.waiting} to check` : 'nothing to check', r.blocked.length ? RED : BLUE, ghost)
       })
       const ex = ghost ? 'example' : null
       const read = [
