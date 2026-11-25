@@ -95,31 +95,31 @@ export function makeFinishMaps() {
   a.fillRect(0, 0, 96, 96)
   const ao = new T.CanvasTexture(aoCanvas)
 
-  // High-resolution 512x512 honed architectural slate-concrete slab texture with fine metallic silver joints
+  // High-resolution 512x512 honed architectural slate-concrete slab texture with fine joints
   const slabCanvas = document.createElement('canvas')
   slabCanvas.width = slabCanvas.height = 512
   const s = slabCanvas.getContext('2d')!
   s.fillStyle = '#5e646f'
   s.fillRect(0, 0, 512, 512)
-  const step = 128
+  const step = 256
   for (let y = 0; y < 512; y += step) {
     for (let x = 0; x < 512; x += step) {
-      const v = 112 + ((x * 7 + y * 13) % 14)
+      const v = 112 + ((x * 7 + y * 13) % 9)
       const grad = s.createLinearGradient(x, y, x + step, y + step)
-      grad.addColorStop(0, `rgb(${v},${v + 2},${v + 6})`)
-      grad.addColorStop(0.5, `rgb(${v + 7},${v + 9},${v + 13})`)
-      grad.addColorStop(1, `rgb(${v - 3},${v - 1},${v + 3})`)
+      grad.addColorStop(0, `rgb(${v},${v + 1},${v + 3})`)
+      grad.addColorStop(0.5, `rgb(${v + 4},${v + 5},${v + 7})`)
+      grad.addColorStop(1, `rgb(${v - 2},${v - 1},${v + 1})`)
       s.fillStyle = grad
       s.fillRect(x + 2, y + 2, step - 4, step - 4)
       // Subtle micro-bevel edge highlight along each slab
-      s.strokeStyle = 'rgba(232, 236, 244, 0.22)'
+      s.strokeStyle = 'rgba(232, 236, 244, 0.07)'
       s.lineWidth = 1
       s.strokeRect(x + 2.5, y + 2.5, step - 5, step - 5)
     }
   }
   // Fine architectural joint grooves + brushed-silver micro-inlay at intersections
-  s.strokeStyle = '#434852'
-  s.lineWidth = 3
+  s.strokeStyle = '#565B63'
+  s.lineWidth = 2
   for (let i = 0; i <= 512; i += step) {
     s.beginPath()
     s.moveTo(i, 0)
@@ -127,13 +127,6 @@ export function makeFinishMaps() {
     s.moveTo(0, i)
     s.lineTo(512, i)
     s.stroke()
-  }
-  s.fillStyle = 'rgba(232, 228, 222, 0.44)'
-  for (let y = 0; y <= 512; y += step) {
-    for (let x = 0; x <= 512; x += step) {
-      s.fillRect(x - 4, y - 1, 8, 2)
-      s.fillRect(x - 1, y - 4, 2, 8)
-    }
   }
   const slab = new T.CanvasTexture(slabCanvas)
   slab.colorSpace = T.SRGBColorSpace
@@ -234,23 +227,23 @@ export function makeReflections(parent: T.Group, glow: T.Texture, includeBrain: 
 
   // 1. Workstation screen floor reflections
   const screenIndices = queues.map(queue => {
-    const { desk: [x, z], side, accent } = cast[queue]
-    return pushMirror('screen', x, z + side * 1.05, .58, 1.72, accent, mirroredStrip, side < 0 ? Math.PI : 0, .22)
+    const { desk: [x, z], side } = cast[queue]
+    return pushMirror('screen', x, z + side * 1.05, .58, 1.72, '#8FA3B5', mirroredStrip, side < 0 ? Math.PI : 0, .22)
   })
   // 2. Central brain & champagne hero light floor reflections
-  const signatureIdx = includeBrain ? pushMirror('signature', brainReserve[0], brainReserve[2] + .88, 1.35, 2.45, '#74d8f0', glow, 0, .30) : -1
+  const signatureIdx = includeBrain ? pushMirror('signature', brainReserve[0], brainReserve[2] + .88, 1.35, 2.45, '#8FA3B5', glow, 0, .30) : -1
   for (const z of [-1.85, .95]) pushMirror('rail', -2.20, z + .38, 7.8, 1.05, '#d4d8e0', glow, 0, .22)
-  pushMirror('highlight', consoleCenter[0] + .32, 1.36, 3.25, 2.55, '#2c6f8f', glow, 0, .14)
+  pushMirror('highlight', consoleCenter[0] + .32, 1.36, 3.25, 2.55, '#55636F', glow, 0, .14)
 
   // 3. Equipment & installation floor reflections across all 4 zones
-  const localDefaults = ['#5ce1e6', '#a78bfa', '#ebd3bb'] as const
+  const localDefaults = ['#8FA3B5', '#8FA3B5', '#8FA3B5'] as const
   const localIndices = [-0.74, 0, 0.74].map((dx, i) =>
     pushMirror('equipment', localAnchor[0] + dx, localAnchor[2] + .85, .95, 1.65, localDefaults[i], mirroredStrip, 0, .26),
   )
   const equipmentDefs: [number, number, number, number, string, T.Texture, number, number][] = [
-    [COMPUTE_CORE_POS[0], COMPUTE_CORE_POS[2] + .95, 2.25, 2.25, '#5ce1e6', glow, 0, .28],
-    [ANALYSIS_TABLE_POS[0], ANALYSIS_TABLE_POS[2] + .55, 2.10, 1.85, '#ebd3bb', glow, 0, .28],
-    [mutationAnchor[0], mutationAnchor[2], 2.15, 2.15, '#74d8f0', glow, 0, .30],
+    [COMPUTE_CORE_POS[0], COMPUTE_CORE_POS[2] + .95, 2.25, 2.25, '#8FA3B5', glow, 0, .28],
+    [ANALYSIS_TABLE_POS[0], ANALYSIS_TABLE_POS[2] + .55, 2.10, 1.85, '#8FA3B5', glow, 0, .28],
+    [mutationAnchor[0], mutationAnchor[2], 2.15, 2.15, '#8FA3B5', glow, 0, .30],
     [balconyLampPos[0], balconyLampPos[2], 2.10, 2.10, '#ebd3bb', glow, 0, .24],
   ]
   for (const args of equipmentDefs) pushMirror('equipment', ...args)
@@ -347,11 +340,11 @@ export function makeReflections(parent: T.Group, glow: T.Texture, includeBrain: 
   const phaseOpacity = (spec: MirrorSpec, phase: DayPhase) => {
     const day = phase === 'día'
     const twilight = phase === 'amanecer' || phase === 'atardecer'
-    if (spec.kind === 'rail') return day ? .08 : twilight ? .18 : .28
-    if (spec.kind === 'screen') return day ? .06 : twilight ? .15 : .22
+    if (spec.kind === 'rail') return day ? .05 : twilight ? .09 : .12
+    if (spec.kind === 'screen') return day ? .03 : twilight ? .06 : .09
     if (spec.kind === 'highlight') return day ? .06 : twilight ? .18 : .28
-    if (spec.kind === 'signature') return day ? .16 : twilight ? .24 : .30
-    return spec.baseOpacity * (day ? .26 : twilight ? .62 : 1.0)
+    if (spec.kind === 'signature') return day ? .06 : twilight ? .09 : .10
+    return spec.baseOpacity * (day ? .10 : twilight ? .24 : .36)
   }
   return {
     phase(phase: DayPhase) {
@@ -367,7 +360,7 @@ export function makeReflections(parent: T.Group, glow: T.Texture, includeBrain: 
         const spec = stripSpecs[idx]
         const pose = people[queue].pose
         const nextVisible = pose !== 'absent' && pose !== 'sleep'
-        const nextHex = pose === 'attention' ? '#ffb000' : cast[queue].accent
+        const nextHex = pose === 'attention' ? '#ffb000' : '#8FA3B5'
         if (nextVisible !== spec.visible) {
           spec.visible = nextVisible
           dummy.rotation.set(-Math.PI / 2, 0, spec.turn)
@@ -398,9 +391,9 @@ export function makeReflections(parent: T.Group, glow: T.Texture, includeBrain: 
     },
     update(elapsed: number, reduced: boolean) {
       if (signatureIdx >= 0) {
-        const base = currentPhase === 'día' ? .16 : currentPhase === 'noche' ? .30 : .24
-        const op = reduced ? base : base + .04 * Math.sin(elapsed * 1.9635)
-        glowInst.setColorAt(signatureIdx, tmpColor.set('#74d8f0').multiplyScalar(op))
+        const base = currentPhase === 'día' ? .06 : currentPhase === 'noche' ? .10 : .09
+        const op = reduced ? base : base + .015 * Math.sin(elapsed * 1.9635)
+        glowInst.setColorAt(signatureIdx, tmpColor.set('#8FA3B5').multiplyScalar(op))
         if (glowInst.instanceColor) glowInst.instanceColor.needsUpdate = true
       }
     },

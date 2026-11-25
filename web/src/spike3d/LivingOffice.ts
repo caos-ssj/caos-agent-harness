@@ -1,10 +1,10 @@
 import * as T from 'three'
 import type { ActivityEvent, OfficeLab, Task } from '../api'
 import { CHANNELS, CHANNEL_COLOR, EVENT_LABEL, agentName, channelOf, titleOf } from './labData'
-import { eyebrow, BLUE, CYAN, MINT, NEEDS, RED, SANS, VIOLET, code, livingKit, noise, plate, reseed, ringShape, sans } from './Living'
+import { eyebrow, BLUE, CYAN, EDGE, MINT, NEEDS, RED, SANS, VIOLET, code, livingKit, noise, plate, reseed, ringShape, sans } from './Living'
 import { TOOL } from './names'
-import { lit, mono, part, type MachineMaterials } from './Machines'
-import { mergeBakedGeometries, mergeColoredParts } from './Batch'
+import { mono, part, type MachineMaterials } from './Machines'
+import { mergeBakedGeometries } from './Batch'
 import { deskTop } from './Typing'
 
 /** The delivery on top of the pile. `added` and `removed` are lines of its diff; null = it has no file changes, or nobody read them. */
@@ -30,7 +30,7 @@ export function createOffice(parent: T.Group, desk: readonly [number, number, nu
     part(new T.BoxGeometry(1.46, .008, .010), [0, deskTop + .002, -.54]),
   ]), kit.own.keep(new T.MeshBasicMaterial({ color: CYAN, toneMapped: false })), 1)
   const CORE = [0, 1.62, -1.75] as const
-  kit.edges([{ geometry: ringShape(.62, .010), color: CYAN, at: [0, .062, CORE[2]] }, { geometry: ringShape(.46, .004), color: CYAN, at: [0, .062, CORE[2]] }])
+  kit.edges([{ geometry: ringShape(.62, .010), color: EDGE, at: [0, .062, CORE[2]] }, { geometry: ringShape(.46, .004), color: EDGE, at: [0, .062, CORE[2]] }])
   kit.beam(.44, .74, 1.5, [0, .82, CORE[2]], CYAN, .26)
   const floor = kit.shine(new T.PlaneGeometry(4.3, 3.8).rotateX(-Math.PI / 2), kit.light({}, `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`, `
     uniform float clock; varying vec2 vUv;
@@ -38,7 +38,7 @@ export function createOffice(parent: T.Group, desk: readonly [number, number, nu
       vec2 p = (vUv - vec2(.5, .76)) * vec2(4.3, 3.8); float d = length(p);
       float w = exp(-pow((fract(d * .55 - clock * .12) - .5) * 9., 2.)) * exp(-d * .75);
       vec2 g = abs(fract(p * 2.5) - .5); float l = smoothstep(.46, .5, max(g.x, g.y));
-      gl_FragColor = vec4(vec3(.15, .6, .9) * (w * .30 + l * .05 * exp(-d * .4)), 1.);
+      gl_FragColor = vec4(vec3(.40, .58, .74) * (w * .13 + l * .018 * exp(-d * .4)), 1.);
     }`), 1)
   floor.position.set(0, .053, -.75)
   const voxels = kit.instances(new T.BoxGeometry(.040, .040, .040), new T.MeshBasicMaterial({ toneMapped: false }), VOXELS)
@@ -133,7 +133,7 @@ export function createOffice(parent: T.Group, desk: readonly [number, number, nu
       const asks = input.inbox.filter(x => x.state === 'person').length
       motes.value.set(asks ? NEEDS : VIOLET)
       waiting.value = Math.min(MOTES, n)
-      ;(seam.material as T.MeshBasicMaterial).color.set(asks ? NEEDS : n ? VIOLET : CYAN).multiplyScalar(1.5)
+      ;(seam.material as T.MeshBasicMaterial).color.set(asks ? NEEDS : EDGE).multiplyScalar(asks ? 1.5 : .40)
       orbits.forEach((o, i) => { o.rotation.z = t * (i ? -.35 : .5) })
       const top = input.inbox.find(x => x.id === input.open?.id) ?? input.inbox[0] ?? null
       // Voxels: one part of the body per changed line, in its proportion. No file changes: a calm blue body.
@@ -243,7 +243,7 @@ export function createMemory(parent: T.Group, anchor: T.Vector3, shared: Machine
     void main() { vec2 d = min(vUv, 1. - vUv); float e = 1. - smoothstep(.02, .06, min(d.x, d.y)); float rows = step(.5, fract(vUv.y * 9.)) * step(.14, vUv.x) * step(vUv.x, .80) * step(.16, vUv.y) * step(vUv.y, .84);
       gl_FragColor = vec4(vC * (.10 + .95 * e + .22 * rows), 1.); }`)
   const slates = kit.instances(new T.PlaneGeometry(.24, .34), material, SLATES)
-  const label = kit.labels([{ at: [0, 1.80, -.5], width: 1.1, ratio: .44, min: .058 }], 704)
+  const label = kit.labels([{ at: [0, 1.80, -.5], width: 1.1, ratio: .44, min: .058, shy: 4.5 }], 704)
   const hitMesh = kit.hit('caos-archive-hit', [3.2, 2.4, 1.2], [0, 1.2, 0])
   const dummy = new T.Object3D()
   const tint = new T.Color()
@@ -291,30 +291,87 @@ export function createMemory(parent: T.Group, anchor: T.Vector3, shared: Machine
   }
 }
 
-// --- Local models: dies on a board -------------------------------------------------------
+// --- Local models: a strongbox ------------------------------------------------------------
 
 const DIES = 3
-const PLATES = 10
+const SIDE = 4
+const CELLS = SIDE ** 3
 interface LocalState { name: string; online: boolean; working: number; pending: number; model?: string | null; needsYou?: boolean; simulated?: boolean }
 
-/** One die per local model. Plates rise from it: bright ones run, dim ones wait. An empty socket stays empty. */
+/** One glass case per local model, with its block of cells inside. The line around the bench is closed: what is asked here does not leave. */
 export function createDies(parent: T.Group, anchor: T.Vector3, shared: MachineMaterials) {
   const kit = livingKit(parent, 'caos-local-room', anchor.toArray())
+  const at = (i: number) => (i - 1) * .98, W = .66, TOP = .43, Z = -.10
   kit.body([
-    ...[-1, 0, 1].map(i => ({ size: [.74, .14, .74] as [number, number, number], at: [i * 1.0, .12, -.10] as [number, number, number], radius: .03 })),
+    { size: [3.06, .30, .90], at: [0, .24, Z], radius: .05 }, { size: [2.80, .10, .70], at: [0, .07, Z], radius: .02 },
+    ...[0, 1, 2].flatMap(i => [{ size: [W + .06, .035, W + .06] as [number, number, number], at: [at(i), TOP - .012, Z] as [number, number, number], radius: .012 }]),
   ], shared.obsidianMat)
-  const traces = [-1, 0, 1].flatMap(i => Array.from({ length: 7 }, (_, k) => lit(new T.BoxGeometry(.016, .006, .34 + (k % 3) * .05), '#2E6F8C', [i * 1.0 - .27 + k * .09, .058, .50])))
-  kit.add(mergeColoredParts(traces), kit.own.keep(new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false })))
-  kit.edges([-1, 0, 1].flatMap(i => [[0, .37], [0, -.37]].map(([dx, dz]) => ({ geometry: new T.BoxGeometry(.74, .008, .010), color: CYAN, at: [i * 1.0 + dx, .192, -.10 + dz] as [number, number, number] }))), .8)
-  const plates = kit.instances(new T.BoxGeometry(.50, .030, .50), new T.MeshBasicMaterial({ toneMapped: false, transparent: true, opacity: .88 }), DIES * PLATES)
-  const labels = kit.labels([-1, 0, 1].map(i => ({ at: [i * 1.0, .30, .72] as [number, number, number], width: .80, ratio: .44, min: .036 })), 448)
-  const hitMesh = kit.hit('caos-local-room-hit', [3.4, 1.8, 1.8], [0, .9, 0])
+  const h = W / 2
+  kit.edges([0, 1, 2].flatMap(i => [[-h, -h], [h, -h], [-h, h], [h, h]].map(([dx, dz]) => ({ geometry: new T.BoxGeometry(.008, W, .008), color: EDGE, at: [at(i) + dx, TOP + h, Z + dz] as [number, number, number] }))).concat([0, 1, 2].flatMap(i => [-h, h].flatMap(d => [
+    { geometry: new T.BoxGeometry(W, .008, .008), color: EDGE, at: [at(i), TOP + W, Z + d] as [number, number, number] }, { geometry: new T.BoxGeometry(.008, .008, W), color: EDGE, at: [at(i) + d, TOP + W, Z] as [number, number, number] },
+  ]))), .62)
+  // The closed line
+  const busy = { value: 0 }
+  const path = new T.Shape()
+  const rx = 1.537, rz = .457, r = .06
+  path.moveTo(-rx + r, -rz); path.lineTo(rx - r, -rz); path.absarc(rx - r, -rz + r, r, -Math.PI / 2, 0, false); path.lineTo(rx, rz - r); path.absarc(rx - r, rz - r, r, 0, Math.PI / 2, false)
+  path.lineTo(-rx + r, rz); path.absarc(-rx + r, rz - r, r, Math.PI / 2, Math.PI, false); path.lineTo(-rx, -rz + r); path.absarc(-rx + r, -rz + r, r, Math.PI, Math.PI * 1.5, false)
+  const line = new T.TubeGeometry(new T.CatmullRomCurve3(path.getSpacedPoints(160).slice(0, -1).map(p => new T.Vector3(p.x, 0, p.y)), true, 'catmullrom', .05), 240, .0075, 5, true)
+  const loop = kit.shine(line, kit.light({ busy }, `
+    varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`, `
+    uniform float clock; uniform float busy; varying vec2 vUv;
+    void main() { float p = pow(fract(vUv.x - clock * .12), 10.); gl_FragColor = vec4(mix(vec3(.46, .55, .64), vec3(.62, .86, 1.), busy) * (.55 + busy * (.2 + 1.5 * p)), 1.); }`), 2)
+  loop.position.set(0, .30, Z)
+  // Glass
+  const glass = kit.shine(mergeBakedGeometries([0, 1, 2].map(i => part(new T.BoxGeometry(W, W, W), [at(i), TOP + h, Z]))), kit.light({}, `
+    varying vec3 vN; varying vec3 vV; varying vec2 vUv;
+    void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`, `
+    varying vec3 vN; varying vec3 vV; varying vec2 vUv;
+    void main() { float f = pow(1. - abs(dot(normalize(vN), normalize(vV))), 2.); float s = smoothstep(.02, .0, abs(vUv.x + vUv.y * .5 - .95)) + .6 * smoothstep(.05, .0, abs(vUv.x + vUv.y * .5 - .84)); gl_FragColor = vec4(vec3(.62, .74, .86) * (.035 + f * .16 + s * .045), 1.); }`), 6)
+  glass.frustumCulled = true
+  // Cells
+  const cube = new T.BoxGeometry(.076, .076, .076)
+  const shade = new Float32Array(cube.getAttribute('position').count * 3), faces = [.70, .55, 1, .35, .80, .50]
+  for (let v = 0; v < shade.length / 3; v++) shade.fill(faces[Math.floor(v / 4)], v * 3, v * 3 + 3)
+  cube.setAttribute('color', new T.BufferAttribute(shade, 3))
+  const cells = kit.instances(cube, new T.MeshBasicMaterial({ toneMapped: false, vertexColors: true }), DIES * CELLS)
   const dummy = new T.Object3D()
-  const tint = new T.Color()
-  const hues = [CYAN, VIOLET, BLUE]
+  const tint = new T.Color(), off = new T.Color('#3A4753'), socket = new T.Color('#6C7F91'), ready = new T.Color('#2F3B47'), queued = new T.Color('#5C86B8'), live = new T.Color('#A9E4FF').multiplyScalar(1.1), wait = new T.Color(NEEDS)
+  // Each model has its own shape: a block, a tower of rings, a sphere
+  const shapes3: [number, number, number][][] = [0, 1, 2].map(i => Array.from({ length: CELLS }, (_, k) => {
+    if (i === 0) return [(k % SIDE - 1.5) * .130, (Math.floor(k / SIDE / SIDE) - 1.5) * .130, (Math.floor(k / SIDE) % SIDE - 1.5) * .130]
+    if (i === 1) { const a = (k % 8) / 8 * Math.PI * 2, y = Math.floor(k / 8); return [Math.sin(a) * .185, (y - 3.5) * .068, Math.cos(a) * .185] }
+    const a = k * 2.39996, y = 1 - 2 * (k + .5) / CELLS, r = Math.sqrt(1 - y * y)
+    return [Math.sin(a) * r * .235, y * .235, Math.cos(a) * r * .235]
+  }))
+  const sizes = [1, .62, .70]
+  const place = (i: number, k: number, size: number) => {
+    const [x, y, z] = shapes3[i][k]
+    dummy.position.set(at(i) + x, TOP + h + y, Z + z)
+    dummy.rotation.y = i ? Math.atan2(x, z) : 0
+    dummy.scale.setScalar(size)
+    dummy.updateMatrix()
+    cells.setMatrixAt(i * CELLS + k, dummy.matrix)
+  }
+  const labels = kit.labels([0, 1, 2].map(i => ({ at: [at(i), .25, .52] as [number, number, number], width: .84, ratio: .36, min: .034 })), 448)
+  const head = kit.labels([{ at: [0, 1.30, Z], width: 1.2, ratio: .26, min: .034 }], 640)
+  head.set(0, 'head', (c, w, high) => {
+    plate(c, w, high, EDGE, .86)
+    c.textAlign = 'center'
+    c.fillStyle = '#F2F8FF'
+    c.font = sans(600, 58)
+    c.fillText(TOOL.local.name, w / 2, 72, w - 40)
+    c.fillStyle = '#A9BCCD'
+    c.font = sans(500, 40)
+    c.fillText('private, nothing leaves this machine', w / 2, 130, w - 40)
+  })
+  const hitMesh = kit.hit('caos-local-room-hit', [3.4, 1.8, 1.8], [0, .9, 0])
   return {
     hitMesh,
     update(servers: readonly LocalState[], elapsed: number, reducedMotion: boolean, sim: boolean) {
+      const t = reducedMotion ? 1.2 : elapsed
+      kit.clock.value = t
+      let any = false
       for (let i = 0; i < DIES; i++) {
         const st = servers[i]
         const empty = !st && !sim
@@ -322,33 +379,36 @@ export function createDies(parent: T.Group, anchor: T.Vector3, shared: MachineMa
         const pending = sim && !st?.simulated ? (i === 2 ? 2 : 1) : st?.pending ?? 0
         const on = sim || Boolean(st?.online)
         const needs = Boolean(st?.needsYou)
-        const hue = needs ? NEEDS : hues[i]
-        const bright = Math.min(PLATES, working * 2), all = empty ? 0 : Math.min(PLATES, Math.max(on ? 1 : 0, bright + pending))
-        for (let k = 0; k < PLATES; k++) {
-          dummy.position.set((i - 1) * 1.0, .235 + k * .115 + (k < bright && !reducedMotion ? Math.sin(elapsed * 2 + k) * .012 : 0), -.10)
-          dummy.rotation.set(0, k * .10 + (k < bright && !reducedMotion ? elapsed * .25 : 0), 0)
-          dummy.scale.setScalar(k < all ? 1 - k * .035 : .0001)
-          dummy.updateMatrix()
-          plates.setMatrixAt(i * PLATES + k, dummy.matrix)
-          plates.setColorAt(i * PLATES + k, tint.set(hue).multiplyScalar(k < bright ? 1.3 : .32))
+        any ||= working > 0
+        for (let k = 0; k < CELLS; k++) {
+          const y = shapes3[i][k][1] / .130 + 1.5
+          // A wave that climbs while a model works; the top layer keeps what waits
+          const wave = working ? Math.pow(.5 + .5 * Math.sin(t * 2.2 - y * 1.25 + Math.sin(k * 12.9) * .5), 3) : 0
+          tint.copy(empty ? socket : on ? ready : off)
+          if (needs) tint.lerp(wait, .75)
+          else if (working) tint.lerp(live, .05 + .95 * wave)
+          else if (pending && k >= CELLS - Math.min(16, pending * 4)) tint.copy(queued)
+          cells.setColorAt(i * CELLS + k, tint)
+          place(i, k, sizes[i] * (empty ? .30 : 1 + wave * .12))
         }
-        const name = empty ? (i ? '' : 'No local model') : st?.model ?? st?.name ?? 'Simulated'
-        const line = empty ? (i ? '' : 'install one with Ollama') : needs ? 'needs you' : working + pending ? `${working} running · ${pending} queued` : on ? 'ready' : 'off'
-        labels.set(i, `${name}|${line}|${hue}|${st?.simulated || (sim && !st)}`, name ? (c, w, h) => {
-          c.fillStyle = 'rgba(6, 11, 18, .82)'
-          c.beginPath(); c.roundRect(4, 4, w - 8, h - 8, 14); c.fill()
+        const name = empty ? (i ? '' : 'No local model') : st?.model ?? st?.name ?? `Model ${i + 1}`
+        const made = Boolean(st?.simulated || (sim && !st))
+        const state = empty ? (i ? '' : 'install one with Ollama') : needs ? 'needs you' : working + pending ? `${working} running, ${pending} queued` : on ? 'ready' : 'off'
+        labels.set(i, `${name}|${state}|${needs}|${made}`, name ? (c, w, high) => {
+          plate(c, w, high, needs ? NEEDS : EDGE, .86)
+          c.textAlign = 'center'
           c.fillStyle = empty ? '#B4C8DA' : '#F2F8FF'
-          c.font = sans(600, 50)
-          c.fillText(name, w / 2, 94, w - 30)
-          c.fillStyle = needs ? NEEDS : '#B4C8DA'
-          c.font = sans(500, 38)
-          c.fillText(line, w / 2, 148, w - 30)
-          if (i === 0) eyebrow(c, TOOL.local.name.toUpperCase(), w / 2, 44, VIOLET, 24)
-          if (st?.simulated || (sim && !st)) { c.fillStyle = hue; c.font = mono(600, 26); c.fillText('SIMULATED', w / 2, 184) }
+          c.font = sans(600, 48)
+          c.fillText(name, w / 2, 64, w - 30)
+          c.fillStyle = needs ? NEEDS : working ? '#BFE9FF' : '#A9BCCD'
+          c.font = sans(500, 36)
+          c.fillText(state, w / 2, 112, w - 30)
+          if (made) { c.fillStyle = '#A9BCCD'; c.font = mono(600, 24); c.fillText('SIMULATED', w / 2, 146) }
         } : null)
       }
-      plates.instanceMatrix.needsUpdate = true
-      plates.instanceColor!.needsUpdate = true
+      busy.value += ((any ? 1 : 0) - busy.value) * (reducedMotion ? 1 : .05)
+      cells.instanceMatrix.needsUpdate = true
+      cells.instanceColor!.needsUpdate = true
     },
     dispose: kit.own.dispose,
   }

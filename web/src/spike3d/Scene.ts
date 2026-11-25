@@ -218,6 +218,8 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
   scene.background = new T.Color('#060607')
   const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
   const isSoftware = isSoftwareWebGL(renderer)
+  // The neutral curve takes the smallest channel out of every dark colour, and graphite came out navy: it keeps its grey with a tenth of that
+  T.ShaderChunk.tonemapping_pars_fragment = T.ShaderChunk.tonemapping_pars_fragment.replace('float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;', 'float offset = 0.12 * ( x < 0.08 ? x - 6.25 * x * x : 0.04 );')
   renderer.toneMapping = T.NeutralToneMapping
   renderer.toneMappingExposure = 1.08
   renderer.shadowMap.enabled = true

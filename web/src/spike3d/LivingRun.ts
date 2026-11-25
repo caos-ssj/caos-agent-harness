@@ -1,7 +1,7 @@
 import * as T from 'three'
 import type { RunOverview, Task } from '../api'
 import { mergeBakedGeometries } from './Batch'
-import { BLUE, CYAN, MINT, RED, bell, eyebrow, livingKit, noise, plate, reseed, sans } from './Living'
+import { BLUE, CYAN, EDGE, MINT, RED, bell, eyebrow, livingKit, noise, plate, reseed, sans } from './Living'
 import { TOOL } from './names'
 import { part, type MachineMaterials } from './Machines'
 
@@ -44,7 +44,7 @@ export function createLock(parent: T.Group, at: T.Vector3, shared: MachineMateri
     ...GATES.flatMap(({ x }) => [-1, 1].map(k => ({ size: [.20, .34, .20] as [number, number, number], at: [x + k * .74 * Math.cos(FACE), .44, -k * .74 * Math.sin(FACE)] as [number, number, number], radius: .04 }))),
   ], shared.obsidianMat)
   kit.edges([
-    { geometry: new T.BoxGeometry(8.3, .010, .012), color: CYAN, at: [0, .342, .34] }, { geometry: new T.BoxGeometry(8.3, .010, .012), color: CYAN, at: [0, .342, -.34] },
+    { geometry: new T.BoxGeometry(8.3, .010, .012), color: EDGE, at: [0, .342, .34] }, { geometry: new T.BoxGeometry(8.3, .010, .012), color: EDGE, at: [0, .342, -.34] },
     ...GATES.flatMap(({ x, color }) => [[.86, .016, .05], [.94, .006, -.05]].map(([r, w, dx]) => ({ geometry: new T.TorusGeometry(r, w, 6, 72, Math.PI * 1.42).rotateZ(-Math.PI * .21).rotateY(FACE), color, at: [x + dx * Math.sin(FACE), 1.30, dx * Math.cos(FACE)] as [number, number, number] }))),
   ])
   // The arches themselves: horseshoes, never a closed ring

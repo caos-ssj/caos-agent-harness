@@ -21,6 +21,8 @@ export const SECTOR_COLOR = {
 } as const
 export type Sector = keyof typeof SECTOR_COLOR
 
+const NEUTRAL = new T.Color('#C6D3DF')
+
 interface Platform {
   sector: Sector
   x: number
@@ -73,7 +75,7 @@ export function createLabZones(parent: T.Group, glowMap: T.Texture) {
     plane.dispose()
     const colors = new Float32Array(merged.getAttribute('position').count * 3)
     PLATFORMS.forEach((p, i) => {
-      color.set(SECTOR_COLOR[p.sector])
+      color.set(SECTOR_COLOR[p.sector]).lerp(NEUTRAL, .92)
       for (let v = 0; v < 4; v++) color.toArray(colors, (i * 4 + v) * 3)
     })
     merged.setAttribute('color', new T.BufferAttribute(colors, 3))
@@ -83,7 +85,7 @@ export function createLabZones(parent: T.Group, glowMap: T.Texture) {
   return {
     /** Restrain additive floor glow pools in daylight so bright surfaces never wash out. */
     phase(time: DayPhase) {
-      poolMat.opacity = time === 'día' ? .10 : time === 'noche' ? .15 : .12
+      poolMat.opacity = time === 'día' ? .03 : time === 'noche' ? .075 : .06
     },
     dispose() {
       pools.dispose()

@@ -113,9 +113,9 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
   const environment = finished ? makeEnvironment(renderer) : null
   const maps = finished ? makeFinishMaps() : null
   const floor = maps ? new T.MeshStandardMaterial({
-    color: '#ffffff', map: maps.slab, roughness: .48, roughnessMap: maps.roughness, metalness: .14, envMapIntensity: .90,
+    color: '#ffffff', map: maps.slab, roughness: .40, roughnessMap: maps.roughness, metalness: .14, envMapIntensity: .90,
   }) : slab
-  const frame = finished ? new T.MeshStandardMaterial({ color: '#424957', metalness: .48, roughness: .38, envMapIntensity: 1.05 }) : structure
+  const frame = finished ? new T.MeshStandardMaterial({ color: '#30353D', metalness: .55, roughness: .40, envMapIntensity: 1.05 }) : structure
   const silverCap = finished ? new T.MeshStandardMaterial({ color: '#cfd3da', metalness: .82, roughness: .22 }) : partition
   const wall = finished ? new T.MeshStandardMaterial({ color: '#6c7484', roughness: .84, metalness: .06 }) : structure
   const deck = finished ? new T.MeshStandardMaterial({ color: '#565e6c', roughness: .50, metalness: .16, envMapIntensity: .95 }) : partition
@@ -425,14 +425,14 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
       if (day) {
         ambient.color.set('#e6f0fa')
         ambient.groundColor.set('#68707e')
-        ambient.intensity = finished ? 1.52 : 2.30
+        ambient.intensity = finished ? 1.22 : 2.30
         key.color.set('#fff3de')
-        key.intensity = finished ? 2.60 : 2.55
+        key.intensity = finished ? 3.0 : 2.55
         key.position.set(12, 12.0, -12)
         fog.color.set('#b8d0e6')
-        fog.density = finished ? .0110 : .0115
+        fog.density = finished ? .0046 : .0115
         balconyLamp.intensity = .35
-        floor.color.set('#c2cad6')
+        floor.color.set('#BDC1C6')
         wall.color.set('#78808e')
         sunPatches.visible = finished
         sunPatches.rotation.y = 0
@@ -440,60 +440,62 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
         sunPatchMat.opacity = .04
         if (hero) hero.intensity = 18
       } else if (dawn) {
-        ambient.color.set('#dac4d8')
-        ambient.groundColor.set('#504c62')
+        ambient.color.set('#d5d1d6')
+        ambient.groundColor.set('#54545d')
         ambient.intensity = finished ? 1.82 : 2.05
         key.color.set('#ffcca0')
         key.intensity = finished ? 2.35 : 2.25
         key.position.set(16, 7.2, -5)
-        fog.color.set('#5e4f68')
-        fog.density = finished ? .0135 : .0140
+        fog.color.set('#77727c')
+        fog.density = finished ? .0050 : .0140
         balconyLamp.intensity = 1.65
-        floor.color.set('#b4adb8')
-        wall.color.set('#726c7e')
+        floor.color.set('#A3A4A8')
+        wall.color.set('#74747e')
         sunPatches.visible = finished
         sunPatches.rotation.y = .22
         sunPatchMat.color.set('#ffc696')
-        sunPatchMat.opacity = .16
+        sunPatchMat.opacity = .12
         if (hero) hero.intensity = 26
       } else if (dusk) {
-        ambient.color.set('#d8b4c8')
-        ambient.groundColor.set('#5a4d64')
+        ambient.color.set('#c9c4cd')
+        ambient.groundColor.set('#4c4a55')
         ambient.intensity = finished ? 1.98 : 2.10
-        key.color.set('#ffa882')
-        key.intensity = finished ? 2.15 : 2.10
+        key.color.set('#ffbc98')
+        key.intensity = finished ? 1.75 : 2.10
         key.position.set(8.5, 8.2, -13)
-        fog.color.set('#463554')
-        fog.density = finished ? .0140 : .0145
+        fog.color.set('#322e3c')
+        fog.density = finished ? .0060 : .0145
         balconyLamp.intensity = 2.30
-        floor.color.set('#b2a2b4')
-        wall.color.set('#7a6e84')
+        floor.color.set('#8E8E95')
+        wall.color.set('#6e6c77')
         sunPatches.visible = finished
         sunPatches.rotation.y = -.14
         sunPatchMat.color.set('#ff9e74')
         sunPatchMat.opacity = .10
         if (hero) hero.intensity = 32
       } else {
-        ambient.color.set('#b4c6e2')
-        ambient.groundColor.set('#343e50')
-        ambient.intensity = finished ? 1.75 : 2.05
-        key.color.set('#dae4f2')
-        key.intensity = finished ? 1.64 : 1.85
+        ambient.color.set('#C3CCD8')
+        ambient.groundColor.set('#383E48')
+        ambient.intensity = finished ? 2.0 : 2.05
+        key.color.set('#e2e6ea')
+        key.intensity = finished ? 2.05 : 1.85
         key.position.set(6, 12, 8)
-        fog.color.set(finished ? '#152033' : '#181E2B')
-        fog.density = finished ? .0150 : .0155
+        fog.color.set(finished ? '#141922' : '#181E2B')
+        fog.density = finished ? .0090 : .0155
         balconyLamp.intensity = 2.65
-        floor.color.set('#566173')
-        wall.color.set('#4c576b')
+        floor.color.set('#686C73')
+        wall.color.set('#666C76')
         sunPatches.visible = false
         sunPatchMat.opacity = 0
-        if (hero) hero.intensity = 7
+        if (hero) hero.intensity = 20
       }
       if (environment) {
         const env = environment.forPhase(time)
         scene.environment = env   // the metals without a map of their own reflect the room instead of black
-        scene.environmentIntensity = day ? .55 : .40
+        scene.environmentIntensity = day ? .55 : time === 'noche' ? .58 : .30
         floor.envMap = environment.forFloor(time)
+        floor.envMapIntensity = dawn || dusk ? .42 : .90
+        floor.roughness = dusk ? .95 : dawn ? .62 : .40   // the low sun would burn a hole in a polished floor
         frame.envMap = env
         glass.envMap = env
         balconyGlass.envMap = env

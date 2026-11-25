@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { OfficeLab, SkillEvidence, Task } from '../api'
 import { cast, type Queue } from './Cast'
 import { agentName, tally, trials, type Trial } from './labData'
-import { CYAN, DIM, MINT, RED, VIOLET, bell, code, livingKit, noise, eyebrow, plate, reseed, ringShape, sans } from './Living'
+import { CYAN, DIM, EDGE, MINT, RED, VIOLET, bell, code, livingKit, noise, eyebrow, plate, reseed, ringShape, sans } from './Living'
 import { TOOL } from './names'
 import type { MachineMaterials } from './Machines'
 
@@ -26,7 +26,7 @@ export function createTrust(parent: T.Group, anchor: T.Vector3, yaw: number, sha
     { size: [4.5, .06, .9], at: [0, .44, 0] }, { size: [3.5, .30, .34], at: [0, .24, 0], radius: .06 }, 
   ], shared.obsidianMat)
   kit.edges([
-    { geometry: new T.BoxGeometry(4.42, .008, .010), color: CYAN, at: [0, .474, .44] },
+    { geometry: new T.BoxGeometry(4.42, .008, .010), color: EDGE, at: [0, .474, .44] },
   ])
   const rate = { value: new Array<number>(COLUMNS).fill(0) }
   const spread = { value: new Array<number>(COLUMNS).fill(1) }
@@ -157,7 +157,7 @@ export function createCalibration(parent: T.Group, at: readonly [number, number,
   kit.body([
     { size: [1.5, .06, .8], at: [0, .42, 0] }, { size: [.7, .34, .34], at: [0, .23, 0], radius: .06 },
   ], shared.obsidianMat)
-  kit.edges([{ geometry: ringShape(.26, .008), color: '#DFF4FF', at: [0, .46, 0] }, { geometry: new T.BoxGeometry(1.42, .008, .010), color: CYAN, at: [0, .454, .39] }])
+  kit.edges([{ geometry: ringShape(.26, .008), color: '#DFF4FF', at: [0, .46, 0] }, { geometry: new T.BoxGeometry(1.42, .008, .010), color: EDGE, at: [0, .454, .39] }])
   kit.beam(.10, .30, .5, [0, .70, 0], '#BFE8FF', .5)
   const start = [0, .95, 0] as const
   const SEG = 72, RAD = 6
@@ -299,7 +299,7 @@ export function createIntegrity(parent: T.Group, anchor: T.Vector3, yaw: number,
   const kit = livingKit(parent, 'caos-mutation-chamber', anchor.toArray(), yaw)
   const C = 1.72
   kit.body([{ size: [.62, .14, .62], at: [0, .12, 0], radius: .05 }, { size: [1.2, .04, 1.2], at: [0, .07, 0] }], shared.obsidianMat)
-  kit.edges([{ geometry: ringShape(.24, .007), color: CYAN, at: [0, .20, 0] }])
+  kit.edges([{ geometry: ringShape(.24, .007), color: EDGE, at: [0, .20, 0] }])
   kit.beam(.16, .42, 1.1, [0, .72, 0], CYAN, .4)
   const hex = new T.Shape()
   for (let i = 0; i < 6; i++) hex[i ? 'lineTo' : 'moveTo'](Math.cos(i * Math.PI / 3) * .21, Math.sin(i * Math.PI / 3) * .21)

@@ -9,6 +9,8 @@ import { machineKit, part } from './Machines'
  * labels stay at or under 1, so they are always sharp.
  */
 export const CYAN = '#4FD8FF', MINT = '#5DFFB8', VIOLET = '#A58BFF', SAND = '#FFD9A8', RED = '#FF5A68', BLUE = '#8FB8FF', NEEDS = '#FFB000', DIM = '#42546A'
+/** The light of the furniture: nothing to read in it, so it has no colour. */
+export const EDGE = '#9FB4C6'
 
 export const SANS = '"IBM Plex Sans", "Segoe UI", system-ui, sans-serif'
 export const sans = (weight: number, px: number) => `${weight} ${px}px ${SANS}`

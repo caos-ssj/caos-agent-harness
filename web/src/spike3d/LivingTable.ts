@@ -1,10 +1,11 @@
 import * as T from 'three'
 import type { Task } from '../api'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeBakedGeometries } from './Batch'
 import { cast, queues, type Pose, type Queue } from './Cast'
 import { agentName, isWorking, titleOf } from './labData'
 import { consoleCenter } from './LabLayout'
-import { BLUE, CYAN, DIM, MINT, NEEDS, RED, eyebrow, livingKit, noise, plate, reseed, sans } from './Living'
+import { BLUE, CYAN, DIM, EDGE, MINT, NEEDS, RED, eyebrow, livingKit, noise, plate, reseed, sans } from './Living'
 import { TOOL } from './names'
 import { part, type MachineMaterials } from './Machines'
 import type { TreeNode } from './MachinesRun'
@@ -35,6 +36,37 @@ const outline = (length: number, depth: number, width: number) => {
   return new T.TubeGeometry(new T.CatmullRomCurve3(points, true, 'catmullrom', .1), 192, width, 4, true)
 }
 
+/** A seat and a back in one bent shell, on a stem and a disc. */
+function chairShell(): T.BufferGeometry {
+  const curve = new T.CatmullRomCurve3([[-.24, .425], [-.12, .412], [.06, .405], [.18, .425], [.245, .50], [.275, .62], [.300, .76], [.318, .90]].map(([z, y]) => new T.Vector3(0, y, z)))
+  const U = 26, V = 12, position: number[] = [], uv: number[] = [], index: number[] = []
+  for (let i = 0; i <= U; i++) {
+    const u = i / U, p = curve.getPoint(u), n = curve.getTangent(u)
+    const half = .262 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u * 2 - 1), 7)), .5) * (1 - .14 * u)
+    for (let j = 0; j <= V; j++) {
+      const v = j / V * 2 - 1, wrap = v * v * (.035 + .045 * Math.sin(u * Math.PI))
+      position.push(v * half, p.y + wrap * n.z, p.z - wrap * n.y)
+      uv.push(j / V, u)
+    }
+  }
+  for (let i = 0; i < U; i++) for (let j = 0; j < V; j++) { const a = i * (V + 1) + j; index.push(a, a + V + 1, a + 1, a + 1, a + V + 1, a + V + 2) }
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(position, 3))
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  g.setIndex(index)
+  g.computeVertexNormals()
+  return g
+}
+/** A leg like a blade: wide under the top, narrow on the floor. */
+function blade(): T.BufferGeometry {
+  const shape = new T.Shape()
+  shape.moveTo(-.86, 0)
+  shape.quadraticCurveTo(-.46, -.20, -.40, -.60)
+  shape.lineTo(.40, -.60)
+  shape.quadraticCurveTo(.46, -.20, .86, 0)
+  return new T.ExtrudeGeometry(shape, { depth: .05, bevelEnabled: true, bevelSize: .012, bevelThickness: .012, bevelSegments: 2, curveSegments: 14 }).rotateY(Math.PI / 2)
+}
+
 export const TABLE = { length: 7.3, depth: 2.42, well: .56 } as const
 
 /** One table for everybody: the same desk six times around a well of light. Each desk has its channel to the well. */
@@ -42,14 +74,41 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
   const [x0, , z0] = consoleCenter
   const kit = livingKit(parent, 'caos-long-table', [x0, 0, z0])
   const desks = queues.filter(q => q !== 'person')
+  // The same chair for the seven of them
+  const chairsAt = queues.map(q => {
+    const { desk: [x, z], side } = cast[q]
+    return [x - x0, z - z0 + side * (q === 'person' ? .66 : .975), side] as const
+  })
   const top = kit.add(mergeBakedGeometries([
-    slab(TABLE.length, TABLE.depth, .06, deskTop, TABLE.well),
-    slab(TABLE.length - .7, TABLE.depth - .55, .045, deskTop - .085, TABLE.well - .04),
-    slab(4.7, .86, deskTop - .14, deskTop - .13),
-    slab(5.4, 1.5, .05, .05),
-    part(new T.CylinderGeometry(TABLE.well + .06, TABLE.well - .04, .10, 64, 1, true), [0, deskTop - .04, 0]),
-  ]), kit.own.keep(new T.MeshStandardMaterial({ color: '#3B4B61', roughness: .38, metalness: .45, emissive: '#0B1624', emissiveIntensity: .9 })), true)
+    slab(TABLE.length, TABLE.depth, .042, deskTop, TABLE.well),
+    slab(TABLE.length - .16, TABLE.depth - .16, .030, deskTop - .050, TABLE.well - .03),
+  ]), kit.own.keep(new T.MeshStandardMaterial({ color: '#6B727B', roughness: .30, metalness: .38 })), true)
   top.layers.enable(1)
+  // Black glass along the middle, where the channels run, under a line of metal
+  kit.add(mergeBakedGeometries([slab(TABLE.length - 1.5, 1.34, .012, deskTop + .004, TABLE.well)]), kit.own.keep(new T.MeshStandardMaterial({ color: '#0E131A', roughness: .12, metalness: .25 })))
+  // Brushed metal: the rim, the well, the blades and the feet
+  kit.add(mergeBakedGeometries([
+    part(outline(TABLE.length + .006, TABLE.depth + .006, .016), [0, deskTop - .020, 0]),
+    part(outline(TABLE.length - 1.49, 1.35, .006), [0, deskTop + .003, 0]),
+    part(new T.TorusGeometry(TABLE.well + .012, .018, 8, 80).rotateX(Math.PI / 2), [0, deskTop - .002, 0]),
+    part(new T.CylinderGeometry(TABLE.well + .012, TABLE.well - .10, .16, 64, 1, true), [0, deskTop - .08, 0]),
+    ...[-2.55, -1.15, 1.15, 2.55].map(x => part(blade(), [x - .025, deskTop - .085, 0])),
+    part(new RoundedBoxGeometry(5.4, .05, .10, 2, .02), [0, deskTop - .16, 0]),
+    ...[-2.55, -1.15, 1.15, 2.55].map(x => part(new RoundedBoxGeometry(.16, .022, .96, 2, .01), [x, .012, 0])),
+    ...chairsAt.flatMap(([cx, cz]) => [
+      part(new T.CylinderGeometry(.026, .026, .34, 12), [cx, .24, cz]),
+      part(new T.CylinderGeometry(.235, .255, .020, 36), [cx, .020, cz]),
+      part(new T.CylinderGeometry(.10, .06, .05, 18), [cx, .385, cz]),
+    ]),
+  ]), kit.own.keep(new T.MeshStandardMaterial({ color: '#8E99A5', roughness: .30, metalness: .82 })), true)
+  kit.add(mergeBakedGeometries(chairsAt.map(([cx, cz, side]) => part(chairShell(), [cx, 0, cz], [0, side > 0 ? 0 : Math.PI, 0]))),
+    kit.own.keep(new T.MeshStandardMaterial({ color: '#4A515A', roughness: .62, metalness: .08, side: T.DoubleSide })), true)
+  // The light under the top, resting on the floor
+  const halo = kit.shine(new T.PlaneGeometry(TABLE.length + 2.6, TABLE.depth + 2.6).rotateX(-Math.PI / 2), kit.light({}, `
+    varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`, `
+    varying vec2 vP;
+    void main() { float s = ${((TABLE.length - TABLE.depth) / 2).toFixed(2)}; float d = length(vec2(max(0., abs(vP.x) - s), vP.y)); gl_FragColor = vec4(vec3(.80, .86, .92) * .13 * exp(-pow(d / 1.16, 3.)) , 1.); }`), 1)
+  halo.position.y = .014
   const things = desks.flatMap(q => {
     const { desk: [x, z], side } = cast[q]
     const [kx, ky, kz] = keyboardAt(q)
@@ -58,41 +117,20 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
       { size: [.40, .012, .14] as [number, number, number], at: [kx - x0, ky - .026, kz - z0] as [number, number, number] },
       { size: [.44, .256, .012] as [number, number, number], at: [mx - x0, deskTop + .196, mz - z0 + side * .016] as [number, number, number] },
       { size: [.03, .10, .03] as [number, number, number], at: [mx - x0, deskTop + .045, mz - z0] as [number, number, number] },
-      { size: [1.62, .010, .50] as [number, number, number], at: [x - x0, deskTop + .004, z - z0 + side * .56] as [number, number, number], radius: .004 },
+      { size: [1.16, .008, .42] as [number, number, number], at: [x - x0, deskTop + .004, z - z0 + side * .56] as [number, number, number], radius: .004 },
     ]
   })
-  // The same chair for the seven of them
-  const chairs = queues.flatMap(q => {
-    const { desk: [x, z], side } = cast[q]
-    const cx = x - x0, cz = z - z0 + side * (q === 'person' ? .66 : .975)
-    return [
-      { size: [.50, .070, .50] as [number, number, number], at: [cx, .42, cz] as [number, number, number], radius: .03 },
-      { size: [.46, .50, .055] as [number, number, number], at: [cx, .72, cz + side * .25] as [number, number, number], turn: [side * .10, 0, 0] as [number, number, number], radius: .025 },
-      { size: [.06, .34, .06] as [number, number, number], at: [cx, .24, cz] as [number, number, number] },
-      { size: [.52, .030, .06] as [number, number, number], at: [cx, .05, cz] as [number, number, number] },
-      { size: [.06, .030, .52] as [number, number, number], at: [cx, .05, cz] as [number, number, number] },
-    ]
-  })
-  kit.body([...things, ...chairs], shared.obsidianMat)
+  kit.body(things, shared.obsidianMat)
   kit.edges([
-    { geometry: outline(TABLE.length + .012, TABLE.depth + .012, .0065), color: CYAN, at: [0, deskTop - .014, 0] },
-    { geometry: outline(5.42, 1.52, .005), color: CYAN, at: [0, .052, 0] },
-    { geometry: outline(TABLE.length + 1.9, TABLE.depth + 3.1, .006), color: CYAN, at: [0, .012, 0] },
-    { geometry: new T.TorusGeometry(TABLE.well, .008, 6, 80).rotateX(Math.PI / 2), color: '#DFF4FF', at: [0, deskTop + .004, 0] },
-    { geometry: new T.TorusGeometry(TABLE.well - .09, .004, 6, 80).rotateX(Math.PI / 2), color: CYAN, at: [0, deskTop - .04, 0] },
-    ...queues.map(q => {
-      const { desk: [x, z], side } = cast[q]
-      return { geometry: new T.BoxGeometry(.30, .006, .008), color: CYAN, at: [x - x0, .955, z - z0 + side * ((q === 'person' ? .66 : .975) + .30)] as [number, number, number] }
-    }),
+    { geometry: outline(TABLE.length - .10, TABLE.depth - .10, .005), color: EDGE, at: [0, deskTop - .084, 0] },
+    { geometry: new T.TorusGeometry(TABLE.well - .05, .005, 6, 80).rotateX(Math.PI / 2), color: '#DFF4FF', at: [0, deskTop - .06, 0] },
   ], 1.15)
-  const bracket = mergeBakedGeometries([
-    part(new T.BoxGeometry(1.62, .008, .012), [0, 0, 0]), part(new T.BoxGeometry(.012, .008, .22), [-.81, 0, -.11]), part(new T.BoxGeometry(.012, .008, .22), [.81, 0, -.11]),
-  ])
+  const bracket = new T.BoxGeometry(.36, .005, .012)
   const seams = kit.instances(bracket, new T.MeshBasicMaterial({ toneMapped: false }), desks.length)
   const dummy = new T.Object3D()
   desks.forEach((q, i) => {
     const { desk: [x, z], side } = cast[q]
-    dummy.position.set(x - x0, deskTop + .012, z - z0 + side * .80)
+    dummy.position.set(x - x0, deskTop + .012, z - z0 + side * .815)
     dummy.rotation.set(0, side > 0 ? 0 : Math.PI, 0)
     dummy.updateMatrix()
     seams.setMatrixAt(i, dummy.matrix)
@@ -125,8 +163,8 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
     attribute float along; attribute float seat; uniform float level[${desks.length}]; uniform vec3 hues[${desks.length}]; varying float vA; varying float vL; varying vec3 vC; varying vec2 vUv;
     void main() { int k = int(seat + .5); vA = along; vL = level[k]; vC = hues[k]; vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`, `
     uniform float clock; varying float vA; varying float vL; varying vec3 vC; varying vec2 vUv;
-    void main() { float e = 1. - abs(vUv.y - .5) * 2.; float p = pow(fract(vA * .9 - clock * .55), 7.); gl_FragColor = vec4(mix(vec3(.18, .5, .68), vC, vL) * e * (.22 + vL * (.35 + 2.4 * p)), 1.); }`), 2)
-  channels.position.y = deskTop + .006
+    void main() { float e = 1. - abs(vUv.y - .5) * 2.; float p = pow(fract(vA * .9 - clock * .55), 7.); gl_FragColor = vec4(mix(vec3(.40, .47, .54), vC, vL) * e * (.10 + vL * (.35 + 2.4 * p)), 1.); }`), 2)
+  channels.position.y = deskTop + .010
   const plates = kit.labels(desks.map(q => {
     const { desk: [x, z], side } = cast[q]
     return { at: [x - x0 + (side < 0 ? -.28 : .23), deskTop + .56, z - z0 + side * .22] as [number, number, number], width: .74, ratio: .44, min: .024, near: 16 }
@@ -221,7 +259,7 @@ export function createRoute(parent: T.Group) {
   streams.visible = false
   const cards = kit.labels(Array.from({ length: MAX_NODES }, () => ({ at: [0, -9, 0] as [number, number, number], width: 1.16, ratio: .40, min: .060, shy: 6 })), 560)
   const ends = kit.labels([GOAL_X, RESULT_X].map(x => ({ at: [x, LINE_Y, 0] as [number, number, number], width: 1.5, ratio: .56, min: .078, shy: 6 })), 704)
-  const head = kit.labels([{ at: [0, 3.86, 0], width: 1.5, ratio: .30, min: .052, cut: .34, far: 15, shy: 6 }], 896)
+  const head = kit.labels([{ at: [GOAL_X, LINE_Y + .80, 0], width: 1.5, ratio: .30, min: .052, cut: .34, far: 15, shy: 6 }], 896)
   const hitMesh = kit.hit('caos-plan-whiteboard-hit', [8.6, 2.6, .6], [0, LINE_Y, 0])
   const globeHit = kit.hit('caos-plan-globe-hit', [.95, .95, .95], [0, GLOBE.y, 0])
   let signature: string | null = null
