@@ -517,7 +517,7 @@ export function makeBrain(parent: T.Group) {
   })
   const orbits = new T.Mesh(orbitGeo, orbitMat)
   orbits.renderOrder = 6
-  group.add(orbits)
+  orbits.visible = false   // the globe is the orbit now
 
   // 1 draw call: fibres from the brainstem to each desk
   const fibreGeo = buildFibres()

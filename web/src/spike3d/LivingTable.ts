@@ -49,7 +49,7 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
     part(new T.CylinderGeometry(TABLE.well + .06, TABLE.well - .04, .10, 64, 1, true), [0, deskTop - .04, 0]),
   ]), kit.own.keep(new T.MeshStandardMaterial({ color: '#3B4B61', roughness: .38, metalness: .45, emissive: '#0B1624', emissiveIntensity: .9 })), true)
   top.layers.enable(1)
-  kit.body(desks.flatMap(q => {
+  const things = desks.flatMap(q => {
     const { desk: [x, z], side } = cast[q]
     const [kx, ky, kz] = keyboardAt(q)
     const mx = x + (side === -1 ? -.28 : .23), mz = z + side * .22
@@ -59,9 +59,9 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
       { size: [.03, .10, .03] as [number, number, number], at: [mx - x0, deskTop + .045, mz - z0] as [number, number, number] },
       { size: [1.62, .010, .50] as [number, number, number], at: [x - x0, deskTop + .004, z - z0 + side * .56] as [number, number, number], radius: .004 },
     ]
-  }), shared.obsidianMat).layers.enable(1)
+  })
   // The same chair for the seven of them
-  kit.body(queues.flatMap(q => {
+  const chairs = queues.flatMap(q => {
     const { desk: [x, z], side } = cast[q]
     const cx = x - x0, cz = z - z0 + side * (q === 'person' ? .66 : .975)
     return [
@@ -71,7 +71,8 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
       { size: [.52, .030, .06] as [number, number, number], at: [cx, .05, cz] as [number, number, number] },
       { size: [.06, .030, .52] as [number, number, number], at: [cx, .05, cz] as [number, number, number] },
     ]
-  }), shared.obsidianMat)
+  })
+  kit.body([...things, ...chairs], shared.obsidianMat)
   kit.edges([
     { geometry: outline(TABLE.length + .012, TABLE.depth + .012, .0065), color: CYAN, at: [0, deskTop - .014, 0] },
     { geometry: outline(5.42, 1.52, .005), color: CYAN, at: [0, .052, 0] },

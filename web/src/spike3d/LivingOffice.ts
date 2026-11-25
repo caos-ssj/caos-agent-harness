@@ -231,7 +231,6 @@ const REVIEW: Record<string, string> = { ok: MINT, redo: RED, verify: BLUE, supe
 /** One slate per delivery kept, newest first, flowing along a bent wall. Colour = what was decided about it. */
 export function createMemory(parent: T.Group, anchor: T.Vector3, shared: MachineMaterials) {
   const kit = livingKit(parent, 'caos-trace-archive', [anchor.x, 0, anchor.z])
-  kit.plinth(3.4, 1.6, shared.obsidianMat)
   // Three steps, so the oldest row is read over the newest
   kit.body([0, 1, 2].map(i => ({ size: [3.0, .06 + i * .34, .10] as [number, number, number], at: [0, .05 + (.06 + i * .34) / 2, .34 - i * .40] as [number, number, number], radius: .02 })), shared.obsidianMat)
   const material = kit.light({}, `
@@ -300,7 +299,6 @@ export function createDies(parent: T.Group, anchor: T.Vector3, shared: MachineMa
   kit.body([
     ...[-1, 0, 1].map(i => ({ size: [.74, .14, .74] as [number, number, number], at: [i * 1.0, .12, -.10] as [number, number, number], radius: .03 })),
   ], shared.obsidianMat)
-  kit.plinth(3.4, 1.6, shared.obsidianMat)
   const traces = [-1, 0, 1].flatMap(i => Array.from({ length: 7 }, (_, k) => lit(new T.BoxGeometry(.016, .006, .34 + (k % 3) * .05), '#2E6F8C', [i * 1.0 - .27 + k * .09, .058, .50])))
   kit.add(mergeColoredParts(traces), kit.own.keep(new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false })))
   kit.edges([-1, 0, 1].flatMap(i => [[0, .37], [0, -.37]].map(([dx, dz]) => ({ geometry: new T.BoxGeometry(.74, .008, .010), color: CYAN, at: [i * 1.0 + dx, .192, -.10 + dz] as [number, number, number] }))), .8)

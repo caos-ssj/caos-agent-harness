@@ -18,7 +18,6 @@ export const trustRows = (lab: OfficeLab | null): SkillEvidence[] => (lab?.trust
 export function createTrust(parent: T.Group, anchor: T.Vector3, yaw: number, shared: MachineMaterials) {
   reseed(21)
   const kit = livingKit(parent, 'caos-oscilloscope-bench', anchor.toArray(), yaw)
-  kit.plinth(4.8, 1.5, shared.obsidianMat)
   kit.body([
     { size: [4.5, .06, .9], at: [0, .44, 0] }, { size: [3.5, .30, .34], at: [0, .24, 0], radius: .06 }, 
   ], shared.obsidianMat)
@@ -143,7 +142,6 @@ export function runStage(task: Task | undefined): { reach: number; off: boolean;
 export function createCalibration(parent: T.Group, at: readonly [number, number, number], shared: MachineMaterials) {
   reseed(31)
   const kit = livingKit(parent, 'caos-ab-arena', at)
-  kit.plinth(3.2, 1.5, shared.obsidianMat)
   kit.body([
     { size: [1.5, .06, .8], at: [0, .42, 0] }, { size: [.7, .34, .34], at: [0, .23, 0], radius: .06 },
   ], shared.obsidianMat)
@@ -286,7 +284,6 @@ export function createIntegrity(parent: T.Group, anchor: T.Vector3, yaw: number,
   reseed(41)
   const kit = livingKit(parent, 'caos-mutation-chamber', anchor.toArray(), yaw)
   const C = 1.72
-  kit.plinth(3.2, 2.6, shared.obsidianMat)
   kit.body([{ size: [.62, .14, .62], at: [0, .12, 0], radius: .05 }, { size: [1.2, .04, 1.2], at: [0, .07, 0] }], shared.obsidianMat)
   kit.edges([{ geometry: ringShape(.24, .007), color: CYAN, at: [0, .20, 0] }])
   kit.beam(.16, .42, 1.1, [0, .72, 0], CYAN, .4)

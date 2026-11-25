@@ -1,6 +1,9 @@
 import * as T from 'three'
-import { COLUMN, frontCut, northWall } from './LabLayout'
-import { livingKit, sans } from './Living'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { mergeBakedGeometries } from './Batch'
+import { ANALYSIS_TABLE_POS, COLUMN, COMPUTE_CORE_POS, archiveAnchor, frontCut, localAnchor, mutationAnchor, northWall, scopeAnchor } from './LabLayout'
+import { CYAN, livingKit, sans } from './Living'
+import { part, type MachineMaterials } from './Machines'
 
 const AISLES = [(COLUMN.test + COLUMN.run) / 2, (COLUMN.run + COLUMN.review) / 2] as const
 const CROSS = [-2.95, 2.45] as const
@@ -10,9 +13,20 @@ const ZONES = [
   { name: 'REVIEW', x: COLUMN.review, color: '#A78BFA' },
 ] as const
 
+/** The same base for every piece: a low dark slab with one line of light around it. */
+const BASES: readonly { at: readonly [number, number, number]; w: number; d: number }[] = [
+  { at: mutationAnchor, w: 3.2, d: 2.6 }, { at: ANALYSIS_TABLE_POS, w: 3.2, d: 1.5 }, { at: scopeAnchor, w: 4.8, d: 1.5 },
+  { at: COMPUTE_CORE_POS, w: 9.2, d: 2.0 }, { at: localAnchor, w: 3.4, d: 1.6 }, { at: archiveAnchor, w: 3.4, d: 1.6 },
+]
+
 /** The grid everything stands on: two aisles, two crossings, and the name of each column at the entrance. */
-export function createFloor(parent: T.Group) {
+export function createFloor(parent: T.Group, shared: MachineMaterials) {
   const kit = livingKit(parent, 'caos-floor-plan', [0, 0, 0])
+  kit.add(mergeBakedGeometries(BASES.map(({ at: [x, , z], w, d }) => part(new RoundedBoxGeometry(w, .05, d, 2, .02), [x, .026, z]))), shared.obsidianMat, true)
+  const line = (w: number, d: number, x: number, z: number) => part(new T.BoxGeometry(w, .006, d), [x, .054, z])
+  kit.shine(mergeBakedGeometries(BASES.flatMap(({ at: [x, , z], w, d }) => [
+    line(w - .10, .010, x, z + d / 2 - .05), line(w - .10, .010, x, z + .05 - d / 2), line(.010, d - .10, x + w / 2 - .05, z), line(.010, d - .10, x + .05 - w / 2, z),
+  ])), kit.own.keep(new T.MeshBasicMaterial({ color: new T.Color(CYAN).multiplyScalar(.95), toneMapped: false })), 1)
   const x0 = -12.1, x1 = 9.1, z0 = northWall + .4, z1 = frontCut - .35
   const strip = (w: number, d: number, x: number, z: number) => ({ geometry: new T.BoxGeometry(w, .003, d), color: '#3F86A8', at: [x, .010, z] as [number, number, number] })
   kit.edges([

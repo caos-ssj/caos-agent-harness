@@ -38,7 +38,6 @@ const FACE = -.72
 export function createLock(parent: T.Group, at: T.Vector3, shared: MachineMaterials) {
   reseed(51)
   const kit = livingKit(parent, 'caos-reactor', at.toArray())
-  kit.plinth(9.2, 2.0, shared.obsidianMat)
   kit.body([
     { size: [8.4, .07, .16], at: [0, .30, .42] }, { size: [8.4, .07, .16], at: [0, .30, -.42] },
     ...[-4.0, -1.35, 1.35, 4.0].map(x => ({ size: [.22, .22, 1.1] as [number, number, number], at: [x, .13, 0] as [number, number, number], radius: .04 })),

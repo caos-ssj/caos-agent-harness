@@ -704,7 +704,7 @@ export function createLabInstallations(
   const calibration = createCalibration(props, ANALYSIS_TABLE_POS, sharedMats)
   const wall = createWallRibbon(props, DATA_WALL_POS, sharedMats)
   const table = createLongTable(props, sharedMats)
-  const floor = createFloor(props)
+  const floor = createFloor(props, sharedMats)
   const steam = createBalconySteam(props, room.balconyTablePos, glowMap)
   // The hanging screen repeated the wall and the office: it stays built, out of sight, for the summary view
   const tvGroup = new T.Group()
