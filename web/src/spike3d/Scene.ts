@@ -233,8 +233,12 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
     drawShadows(...args)
     // Without the composer three already dropped them
     const counted = !renderer.info.autoReset
-    shadowCost.calls = counted ? renderer.info.render.calls - calls : 0
-    shadowCost.triangles = counted ? renderer.info.render.triangles - triangles : 0
+    // Every pass of the composer comes through here: only the first one draws shadows, and the rest must not erase what it cost
+    if (calls === 0 || !counted) shadowCost.calls = shadowCost.triangles = 0
+    if (counted) {
+      shadowCost.calls += renderer.info.render.calls - calls
+      shadowCost.triangles += renderer.info.render.triangles - triangles
+    }
   }
   renderer.shadowMap.needsUpdate = true
   host.appendChild(renderer.domElement)
@@ -348,7 +352,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
   const cards = excluded.has('encargos') ? null : makeTaskHolograms(props, room.trayAnchor)
   reflections?.phase(phase)
   zones?.phase(phase)
-  reflections?.quality(activeProfile.reflections || activeProfile.level === 'baja', activeProfile.level === 'alta')
+  reflections?.quality(activeProfile.reflections || activeProfile.level === 'baja')
   brain?.quality(renderer.getPixelRatio())
   let posesByQueue = {} as Record<Queue, Pose>
   const emptyTaskIds = new Set<number>()
@@ -392,7 +396,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
     renderer.setPixelRatio(pr)
     renderer.shadowMap.enabled = activeProfile.shadows
     room.applyQuality(activeProfile)
-    reflections?.quality(activeProfile.reflections || activeProfile.level === 'baja', activeProfile.level === 'alta')
+    reflections?.quality(activeProfile.reflections || activeProfile.level === 'baja')
     brain?.quality(pr)
     postfx.setEnabled(activeProfile.useWebGLPostFX)
     const w = host.clientWidth

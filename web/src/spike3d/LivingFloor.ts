@@ -2,15 +2,15 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeBakedGeometries } from './Batch'
 import { ANALYSIS_TABLE_POS, COLUMN, COMPUTE_CORE_POS, archiveAnchor, brainReserve, frontCut, localAnchor, mutationAnchor, northWall, scopeAnchor } from './LabLayout'
-import { EDGE, livingKit, sans } from './Living'
+import { CYAN, EDGE, VIOLET, livingKit, sans } from './Living'
 import { part, type MachineMaterials } from './Machines'
 
 const AISLES = [(COLUMN.test + COLUMN.run) / 2, (COLUMN.run + COLUMN.review) / 2] as const
 const CROSS = [-2.95, 2.45] as const
 const ZONES = [
-  { name: 'TEST', x: COLUMN.test },
-  { name: 'RUN', x: COLUMN.run },
-  { name: 'REVIEW', x: COLUMN.review },
+  { name: 'TEST', x: COLUMN.test, color: '#7FD8B4' },
+  { name: 'RUN', x: COLUMN.run, color: '#7CCBE6' },
+  { name: 'REVIEW', x: COLUMN.review, color: '#AB9CF0' },
 ] as const
 
 /** The same base for every piece: a low dark slab with one line of light around it. */
@@ -33,6 +33,14 @@ export function createFloor(parent: T.Group, shared: MachineMaterials) {
     ...AISLES.flatMap(x => [-.38, .38].map(dx => strip(.008, z1 - z0, x + dx, (z0 + z1) / 2))),
     ...CROSS.map(z => strip(x1 - x0, .008, (x0 + x1) / 2, z)),
   ], .42)
+  // Work goes out of the table along one aisle; what waits for you comes to your side along the other
+  const busy = { value: 0 }, waiting = { value: 0 }
+  const lane = (x: number, w: number) => part(new T.PlaneGeometry(w, z1 - z0).rotateX(-Math.PI / 2), [x, .0135, (z0 + z1) / 2])
+  const aisles = [mergeBakedGeometries([-.38, .38].map(dx => lane(AISLES[0] + dx, .05))), mergeBakedGeometries([-.38, .38].map(dx => lane(AISLES[1] + dx, .05)))]
+  aisles.forEach((g, i) => kit.shine(g, kit.light({ level: i ? waiting : busy, hue: { value: new T.Color(i ? VIOLET : CYAN) } }, `
+    varying vec2 vUv; varying vec3 vP; void main() { vUv = uv; vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`, `
+    uniform float clock; uniform float level; uniform vec3 hue; varying vec2 vUv; varying vec3 vP;
+    void main() { float e = 1. - abs(vUv.x - .5) * 2.; float p = pow(fract(vP.z * ${i ? '-.16' : '.16'} + clock * .22), 12.); gl_FragColor = vec4(hue * e * level * (.10 + 1.7 * p), 1.); }`), 2))
   const canvas = document.createElement('canvas')
   canvas.width = 1536
   canvas.height = 128
@@ -44,7 +52,7 @@ export function createFloor(parent: T.Group, shared: MachineMaterials) {
     c.clearRect(0, 0, 1536, 128)
     ZONES.forEach((zone, i) => {
       c.textAlign = 'center'
-      c.fillStyle = '#8FA3B5'
+      c.fillStyle = zone.color
       c.font = sans(600, 64)
       c.letterSpacing = '14px'
       c.fillText(zone.name, i * 512 + 263, 88)
@@ -68,5 +76,12 @@ export function createFloor(parent: T.Group, shared: MachineMaterials) {
   geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   geometry.setIndex(index)
   kit.shine(geometry, kit.own.keep(new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, opacity: .50, toneMapped: false })), 2)
-  return { dispose() { disposed = true; kit.own.dispose() } }
+  return {
+    update(elapsed: number, running: number, waits: number, reducedMotion: boolean) {
+      kit.clock.value = reducedMotion ? 3 : elapsed
+      busy.value += ((running ? 1 : 0) - busy.value) * (reducedMotion ? 1 : .04)
+      waiting.value += ((waits ? 1 : 0) - waiting.value) * (reducedMotion ? 1 : .04)
+    },
+    dispose() { disposed = true; kit.own.dispose() },
+  }
 }

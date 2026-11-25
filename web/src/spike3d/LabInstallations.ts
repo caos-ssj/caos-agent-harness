@@ -762,6 +762,7 @@ export function createLabInstallations(
       calibration.update(input.elapsed, input.tasks, input.examples, input.reducedMotion)
       wall.update(input.elapsed, { events: input.events, review: input.tv.review, reducedMotion: input.reducedMotion }, input.quality.tvUpdateSec)
       table.update(input.elapsed, input.poses, activeSeats(), input.tasks, input.runningIds, input.reducedMotion)
+      floor.update(input.elapsed, input.runningIds.size, input.tv.review ?? 0, input.reducedMotion)
       steam.update(input.elapsed, input.reducedMotion)
       tv.update(input.elapsed, input.tv, input.reducedMotion, input.quality.tvUpdateSec, input.screenDetail)
       livingDisplays?.update(

@@ -177,6 +177,22 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
     box([.024, ceiling - .24, .032], [westWall + .225, ceiling / 2, pz], silverCap).castShadow = false
   }
 
+  // Walnut slats along the west wall, with a line of warm light above and below
+  const wood = new T.MeshStandardMaterial({ color: '#634635', roughness: .66, metalness: .02 })
+  const slats: BakedGeometryPart[] = []
+  for (let z = northWall + .34; z < frontCut - .3; z += .17) {
+    const bay = ((z - northWall) % (depth / 5)) / (depth / 5)
+    if (bay > .06 && bay < .94) slats.push({ geometry: new T.BoxGeometry(.05, 1.50, .085), position: [westWall + .16, 1.975, z], disposeSource: true })
+  }
+  const slatGeo = mergeBakedGeometries(slats)
+  const slatMesh = new T.Mesh(slatGeo, wood)
+  slatMesh.receiveShadow = true
+  architecture.add(slatMesh)
+  const lineGeo = mergeBakedGeometries([1.225, 2.715].map(y => ({ geometry: new T.BoxGeometry(.03, .016, depth - .4), position: [westWall + .20, y, middleZ] as [number, number, number], disposeSource: true })))
+  const lineMat = new T.MeshBasicMaterial({ color: '#FFDDB8' })
+  architecture.add(new T.Mesh(lineGeo, lineMat))
+  extraGeos.push(slatGeo, lineGeo)
+
   const glassXY = (
     parent: T.Group,
     size: [number, number],
@@ -532,6 +548,8 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
       key.shadow.dispose()
       environment?.dispose()
       extraGeos.forEach(geo => geo.dispose())
+      wood.dispose()
+      lineMat.dispose()
       let aoMatDisposed = false
       architecture.traverse(child => {
         if (!(child instanceof T.Mesh)) return

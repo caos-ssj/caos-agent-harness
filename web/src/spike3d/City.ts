@@ -1,8 +1,7 @@
 import * as T from 'three'
 import type { DayPhase } from './Period'
 import { balconyEdge, balconyNorth, balconySouth, eastWall, frontCut, northWall, westWall } from './LabLayout'
-import { mergeBakedGeometries } from './Batch'
-import { createSkyline } from './Skyline'
+import { GROUND, createSkyline } from './Skyline'
 
 export interface CityRig {
   group: T.Group
@@ -103,6 +102,7 @@ export function createCity(calm = false): CityRig {
   )
   const skyDome = new T.Mesh(trackGeo(new T.SphereGeometry(130, 32, 20)), skyMat)
   skyDome.position.set(0, 0, -6)
+  skyDome.renderOrder = 3
   group.add(skyDome)
 
   // Shared soft radial glow texture for moon, sun, streetlamps, traffic streaks
@@ -209,16 +209,6 @@ export function createCity(calm = false): CityRig {
   const hostPilasterMat = trackMat(
     new T.MeshStandardMaterial({ color: '#646C76', roughness: 0.42, metalness: 0.52 }),
   )
-  const sidewalkMat = trackMat(
-    new T.MeshStandardMaterial({ color: '#1B1F27', roughness: 0.76, metalness: 0.12 }),
-  )
-  const asphaltMat = trackMat(
-    new T.MeshStandardMaterial({ color: '#0C0E14', roughness: 0.28, metalness: 0.24 }),
-  )
-  const laneMarkMat = trackMat(new T.MeshBasicMaterial({ color: '#465060' }))
-  const promenadeMat = trackMat(
-    new T.MeshStandardMaterial({ color: '#242A34', roughness: 0.62, metalness: 0.24 }),
-  )
 
   // Sober window materials (single instanced lit mesh tinted per instance + subdued host windows)
 
@@ -252,20 +242,6 @@ export function createCity(calm = false): CityRig {
   }
 
   // ── 4. Urban Street Grid, Riverfront & Animated Water Reflections ──────────
-  const roadGeo = trackGeo(
-    mergeBakedGeometries([
-      { geometry: new T.PlaneGeometry(140, 5.2), position: [0, -5.63, -9.8], rotation: [-Math.PI / 2, 0, 0], disposeSource: true },
-      { geometry: new T.PlaneGeometry(6.2, 140), position: [15.6, -5.63, -6], rotation: [-Math.PI / 2, 0, 0], disposeSource: true },
-      { geometry: new T.PlaneGeometry(140, 5.2), position: [0, -5.63, 8.8], rotation: [-Math.PI / 2, 0, 0], disposeSource: true },
-      { geometry: new T.PlaneGeometry(5.2, 140), position: [-14.2, -5.63, -6], rotation: [-Math.PI / 2, 0, 0], disposeSource: true },
-    ]),
-  )
-  group.add(new T.Mesh(roadGeo, asphaltMat))
-
-  // Waterfront embankment & promenade between avenue and river
-  addScaledBox(140, 0.34, 1.1, 0, -5.48, -12.85, promenadeMat)
-  addScaledBox(140, 0.34, 1.1, 0, -5.48, -19.55, promenadeMat)
-
   // Cinematic Urban River (z = -16.2, width = 5.8) with GLSL skyline reflections
   const riverUniforms = {
     uTime: { value: 0 },
@@ -322,31 +298,10 @@ export function createCity(calm = false): CityRig {
       `,
     }),
   )
-  const riverMesh = new T.Mesh(trackGeo(new T.PlaneGeometry(140, 5.8)), riverMat)
+  const riverMesh = new T.Mesh(trackGeo(new T.PlaneGeometry(250, 6.6)), riverMat)
   riverMesh.rotation.x = -Math.PI / 2
-  riverMesh.position.set(0, -5.60, -16.2)
+  riverMesh.position.set(0, GROUND + .04, -16.2)
   group.add(riverMesh)
-
-  // Dashed lane markings (1 InstancedMesh)
-  const dashGeo = trackGeo(new T.PlaneGeometry(1.3, 0.11))
-  const dashPositions: Array<{ x: number; z: number; rotY: number }> = []
-  for (let x = -48; x <= 48; x += 3.6) {
-    dashPositions.push({ x, z: -9.8, rotY: 0 })
-    dashPositions.push({ x, z: 8.8, rotY: 0 })
-  }
-  for (let z = -48; z <= 36; z += 3.6) {
-    dashPositions.push({ x: 15.6, z, rotY: Math.PI / 2 })
-    dashPositions.push({ x: -14.2, z, rotY: Math.PI / 2 })
-  }
-  const dashes = new T.InstancedMesh(dashGeo, laneMarkMat, dashPositions.length)
-  dashPositions.forEach((d, i) => {
-    dummy.position.set(d.x, -5.615, d.z)
-    dummy.rotation.set(-Math.PI / 2, 0, d.rotY)
-    dummy.scale.set(1, 1, 1)
-    dummy.updateMatrix()
-    dashes.setMatrixAt(i, dummy.matrix)
-  })
-  group.add(dashes)
 
   // Promenade & avenue streetlamp light pools (1 InstancedMesh)
   const lampPoolMat = trackMat(
@@ -368,7 +323,7 @@ export function createCity(calm = false): CityRig {
   ]
   const lampPools = new T.InstancedMesh(lampPoolGeo, lampPoolMat, lampCoords.length)
   lampCoords.forEach(([lx, lz], i) => {
-    dummy.position.set(lx, -5.605, lz)
+    dummy.position.set(lx, GROUND + .05, lz)
     dummy.rotation.set(-Math.PI / 2, 0, 0)
     dummy.scale.set(1, 1, 1)
     dummy.updateMatrix()
@@ -377,15 +332,19 @@ export function createCity(calm = false): CityRig {
   group.add(lampPools)
 
   // ── 5. Skyline: every tower, drawn by one facade shader (Skyline.ts) ──────────────────────
+  const under = -.52 - GROUND
   const skyline = createSkyline(group, [
-    { x: cx, y: -5.64, z: cz, w: width, h: 5.15, d: depth },
+    { x: cx, y: GROUND, z: cz, w: width, h: under, d: depth, kind: 4, lit: .10 },
+    { x: cx, y: GROUND, z: cz, w: width + 4.4, h: 5.2, d: depth + 3.4, kind: 1, lit: .5 },          // the podium on the street
+    { x: westWall - 1.95, y: GROUND, z: northWall + 3.0, w: 3.5, h: 9.2 - GROUND, d: 6.2, kind: 3, lit: .10, crown: 1 },   // the core, which goes on above the office
+    { x: westWall - 1.95, y: 9.2, z: northWall + 3.0, w: 2.2, h: 1.0, d: 3.8, kind: 3, lit: 0, crown: .6 },
   ])
 
   // ── 6. 100% Instanced Moving Traffic (5 draw calls total instead of 126!) ──
   const cars: TrafficCar[] = []
   const laneSpecs: Array<{ axis: 'x' | 'z'; coord: number; dir: 1 | -1; count: number; speed: number; span: number }> = [
-    { axis: 'x', coord: -8.8, dir: 1, count: 6, speed: 5.4, span: 100 },
-    { axis: 'x', coord: -10.8, dir: -1, count: 6, speed: 6.1, span: 100 },
+    { axis: 'x', coord: -8.8, dir: 1, count: 6, speed: 5.4, span: 190 },
+    { axis: 'x', coord: -10.8, dir: -1, count: 6, speed: 6.1, span: 190 },
     { axis: 'z', coord: 14.4, dir: 1, count: 4, speed: 4.8, span: 92 },
     { axis: 'z', coord: 16.8, dir: -1, count: 4, speed: 5.3, span: 92 },
     { axis: 'x', coord: 7.8, dir: 1, count: 3, speed: 4.2, span: 82 },
@@ -400,7 +359,7 @@ export function createCity(calm = false): CityRig {
         span: spec.span,
         speed: spec.speed,
         phase: (i + rand() * 0.4) / spec.count,
-        y: -5.50,
+        y: GROUND + .15,
       })
     }
   }
@@ -512,12 +471,12 @@ export function createCity(calm = false): CityRig {
       dummy.updateMatrix()
       tailLightInst.setMatrixAt(i, dummy.matrix)
 
-      dummy.position.set(cx + fx * 1.38, -5.605, cz + fz * 1.38)
+      dummy.position.set(cx + fx * 1.38, GROUND + .05, cz + fz * 1.38)
       dummy.rotation.set(-Math.PI / 2, 0, yaw)
       dummy.updateMatrix()
       headStreakInst.setMatrixAt(i, dummy.matrix)
 
-      dummy.position.set(cx - fx * 1.25, -5.605, cz - fz * 1.25)
+      dummy.position.set(cx - fx * 1.25, GROUND + .05, cz - fz * 1.25)
       dummy.updateMatrix()
       tailStreakInst.setMatrixAt(i, dummy.matrix)
     }
@@ -583,10 +542,6 @@ export function createCity(calm = false): CityRig {
 
       hostWallMat.color.set('#64707E')
       hostPilasterMat.color.set('#8E98A4')
-      sidewalkMat.color.set('#88929C')
-      asphaltMat.color.set('#505964')
-      laneMarkMat.color.set('#B4BEC8')
-      promenadeMat.color.set('#808B96')
 
       lampPoolMat.opacity = 0.0
 
@@ -611,10 +566,6 @@ export function createCity(calm = false): CityRig {
 
       hostWallMat.color.set('#383C4C')
       hostPilasterMat.color.set('#928A8C')
-      sidewalkMat.color.set('#505262')
-      asphaltMat.color.set('#2C303D')
-      laneMarkMat.color.set('#8C8B96')
-      promenadeMat.color.set('#505264')
 
       lampPoolMat.opacity = 0.12
 
@@ -639,10 +590,6 @@ export function createCity(calm = false): CityRig {
 
       hostWallMat.color.set('#282538')
       hostPilasterMat.color.set('#8A787A')
-      sidewalkMat.color.set('#383244')
-      asphaltMat.color.set('#1E1B2B')
-      laneMarkMat.color.set('#7A7080')
-      promenadeMat.color.set('#3C354A')
 
       lampPoolMat.opacity = 0.18
 
@@ -655,17 +602,13 @@ export function createCity(calm = false): CityRig {
       nightCelestials.visible = true
       dayCelestials.visible = false
 
-      skyUniforms.uZenith.value.set('#070C18')
-      skyUniforms.uMid.value.set('#101B30')
-      skyUniforms.uGlow.value.set('#5A4A52')
+      skyUniforms.uZenith.value.set('#070B1E')
+      skyUniforms.uMid.value.set('#17224A')
+      skyUniforms.uGlow.value.set('#7A4468')
       skyUniforms.uGlowStrength.value = 0.40
 
       hostWallMat.color.set('#181E2A')
       hostPilasterMat.color.set('#666E78')
-      sidewalkMat.color.set('#1E2430')
-      asphaltMat.color.set('#10141D')
-      laneMarkMat.color.set('#4C586A')
-      promenadeMat.color.set('#262E3C')
 
       lampPoolMat.opacity = 0.18
 

@@ -237,7 +237,7 @@ def task_row(r) -> dict:
         "id": r["id"],
         "text": r["text"],
         "title": r["title"] if "title" in r.keys() else None,
-        "empty": r["status"] == "sent" and r["result"] is not None and not r["result"].strip(),   # it came back with nothing to read
+        "empty": r["status"] == "sent" and r["result"] is not None and orchestrator.came_back_empty(r["result"]),   # nothing to read, or only a plan waiting for approval
         "state": state,
         "status": r["status"],
         "queue": r["queue"],

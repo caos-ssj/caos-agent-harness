@@ -139,13 +139,27 @@ export function controlCamera(
     target.z = T.MathUtils.clamp(target.z, -18, frontCut)
   }
 
+  // From above, the room turns very slowly by itself; anything you do stops it
+  const sway = { yaw: 0, pitch: 0, calmSince: performance.now() }
+  function drift() {
+    const still = !drag && !flight && !tour && !reduced.matches && !canvas.dataset.focus && Math.abs(view.zoom - home.zoom) < .02
+    if (!still) sway.calmSince = performance.now()
+    const t = (performance.now() - sway.calmSince) / 1000 - 4, k = still ? T.MathUtils.smoothstep(t, 0, 6) : 0
+    const yaw = k * .030 * Math.sin(t * .15), pitch = k * .010 * Math.sin(t * .11)
+    if (Math.abs(yaw - sway.yaw) + Math.abs(pitch - sway.pitch) < .00002) return
+    sway.yaw += (yaw - sway.yaw) * .12
+    sway.pitch += (pitch - sway.pitch) * .12
+    apply()
+  }
+
   function radiusFor(zoom: number) {
     return distance * Math.max(1, 2.02 / camera.aspect) / zoom
   }
 
   function apply() {
-    const horiz = Math.cos(view.pitch)
-    const direction = right.set(Math.sin(view.yaw) * horiz, Math.sin(view.pitch), Math.cos(view.yaw) * horiz)
+    const yaw = view.yaw + sway.yaw, pitch = view.pitch + sway.pitch
+    const horiz = Math.cos(pitch)
+    const direction = right.set(Math.sin(yaw) * horiz, Math.sin(pitch), Math.cos(yaw) * horiz)
     radius = radiusFor(view.zoom)
     camera.position.copy(view.target).addScaledVector(direction, radius)
     camera.lookAt(view.target)
@@ -286,6 +300,7 @@ export function controlCamera(
 
   function step(_dt: number) {
     if (tour) return stepTour()
+    drift()
     if (!flight) return
     const t = Math.min(1, (performance.now() - flight.startedAt) / 620)
     const { from, to } = flight

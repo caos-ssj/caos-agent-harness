@@ -49,6 +49,12 @@ const CaosGradeShader = {
       float vig = smoothstep(0.42, 0.96, dist) * uVignetteStrength;
       vec3 color = mix(texel.rgb, uVignetteColor, vig);
 
+      // Vividness: what is nearly grey gains the most, what already shines keeps its place; and a little more depth
+      float lum = dot(color, vec3(0.2126, 0.7152, 0.0722));
+      float sat = max(max(color.r, color.g), color.b) - min(min(color.r, color.g), color.b);
+      color = clamp(mix(vec3(lum), color, 1.0 + 0.28 * (1.0 - sat)), 0.0, 1.0);
+      color = mix(color, color * color * (3.0 - 2.0 * color), 0.16);
+
       float n = hash12(gl_FragCoord.xy + vec2(uSeed * 17.3, uSeed * 9.7));
       float grain = (n - 0.5) * 2.0 * uGrainAmount;
       color = clamp(color + vec3(grain), 0.0, 1.0);

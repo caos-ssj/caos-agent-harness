@@ -72,5 +72,5 @@ export function routeSpots(nodes: readonly TreeNode[]): Map<string, [number, num
   return out
 }
 
-const WORD: Record<string, string> = { queued: 'waits', running: 'working', delivered: 'ready', empty: 'came back empty', failed: 'failed', cancelled: 'stopped', draft: 'draft', example: 'example' }
+const WORD: Record<string, string> = { queued: 'waits', running: 'working', delivered: 'ready', empty: 'no result', failed: 'failed', cancelled: 'stopped', draft: 'draft', example: 'example' }
 export const stateWord = (state: string) => WORD[state] ?? state

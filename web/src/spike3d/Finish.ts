@@ -1,5 +1,4 @@
 import * as T from 'three'
-import { Reflector } from 'three/addons/objects/Reflector.js'
 import { cast, queues, type FigureState, type Queue } from './Cast'
 import {
   ANALYSIS_TABLE_POS,
@@ -290,53 +289,8 @@ export function makeReflections(parent: T.Group, glow: T.Texture, includeBrain: 
   initInst(stripInst, stripSpecs)
   initInst(glowInst, glowSpecs)
 
-  // 4. Small low-resolution real-time planar Reflector ONLY under the central console in High (Alta) quality (disabled in Day so bright sky never blooms)
-  const reflectorGeo = new T.PlaneGeometry(6.8, 3.1)
-  const consoleReflector = new Reflector(reflectorGeo, {
-    clipBias: 0.003,
-    textureWidth: 128,
-    textureHeight: 128,
-    color: 0x16181e,
-  })
-  consoleReflector.rotation.x = -Math.PI / 2
-  consoleReflector.position.set(consoleCenter[0] - .35, .0042, consoleCenter[2] + .15)
-  consoleReflector.userData.dynamic = true
-  // Restrict the reflector's virtual camera to Layer 1 (console, brain, characters, hero lights) and throttle updates when camera is steady
-  consoleReflector.camera.layers.set(1)
-  let reflectorFrame = 0
-  let lastCamHash = ''
-  const origReflectorBefore = consoleReflector.onBeforeRender
-  consoleReflector.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
-    const me = camera.matrixWorld.elements
-    const camHash = `${me[12].toFixed(3)},${me[13].toFixed(3)},${me[14].toFixed(3)},${me[0].toFixed(3)},${me[5].toFixed(3)},${me[10].toFixed(3)}`
-    const moved = camHash !== lastCamHash
-    lastCamHash = camHash
-    reflectorFrame++
-    if (!moved && reflectorFrame > 2 && reflectorFrame % 4 !== 0) return
-    const prevCalls = renderer.info.render.calls
-    const prevTris = renderer.info.render.triangles
-    const prevLines = renderer.info.render.lines
-    const prevPoints = renderer.info.render.points
-    origReflectorBefore.call(this, renderer, scene, camera, geometry, material, group)
-    // With the composer nothing was reset in between: adding them back would count the frame twice
-    if (!renderer.info.autoReset) return
-    renderer.info.render.calls += prevCalls
-    renderer.info.render.triangles += prevTris
-    renderer.info.render.lines += prevLines
-    renderer.info.render.points += prevPoints
-  }
-  const refMat = consoleReflector.material as T.ShaderMaterial
-  refMat.transparent = true
-  refMat.depthWrite = false
-  refMat.blending = T.AdditiveBlending
-  group.add(consoleReflector)
-
   let enabled = true
-  let isHighQuality = true
   let currentPhase: DayPhase = 'noche'
-  const syncReflector = () => {
-    consoleReflector.visible = enabled && isHighQuality && currentPhase !== 'día'
-  }
   const phaseOpacity = (spec: MirrorSpec, phase: DayPhase) => {
     const day = phase === 'día'
     const twilight = phase === 'amanecer' || phase === 'atardecer'
@@ -350,7 +304,6 @@ export function makeReflections(parent: T.Group, glow: T.Texture, includeBrain: 
     phase(phase: DayPhase) {
       currentPhase = phase
       highlights(phase)
-      syncReflector()
     },
     sources(people: Record<Queue, FigureState>, localServers: LocalServerState[] = []) {
       let matrixDirty = false
@@ -397,19 +350,14 @@ export function makeReflections(parent: T.Group, glow: T.Texture, includeBrain: 
         if (glowInst.instanceColor) glowInst.instanceColor.needsUpdate = true
       }
     },
-    quality(active: boolean, highQuality = true) {
+    quality(active: boolean) {
       enabled = group.visible = active
-      isHighQuality = highQuality
-      syncReflector()
     },
     get enabled() {
       return enabled
     },
     dispose() {
       geometry.dispose()
-      reflectorGeo.dispose()
-      consoleReflector.getRenderTarget().dispose()
-      refMat.dispose()
       mirroredStrip.dispose()
       stripMat.dispose()
       glowMat.dispose()

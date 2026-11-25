@@ -5,7 +5,7 @@ import { mergeBakedGeometries } from './Batch'
 import { cast, queues, type Pose, type Queue } from './Cast'
 import { agentName, isWorking, titleOf } from './labData'
 import { consoleCenter } from './LabLayout'
-import { BLUE, CYAN, DIM, EDGE, MINT, NEEDS, RED, eyebrow, livingKit, noise, plate, reseed, sans } from './Living'
+import { BLUE, CYAN, DIM, MINT, NEEDS, RED, eyebrow, livingKit, noise, plate, reseed, sans } from './Living'
 import { TOOL } from './names'
 import { part, type MachineMaterials } from './Machines'
 import type { TreeNode } from './MachinesRun'
@@ -82,10 +82,10 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
   const top = kit.add(mergeBakedGeometries([
     slab(TABLE.length, TABLE.depth, .042, deskTop, TABLE.well),
     slab(TABLE.length - .16, TABLE.depth - .16, .030, deskTop - .050, TABLE.well - .03),
-  ]), kit.own.keep(new T.MeshStandardMaterial({ color: '#6B727B', roughness: .30, metalness: .38 })), true)
+  ]), kit.own.keep(new T.MeshStandardMaterial({ color: '#C6CACC', roughness: .46, metalness: .04 })), true)
   top.layers.enable(1)
   // Black glass along the middle, where the channels run, under a line of metal
-  kit.add(mergeBakedGeometries([slab(TABLE.length - 1.5, 1.34, .012, deskTop + .004, TABLE.well)]), kit.own.keep(new T.MeshStandardMaterial({ color: '#0E131A', roughness: .12, metalness: .25 })))
+  kit.add(mergeBakedGeometries([slab(TABLE.length - 1.5, 1.34, .012, deskTop + .004, TABLE.well)]), kit.own.keep(new T.MeshStandardMaterial({ color: '#070A0F', roughness: .10, metalness: .30 })))
   // Brushed metal: the rim, the well, the blades and the feet
   kit.add(mergeBakedGeometries([
     part(outline(TABLE.length + .006, TABLE.depth + .006, .016), [0, deskTop - .020, 0]),
@@ -100,9 +100,9 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
       part(new T.CylinderGeometry(.235, .255, .020, 36), [cx, .020, cz]),
       part(new T.CylinderGeometry(.10, .06, .05, 18), [cx, .385, cz]),
     ]),
-  ]), kit.own.keep(new T.MeshStandardMaterial({ color: '#8E99A5', roughness: .30, metalness: .82 })), true)
+  ]), kit.own.keep(new T.MeshStandardMaterial({ color: '#4A515A', roughness: .30, metalness: .80 })), true)
   kit.add(mergeBakedGeometries(chairsAt.map(([cx, cz, side]) => part(chairShell(), [cx, 0, cz], [0, side > 0 ? 0 : Math.PI, 0]))),
-    kit.own.keep(new T.MeshStandardMaterial({ color: '#4A515A', roughness: .62, metalness: .08, side: T.DoubleSide })), true)
+    kit.own.keep(new T.MeshStandardMaterial({ color: '#262B32', roughness: .58, metalness: .08, side: T.DoubleSide })), true)
   // The light under the top, resting on the floor
   const halo = kit.shine(new T.PlaneGeometry(TABLE.length + 2.6, TABLE.depth + 2.6).rotateX(-Math.PI / 2), kit.light({}, `
     varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`, `
@@ -120,11 +120,21 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
       { size: [1.16, .008, .42] as [number, number, number], at: [x - x0, deskTop + .004, z - z0 + side * .56] as [number, number, number], radius: .004 },
     ]
   })
-  kit.body(things, shared.obsidianMat)
+  kit.body(things.filter((_, i) => i % 4 !== 3), shared.obsidianMat)
+  kit.body(things.filter((_, i) => i % 4 === 3), kit.own.keep(new T.MeshStandardMaterial({ color: '#4E555C', roughness: .78 })))
   kit.edges([
-    { geometry: outline(TABLE.length - .10, TABLE.depth - .10, .005), color: EDGE, at: [0, deskTop - .084, 0] },
     { geometry: new T.TorusGeometry(TABLE.well - .05, .005, 6, 80).rotateX(Math.PI / 2), color: '#DFF4FF', at: [0, deskTop - .06, 0] },
   ], 1.15)
+  // The edge of the table: it breathes when nobody works and the light goes round when somebody does
+  const work = { value: 0 }
+  const rim = kit.shine(outline(TABLE.length + .04, TABLE.depth + .04, .010), kit.light({ work }, `
+    varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`, `
+    uniform float clock; uniform float work; varying vec2 vUv;
+    void main() {
+      float a = pow(fract(vUv.x * 2. - clock * .16), 9.);
+      gl_FragColor = vec4(mix(vec3(.50, .62, .74) * (.34 + .08 * sin(clock * .9)), vec3(.30, .84, 1.) * (.45 + 2.1 * a), work), 1.);
+    }`), 2)
+  rim.position.y = deskTop - .055
   const bracket = new T.BoxGeometry(.36, .005, .012)
   const seams = kit.instances(bracket, new T.MeshBasicMaterial({ toneMapped: false }), desks.length)
   const dummy = new T.Object3D()
@@ -173,6 +183,7 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
   return {
     update(elapsed: number, poses: Record<Queue, Pose>, active: readonly Queue[], tasks: readonly Task[], runningIds: ReadonlySet<number>, reducedMotion: boolean) {
       kit.clock.value = reducedMotion ? 2 : elapsed
+      work.value += ((desks.some(q => active.includes(q) && isWorking(poses[q])) ? 1 : 0) - work.value) * (reducedMotion ? 1 : .05)
       desks.forEach((q, i) => {
         const pose = poses[q]
         const here = active.includes(q)

@@ -235,3 +235,25 @@ def test_a_delivery_with_nothing_in_it_is_told_apart(project):
     assert [s["empty"] for s in api.office_orchestration()["finished"][0]["subtasks"]] == [True, False]
     by = {t["text"].split(" (")[0]: t["empty"] for t in api.state()["tasks"]}
     assert by["do s1"] is True and by["do s2"] is False
+
+
+def test_a_plan_that_waits_for_approval_is_not_a_result():
+    plan = "He preparado el plan de investigación en [implementation_plan.md](file:///x). Confirma si lo apruebas para proceder."
+    assert orchestrator.came_back_empty(plan) and orchestrator.came_back_empty("  ")
+    assert not orchestrator.came_back_empty("retry.py:9 ignores cap. I confirmed it: wait_for(10) returned 1024.")
+    assert not orchestrator.came_back_empty(plan + " " + "Result: " + "x" * 900)
+
+
+def test_the_next_part_gets_the_whole_report_and_the_check(tmp_path):
+    from types import SimpleNamespace
+    (tmp_path / "harness.toml").write_text('[landing]\nverify = ["{project}/py", "-m", "pytest"]\n')
+    run = orchestrator.OrchestrationRun.__new__(orchestrator.OrchestrationRun)
+    run.project = SimpleNamespace(root=tmp_path, agents={})
+    report = "\n".join(f"{i}. fault {i} at line {i}" for i in range(1, 200))
+    up = {"id": "s1", "title": "look", "agent": "a", "worktree": None, "result": report}
+    run.subs = [up]
+    _, extra = run._upstream({"depends_on": ["s1"], "worktree": None, "note": ""})
+    assert report in extra and "cut here" not in extra
+    up["result"] = "x" * 9000
+    assert "cut here: 8000 of 9000" in run._upstream({"depends_on": ["s1"], "worktree": None, "note": ""})[1]
+    assert f"{tmp_path}/py -m pytest" in run._own_check()
