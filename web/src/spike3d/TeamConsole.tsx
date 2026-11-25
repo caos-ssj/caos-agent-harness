@@ -12,10 +12,10 @@ const share = (n: number, of: number) => `${Math.round(n / of * 100)}%`
 export const ROAD = [
   ['You ask', 'one task, or a goal split in parts'],
   ['An agent works', 'in its own copy, with the rules of an expert'],
-  ['Another agent reads it', 'without knowing who made it'],
-  ['The tests run', 'and a fault stops it there'],
+  ['Another agent reads it', 'if it changed files, without knowing who made it'],
+  ['The tests run', 'on that change, and a fault stops it there'],
   ['You decide', 'accept, return with a note or ask for proof'],
-  ['The lab learns', 'every verdict measures that agent'],
+  ['The record grows', 'every verdict measures that agent'],
 ] as const
 
 export interface AgentRow { queue: Queue; agent: Agent | undefined; decided: number; first: number; open: number }

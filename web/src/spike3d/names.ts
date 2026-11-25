@@ -27,7 +27,7 @@ export const TOOL: Record<ToolId, { name: string; use: string; gets: string; ste
     steps: ['Pick a channel.', 'Each mark is something that happened.', 'Open a line to see the task behind it.'] },
   archivo: { name: 'Find answers', use: 'Search everything the agents have delivered.', gets: 'An answer you already paid for.',
     steps: ['Write what you remember of it.', 'Open the delivery.', 'Ask it again, or compare agents on it.'] },
-  agents: { name: 'Meet the agents', use: 'Who each agent is, what it may do and how it is doing.', gets: 'Six different AIs as one team, each in its place.',
+  agents: { name: 'Meet the agents', use: 'Who each agent is, what it may do and how it is doing.', gets: 'Different AIs as one team, each in its place.',
     steps: ['Read who is behind each name and what a call costs.', 'See how often it is accepted.', 'Open one, or give it a task.'] },
   experts: { name: 'Experts', use: 'Pages of rules: any agent can work as any of them.', gets: 'The same agent as tester, researcher or writer.',
     steps: ['Find the expert the task needs.', 'Use it: the command bar opens with it chosen.', 'Its record grows with your verdicts.'] },

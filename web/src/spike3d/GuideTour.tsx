@@ -6,10 +6,10 @@ const of = (id: ToolId, zone: string): Stop => ({ id, zone, name: TOOL[id].name,
 
 /** The lab in the order work goes through it. */
 export const STOPS: readonly Stop[] = [
-  { id: 'open', zone: '', name: 'A lab for AI agents', what: 'Several AI agents work here. Nothing counts until it is checked and you decide.', gets: 'Work you can trust, with its proof.' },
+  { id: 'open', zone: '', name: 'A lab for AI agents', what: 'Several AI agents work here. Their changes are read and tested, and you have the last word.', gets: 'Work you can judge, with its proof.' },
   of('whiteboard', 'run'), of('agents', 'team'), of('supercomputador', 'run'), of('mutacion', 'test'), of('tray', 'review'), of('osciloscopio', 'test'),
   of('mesa-holografica', 'test'), of('local', 'run'), of('archivo', 'review'), of('muro-curvo', 'review'),
-  { id: 'close', zone: '', name: 'Ask, check, decide', what: 'Every verdict of yours measures an agent, and the next task goes to the right one.', gets: 'A team that gets better because it is measured.' },
+  { id: 'close', zone: '', name: 'Ask, check, decide', what: 'Every verdict of yours measures an agent, so you know who to give the next task.', gets: 'A team you know by its results.' },
 ]
 export const STOP_MS = 6500
 
