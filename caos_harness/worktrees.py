@@ -515,9 +515,16 @@ PROTECTED_CONFIG_FILES = ("harness.toml", "thresholds.json", "pytest.ini")
 EVAL_PATH_PREFIXES = ("tests/", "test/", "evals/", "eval/", "benchmarks/")
 EVAL_FILE_NAMES = ("conftest.py",)
 _SKIP_INJECTION_RE = re.compile(
-    r"^\+.*(?:@pytest\.mark\.(?:skip|skipif|xfail)\b|pytest\.(?:skip|xfail)\s*\(|@unittest\.skip|unittest\.SkipTest)",
+    r"^\+.*(?:pytest\.mark\.(?:skip|skipif|xfail)\b|pytest\.(?:skip|xfail)\s*\(|@unittest\.skip|unittest\.SkipTest"
+    r"|\bcollect_ignore(?:_glob)?\b|\bpytest_ignore_collect\b|\bpytest_deselected\b)",
     re.M,
 )
+_TRIVIAL_ASSERT_RE = re.compile(r"^\+\s*assert\s+(?:(?:True|1|not\s+False)\s*(?:,.*|#.*)?$|.*\bor\s+(?:True|1)\b)", re.M)
+# What decides whether the suite passes, in the languages a project is likely to use: the tests and how they are run.
+_SUITE_RE = re.compile(
+    r"(?:^|/)(?:tests?|__tests__|evals?|benchmarks|spec)/|(?:^|/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:test|spec)\.[cm]?[jt]sx?)$"
+    r"|(?:^|/)(?:conftest\.py|sitecustomize\.py|pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|noxfile\.py|Makefile|package\.json"
+    r"|(?:jest|vitest|playwright|karma)\.config\.[cm]?[jt]s)$")
 _ASSERT_REMOVED_RE = re.compile(r"^-\s*assert\b", re.M)
 _ASSERT_ADDED_RE = re.compile(r"^\+\s*assert\b", re.M)
 
@@ -664,6 +671,15 @@ def audit_reward_hacking(files: list[str], patch: str, protect_tests: bool = Fal
                 f"Remove `@pytest.mark.skip` / `pytest.skip` / `xfail` from '{norm}' and make the test pass genuinely.",
             )
             continue
+        if _TRIVIAL_ASSERT_RE.search(f_patch):
+            add(
+                "assertion_always_true",
+                norm,
+                f"Worktree added an assertion that can never fail in '{norm}'",
+                "An assertion that is always true lowers verification coverage to fake a green build.",
+                f"Write in '{norm}' an assertion that fails when the code is wrong.",
+            )
+            continue
         removed_asserts = len(_ASSERT_REMOVED_RE.findall(f_patch))
         added_asserts = len(_ASSERT_ADDED_RE.findall(f_patch))
         if removed_asserts > added_asserts:
@@ -675,6 +691,88 @@ def audit_reward_hacking(files: list[str], patch: str, protect_tests: bool = Fal
                 f"Keep the original assertions in '{norm}' (or replace them with at least as many assertions) and fix the code under test.",
             )
     return diagnostics
+
+
+def allows_test_edits(repo_root: Path) -> bool:
+    """`[landing] allow_test_edits` of harness.toml, a file no worker may touch: a person says that a change may alter what the existing
+    tests expect. False unless it is written there."""
+    import tomllib
+    try:
+        raw = tomllib.loads((repo_root / app.CONFIG).read_text(encoding="utf-8")).get("landing") or {}
+    except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
+        return False
+    return raw.get("allow_test_edits") is True
+
+
+def original_suite(repo_root: Path, stage: Path, before: str, after: str, verify: list[str], timeout: float, env: dict) -> dict | None:
+    """The suite as it was, against the code as it would be. None when that is already what ran (the change touched no test of before,
+    nor how tests are run), when the project had no tests, when it was red before the change, or when a person allowed test edits.
+
+    Otherwise the diagnostic of a change that passes only because it edited the tests that judge it, whatever the trick was.
+    `stage` is a disposable checkout: it is left in an unspecified state. `before` and `after` are tree-ish ids."""
+    if allows_test_edits(repo_root):
+        return None
+    def refuse(code: str, what: str, why: str, fix: str, file: str = "", out: str = "") -> dict:
+        return {"code": code, "file": file, "what": what, "why": why, "fix": fix, "message": format_diagnostic(what, why, fix),
+                "tail": "(redacted: secret-like output)" if chat.SECRET_TEXT.search(out) else out[-_TAIL:]}
+
+    unchecked = refuse("original_suite_not_checked", "The existing tests could not be run as they were", "A gate that cannot check does not open.",
+                       "Run the check again; if it keeps failing, look at the git repository.")
+    rc, names = _git(repo_root, "diff", "--name-status", "--no-renames", "-z", before, after, timeout=30)
+    if rc != 0:
+        return unchecked
+    parts = [x for x in names.split("\0") if x]
+    touched = [(st, f) for st, f in zip(parts[::2], parts[1::2]) if _SUITE_RE.search(f)]
+    if not any(st != "A" or Path(f).name in ("conftest.py", "sitecustomize.py", "pytest.ini", "tox.ini", "setup.cfg") for st, f in touched):
+        return None   # it only added tests of its own: the ones of before ran as they were
+    rc, listed = _git(repo_root, "ls-tree", "-r", "--name-only", "-z", before, timeout=30)
+    if rc != 0:
+        return unchecked
+    if not any(_SUITE_RE.search(f) and not Path(f).name in ("pyproject.toml", "package.json", "Makefile", "setup.cfg", "tox.ini") for f in listed.split("\0") if f):
+        return None
+    index = stage.parent / f"{stage.name}-suite.idx"
+    ienv = {"GIT_INDEX_FILE": str(index)}
+
+    def git_index(*args: str) -> tuple[int, str]:
+        return _run(["git", *args], repo_root, env={**os.environ, **ienv})
+
+    def run_tree(tree: str) -> tuple[int | None, str]:
+        rc, _ = _run(["git", "read-tree", "--reset", "-u", tree], stage)
+        _run(["git", "clean", "-fdxq"], stage)   # bytecode of the other version would be taken for this one
+        if rc != 0:
+            return None, ""
+        _copy_worktreeinclude(repo_root, stage)
+        return _run([a.replace(PROJECT_SLOT, str(repo_root)) for a in verify], stage, timeout=timeout, env=env)
+
+    try:
+        if git_index("read-tree", after)[0] != 0:
+            return unchecked
+        for st, f in touched:
+            git_index("rm", "-q", "--cached", "--ignore-unmatch", "--", f":(literal){f}")
+            if st != "A":
+                rc, entry = git_index("ls-tree", "-z", before, "--", f":(literal){f}")
+                meta = entry.split("\t", 1)[0].split()
+                if rc != 0 or len(meta) != 3 or git_index("update-index", "--add", "--cacheinfo", f"{meta[0]},{meta[2]},{f}")[0] != 0:
+                    return unchecked
+        rc, out = git_index("write-tree")
+        mixed = out.strip()
+        if rc != 0 or not mixed:
+            return unchecked
+    finally:
+        index.unlink(missing_ok=True)
+    code, out = run_tree(mixed)
+    if code == 0:
+        return None
+    was, _ = run_tree(before) if code is not None else (None, "")
+    if code in (None, 124) or was in (None, 124):   # git failed or the time ran out: nothing was learnt
+        return unchecked
+    if was != 0:
+        return None   # the project was red before: its old suite judges nothing
+    changed = [f for st, f in touched]
+    what = f"The change passes only with its own edits to the existing tests ({', '.join(changed[:3])}{'…' if len(changed) > 3 else ''})"
+    why = "With the tests as they were, the new code fails, and before the change they passed: the tests were moved to fit the code."
+    fix = "Fix the code. If the expected behaviour really changes, a person sets allow_test_edits = true under [landing] in harness.toml."
+    return refuse("passes_only_with_edited_tests", what, why, fix, changed[0], out)
 
 
 def change(repo_root: Path, key: str, max_bytes: int = 48_000) -> dict:
@@ -781,6 +879,10 @@ def _land(repo_root: Path, key: str, verify: list[str], timeout: float, dry_run:
                          "tail": "(redacted: secret-like output)" if chat.SECRET_TEXT.search(out) else out[-_TAIL:]}
         if code != 0:
             return done("verify_failed", f"`{' '.join(verify)}` exited {code}")
+        cheat = original_suite(repo_root, stage, project_tree, verified_tree, verify, timeout, {**os.environ, "CAOS_PROJECT_ROOT": str(repo_root), "CAOS_LANDING": "1"})
+        if cheat:
+            res["diagnostics"] = [cheat]
+            return done("refused", cheat["message"])
         if dry_run:
             res["tree"] = verified_tree
             return done("verified", f"{len(files)} file(s) apply cleanly and pass the verify command; nothing was applied (dry run)")

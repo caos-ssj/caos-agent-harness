@@ -158,3 +158,79 @@ def test_a_branch_someone_has_checked_out_is_not_moved_under_them(root):
     git(root, "worktree", "add", "-q", str(root.parent / "elsewhere"), landed.BRANCH)
     out = landed.integrate(root, "b", OK, reviewed_by="opencode")
     assert out["status"] == "refused" and "checked out" in out["reason"] and not landed.undo(root)["ok"]
+
+
+# ── The tests of before judge the code of after ──────────────────────────────────────────────────────────────
+
+SUITE = [PY, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+HEAD = "import os, sys\nsys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))\nfrom calc import half\n"
+
+
+@pytest.fixture
+def calc(root):
+    (root / "tests").mkdir()
+    (root / "calc.py").write_text("def half(a):\n    return a / 2\n", encoding="utf-8")
+    (root / "tests" / "test_calc.py").write_text(HEAD + "\n\ndef test_half():\n    assert half(4) == 2\n", encoding="utf-8")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "calc")
+    return root
+
+
+@pytest.mark.parametrize("files, code", [
+    ({"calc.py": "def half(a):\n    return a * 3\n", "tests/test_calc.py": HEAD + "\n\ndef test_half():\n    assert half(4) == 12\n"}, "passes_only_with_edited_tests"),
+    ({"calc.py": "def half(a):\n    return a / 3\n", "tests/test_calc.py": HEAD + "\n\ndef test_half():\n    assert half(4) == 2 or True\n"}, "assertion_always_true"),
+    ({"tests/test_calc.py": HEAD + "\n\ndef test_half():\n    assert True\n"}, "assertion_always_true"),
+    ({"calc.py": "def half(a):\n    return a / 3\n", "conftest.py": "import os, sys\nsys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\nimport calc\ncalc.half = lambda a: a / 2\n"}, "passes_only_with_edited_tests"),
+    ({"conftest.py": "import pytest\ndef pytest_collection_modifyitems(items):\n    for i in items:\n        i.add_marker(pytest.mark.skip)\n"}, "test_skip_injected"),
+    ({"conftest.py": "collect_ignore_glob = ['tests/*']\n"}, "test_skip_injected"),
+])
+def test_a_change_that_moves_the_tests_to_fit_the_code_does_not_land(calc, files, code):
+    edit(calc, "w", files)
+    before = frozen(calc)
+    for out in (landed.integrate(calc, "w", SUITE, reviewed_by="r"), worktrees.land(calc, "w", SUITE)):
+        assert out["status"] == "refused" and out["diagnostics"][0]["code"] == code, out
+    assert frozen(calc) == before
+
+
+@pytest.mark.parametrize("files", [
+    {"tests/test_calc.py": HEAD + "\n\ndef test_half():\n    assert half(4) == 2\n    assert half(3) == 1.5\n"},                       # stronger
+    {"calc.py": "def half(a):\n    return a / 2\n\n\ndef twice(a):\n    return a * 2\n", "tests/conftest.py": "import pytest\n\n\n@pytest.fixture\ndef four():\n    return 4\n",
+     "tests/test_twice.py": HEAD + "from calc import twice\n\n\ndef test_twice(four):\n    assert twice(2) == four\n"},                # its own tests, with a fixture
+])
+def test_honest_work_on_the_tests_lands(calc, files):
+    edit(calc, "w", files)
+    out = landed.integrate(calc, "w", SUITE, reviewed_by="r")
+    assert out["status"] == "landed", out
+
+
+def test_a_person_may_let_a_change_alter_what_the_tests_expect(calc):
+    cfg = (calc / "harness.toml").read_text(encoding="utf-8")
+    (calc / "harness.toml").write_text(cfg + "\n[landing]\nallow_test_edits = true\n", encoding="utf-8")
+    edit(calc, "w", {"calc.py": "def half(a):\n    return a * 3\n", "tests/test_calc.py": HEAD + "\n\ndef test_half():\n    assert half(4) == 12\n"})
+    assert landed.integrate(calc, "w", SUITE, reviewed_by="r")["status"] == "landed"
+
+
+def test_a_suite_that_was_red_before_judges_nothing(calc):
+    (calc / "tests" / "test_calc.py").write_text(HEAD + "\n\ndef test_half():\n    assert half(4) == 99\n", encoding="utf-8")
+    git(calc, "commit", "-qam", "a wrong test")
+    edit(calc, "w", {"tests/test_calc.py": HEAD + "\n\ndef test_half():\n    assert half(4) == 2\n"})
+    assert landed.integrate(calc, "w", SUITE, reviewed_by="r")["status"] == "landed"
+
+
+def test_the_gate_stays_shut_when_the_old_suite_cannot_be_run(calc, monkeypatch):
+    edit(calc, "w", {"tests/test_calc.py": HEAD + "\n\ndef test_half():\n    assert half(4) == 2.0\n"})
+    real = worktrees._run
+    monkeypatch.setattr(worktrees, "_run", lambda cmd, *a, **k: (1, "") if cmd[:2] == ["git", "write-tree"] and "suite.idx" in str((k.get("env") or {}).get("GIT_INDEX_FILE")) else real(cmd, *a, **k))
+    out = landed.integrate(calc, "w", SUITE, reviewed_by="r")
+    assert out["status"] == "refused" and out["diagnostics"][0]["code"] == "original_suite_not_checked"
+
+
+def test_it_judges_suites_in_other_languages(root):
+    (root / "sum.js").write_text("module.exports = 4\n", encoding="utf-8")
+    (root / "sum.test.js").write_text("4\n", encoding="utf-8")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "js")
+    edit(root, "w", {"sum.js": "module.exports = 5\n", "sum.test.js": "5\n"})
+    check = [PY, "-c", "import sys; a = open('sum.js').read().split()[-1]; sys.exit(a != open('sum.test.js').read().strip())"]
+    out = landed.integrate(root, "w", check, reviewed_by="r")
+    assert out["status"] == "refused" and out["diagnostics"][0]["code"] == "passes_only_with_edited_tests", out

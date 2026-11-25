@@ -156,6 +156,10 @@ def _integrate(root: Path, key: str, verify: list[str], reviewed_by: str, timeou
                          "tail": "(redacted: secret-like output)" if chat.SECRET_TEXT.search(out) else out[-2000:]}
         if code != 0:
             return done("verify_failed", f"`{' '.join(verify)}` exited {code}")
+        cheat = worktrees.original_suite(root, stage, onto, merged, verify, timeout, {**os.environ, "CAOS_PROJECT_ROOT": str(root), "CAOS_LANDING": "1"})
+        if cheat:
+            res["diagnostics"] = [cheat]
+            return done("refused", cheat["message"])
     finally:
         if stage.exists():
             _git(root, "worktree", "remove", "--force", str(stage))

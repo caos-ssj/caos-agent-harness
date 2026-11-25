@@ -96,7 +96,8 @@ export function LockConsole({ tasks, running, queued, overview, blocked, onChang
       </ol>
       </Says>
       <Now>
-      {!overview.git_repo && <p className="lab-empty">This project is not a git repository, so agents cannot work in their own copy.</p>}
+      {!overview.git_repo && <p className="lab-empty">Agents work in a copy of your last commit, and this project has none yet. Run git init if it is not a repository, then make a first commit.</p>}
+      {!verify && <p className="lab-empty">Say how this project checks itself: add this to harness.toml and nothing else is needed. <code>[landing] verify = ["python3", "-m", "pytest", "-q"]</code></p>}
       {overview.git_repo && !overview.waiting.length && <p className="lab-empty">Give an agent a task that may write: its change arrives here.</p>}
       {overview.waiting.length > 0 && overview.agents.length < 2 && <p className="lab-empty">A blind review needs two AI agents in harness.toml; this project has {overview.agents.length}.</p>}
       <ul className="lab-lines">
