@@ -37,8 +37,8 @@ def sub(sid, agent, deps=()):
     return {"id": sid, "title": sid, "agent": agent, "mode": "readonly", "skill": None, "depends_on": list(deps), "task": f"do {sid}", "criteria": "", "scout": False}
 
 
-def start(project, subs):
-    run = orchestrator.OrchestrationRun(project, {"goal": "a goal", "orchestrator": "lead", "subtasks": subs})
+def start(project, subs, again=True, cap=None):
+    run = orchestrator.OrchestrationRun(project, {"goal": "a goal", "orchestrator": "lead", "subtasks": subs, "again": again, **({"cap": cap} if cap else {})})
     th = threading.Thread(target=run.execute, daemon=True)
     th.start()
     return run, th, lambda sid: next(s for s in run.subs if s["id"] == sid)["state"]
@@ -93,7 +93,7 @@ def test_a_finished_plan_stays_in_sight_until_its_result_is_decided(project):
     run.status = "completed"
     out = api.office_orchestration()
     assert out["runs"] == [] and out["finished"][0]["goal"] == "a goal" and out["finished"][0]["subtasks"][1]["depends_on"] == ["s1"]
-    assert set(out["finished"][0]["subtasks"][0]) == {"id", "agent", "title", "state", "task_id", "depends_on", "mode", "empty"}
+    assert set(out["finished"][0]["subtasks"][0]) == {"id", "agent", "title", "state", "task_id", "depends_on", "mode", "empty", "tried"}
     project.board.review(run.parent_id, "ok")
     assert api.office_orchestration()["finished"] == []
 
@@ -228,7 +228,7 @@ def test_every_new_write_has_the_same_guard(project):
 
 def test_a_delivery_with_nothing_in_it_is_told_apart(project):
     api = Api(project)
-    run, th, _ = start(project, [sub("s1", "mute"), sub("s2", "quick")])
+    run, th, _ = start(project, [sub("s1", "mute"), sub("s2", "quick")], again=False)
     api.runs[run.id] = run
     th.join(15)
     run.status = "completed"

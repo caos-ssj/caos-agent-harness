@@ -157,7 +157,7 @@ describe('OrchestrationLive progress, live steps & waiting reasons', () => {
     })
     vi.spyOn(api, 'getRunOverview').mockResolvedValue(liveOverview)
 
-    const baseSub = { skill: null, depends_on: [], brief: '', scout_ms: null, scout_cached: false, result: '', error: '', note: '', worktree: null, diff: '', duration_ms: null, scout: false, task: 'hacer', criteria: 'ok' }
+    const baseSub = { skill: null, depends_on: [], tried: [], brief: '', scout_ms: null, scout_cached: false, result: '', error: '', note: '', worktree: null, diff: '', duration_ms: null, scout: false, task: 'hacer', criteria: 'ok' }
     const orch: OrchestrationState = {
       orchestrator: 'agy',
       orchestrator_model: 'gemini-4-hydrogen-high',
@@ -166,6 +166,7 @@ describe('OrchestrationLive progress, live steps & waiting reasons', () => {
       phase: 'delegating',
       parent_id: null,
       synthesis: '',
+      cap: { calls: 7, minutes: 60 }, calls: 1, capped: '',
       subtasks: [
         { ...baseSub, id: 's1', task_id: 12, title: 'Auditar fuente', agent: 'opencode', model: 'opencode/glm-5.3-flash-free', mode: 'readonly', state: 'running', elapsed_ms: 1000 },
         { ...baseSub, id: 's2', task_id: 13, title: 'Hacer pass 2', agent: 'opencode', model: 'opencode/glm-5.3-flash-free', mode: 'readonly', state: 'queued', elapsed_ms: 0 },

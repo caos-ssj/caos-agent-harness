@@ -17,6 +17,7 @@ import shutil
 import signal
 import subprocess
 import threading
+import time
 import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -77,6 +78,7 @@ class Project:
     _agent_locks: dict = field(default_factory=dict, repr=False, compare=False)  # one lock per agent: the same agent never overlaps itself
     _reserved: set = field(default_factory=set, repr=False, compare=False)      # task ids an orchestration is running itself: `run` leaves them alone
     _mu: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+    _live: dict = field(default_factory=dict, repr=False, compare=False)        # agent -> (what it reports while it works, the processes of that call)
 
     def agent_lock(self, agent: str) -> threading.Lock:
         with self._mu:
@@ -250,7 +252,7 @@ class ProcessGroup:
         self._lock = threading.Lock()
         self._cancelled = False
 
-    def __call__(self, cmd, input="", capture_output=True, text=True, timeout=None, cwd=None, **kwargs):
+    def __call__(self, cmd, input="", capture_output=True, text=True, timeout=None, cwd=None, on_line=None, **kwargs):
         resolved = resolve_argv(cmd)
         with self._lock:
             if self._cancelled:
@@ -266,7 +268,10 @@ class ProcessGroup:
             )
             self._procs.add(p)
         try:
-            stdout, stderr = p.communicate(input=input, timeout=timeout)
+            if on_line is None:
+                stdout, stderr = p.communicate(input=input, timeout=timeout)
+            else:
+                stdout, stderr = self._stream(p, cmd, input, timeout, on_line)
             return subprocess.CompletedProcess(cmd, p.returncode, stdout, stderr)
         except subprocess.TimeoutExpired:
             self._terminate_proc(p)
@@ -277,6 +282,36 @@ class ProcessGroup:
         finally:
             with self._lock:
                 self._procs.discard(p)
+
+    @staticmethod
+    def _stream(p: subprocess.Popen, cmd, input, timeout, on_line) -> tuple[str, str]:
+        """Like `communicate`, handing over each line as it is printed. An observer that fails never stops the work."""
+        out: list[str] = []
+        err: list[str] = []
+
+        def feed():
+            try:
+                if input:
+                    p.stdin.write(input)
+                p.stdin.close()
+            except (OSError, ValueError):   # it closed its input first
+                pass
+
+        def read():
+            for line in p.stdout:
+                out.append(line)
+                try:
+                    on_line(line)
+                except Exception:
+                    pass
+
+        threads = [threading.Thread(target=f, daemon=True) for f in (feed, read, lambda: err.append(p.stderr.read() or ""))]
+        for t in threads:
+            t.start()
+        p.wait(timeout=timeout)
+        for t in threads[1:]:
+            t.join(5)
+        return "".join(out), "".join(err)
 
     def _terminate_proc(self, p: subprocess.Popen) -> None:
         terminate_process_tree(p, wait=False)
@@ -330,8 +365,9 @@ class CommandDispatcher:
             try:
                 from . import ledger
                 with ledger.timed(self.project, agent, text) as call:   # seconds and characters of every call, failed or not
+                    self.tokens = (None, None)
                     self._send(agent, text)
-                    call.out = self.outputs.get(agent, "")
+                    call.out, call.tokens = self.outputs.get(agent, ""), self.tokens
             finally:
                 with self.project._mu:
                     self.project._busy.discard(agent)
@@ -383,16 +419,54 @@ class CommandDispatcher:
                 raise SafeDispatchError(f"the task is too long to pass as an argument to {agent}")
             cmd, stdin = [text if part == PROMPT_SLOT else part for part in cmd], ""
         run_kw: dict = {"input": stdin, "capture_output": True, "text": True, "timeout": a.timeout, "cwd": self.cwd or self.project.root}
-        if self.runner is subprocess.run:
+        from . import live, orchestrator, toolbelt
+        runner, reading = self.runner, None
+        if runner is subprocess.run:   # its own group: what one call started can be watched and ended without touching the rest
+            runner = ProcessGroup()
+        if isinstance(runner, ProcessGroup):
             run_kw["env"] = {**os.environ, "TERM": "dumb", "NO_COLOR": "1", "COLUMNS": "9999"}
-            cmd = resolve_argv(cmd)
+            family = orchestrator.family(a)
+            reading = live.Reading(family)
+            cmd = toolbelt.attach(cmd, family, self.project.root)
+            told = live.live_command(cmd, family)
+            if told is not None:
+                cmd, run_kw["on_line"] = told, reading.line
+            with self.project._mu:
+                self.project._live[agent] = {"reading": reading, "group": runner, "started": time.time(), "cwd": str(self.cwd) if self.cwd else None, "reports": told is not None}
         try:
-            r = self.runner(cmd, **run_kw)
+            r = runner(cmd, **run_kw)
         except subprocess.TimeoutExpired as e:
             raise DispatchTimeout(f"{agent} did not finish in {a.timeout:g}s") from e
+        finally:
+            if reading is not None:
+                with self.project._mu:
+                    self.project._live.pop(agent, None)
+        out = r.stdout or ""
+        if "on_line" in run_kw:
+            self.tokens = (reading.tokens_in, reading.tokens_out)
+            if reading.error and not (reading.answer or "").strip():
+                raise RuntimeError(f"{agent}: {reading.error}")
+            out = live.settle(reading, out)
         if r.returncode != 0:
             raise RuntimeError(f"{agent} exited with {r.returncode}: {(r.stderr or '').strip()[:200]}")
-        self.outputs[agent] = clean_terminal_output(r.stdout).strip()
+        self.outputs[agent] = clean_terminal_output(out).strip()
+
+
+def live_view(p: Project) -> dict[str, dict]:
+    """What each working agent reports, for people to see. Never a prompt, an answer or a path outside its two last parts."""
+    with p._mu:
+        rows = {name: (v["reading"], v["started"], v["reports"]) for name, v in p._live.items()}
+    return {name: {**r.view(), "started": started, "reports": reports} for name, (r, started, reports) in rows.items()}
+
+
+def stop_agent(p: Project, agent: str) -> bool:
+    """Ends what one agent is running now, and only that. False when it runs nothing that can be ended."""
+    with p._mu:
+        v = p._live.get(agent)
+    if v is None:
+        return False
+    v["group"].cancel()
+    return True
 
 
 def add_task(p: Project, text: str, queue: str | None = None, skill: str | None = None, tier: str | None = None,

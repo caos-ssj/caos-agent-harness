@@ -293,7 +293,7 @@ def test_a_model_plan_is_repaired_and_a_persons_plan_is_refused_with_a_reason(pr
 # ── step 3: execution ──
 
 def run_plan(project, subs, fake, **kw):
-    plan = orchestrator.normalize_plan({"orchestrator": kw.pop("orchestrator", "claude"), "goal": "build the feature end to end", "summary": "split", "subtasks": subs}, project, strict=True)
+    plan = orchestrator.normalize_plan({"orchestrator": kw.pop("orchestrator", "claude"), "goal": "build the feature end to end", "summary": "split", "subtasks": subs, "again": kw.pop("again", False), "cap": kw.pop("cap", None)}, project, strict=True)
     run = orchestrator.OrchestrationRun(project, plan, factory=factory(project, fake), **kw)
     run.execute()
     return run
@@ -515,7 +515,7 @@ def test_office_orchestration_tracks_active_runs_and_minimizes_subtask_data(live
             ("opencode", "part 1"), ("agy", "part 2"),
         ]
         for subtask in run["subtasks"]:
-            assert set(subtask) == {"id", "agent", "title", "state", "task_id", "depends_on", "mode", "empty"}   # still no prompt, no output and no path
+            assert set(subtask) == {"id", "agent", "title", "state", "task_id", "depends_on", "mode", "empty", "tried"}   # still no prompt, no output and no path
             assert subtask["state"] in {"queued", "running"}
             assert type(subtask["task_id"]) is int
     finally:

@@ -527,6 +527,10 @@ export interface OrchestrationPlan {
   /** `orchestrator` when the agent answered with a plan, `fallback` when this is a proposal the harness made, `edited` after the person changed it. */
   source: "orchestrator" | "fallback" | "edited"
   note: string
+  /** What it may spend: calls to agents, and minutes. */
+  cap?: PlanCap
+  /** A part that fails is given again, and then to another agent. */
+  again?: boolean
   suggested?: OrchestratorSuggestion
 }
 
@@ -572,16 +576,31 @@ export interface SubtaskRun extends OrchestrationSubtask {
   diff: string
   error: string
   note: string
+  /** The attempts before this one, and what went wrong in each. */
+  tried: { agent: string; why: string }[]
 }
 
+export interface PlanCap { calls: number; minutes: number }
+export interface AgentLive { now: string; at: number; steps: number; files: string[]; tokens_in: number | null; tokens_out: number | null; started: number; /** False: this tool does not report its steps. */ reports: boolean }
+export interface LiveState { agents: Record<string, AgentLive>; plans: { id: string; calls: number; cap: PlanCap; minutes: number | null; capped: string }[] }
+export interface AgentSuggestion { agent: string; family: string; why: string; held: boolean; lower: number | null; decided: number; tier: string }
+export interface ProjectNote { id: number; text: string; state: 'offered' | 'kept'; task: number | null; at: number }
+export interface ProjectNotes { kept: ProjectNote[]; offered: ProjectNote[] }
+export interface Toolbelt { servers: { name: string; needs_env: boolean }[]; agents: string[] }
+export interface PrPreview { ready: boolean; why: string; branch: string; tip: string | null; base: string | null; remote: { name: string; url: string } | null; commits: { sha: string; title: string }[]; files: string[]; title: string; body: string }
+
 export interface OfficeOrchestration {
+  cap?: PlanCap
+  calls?: number
+  capped?: string
+  minutes?: number | null
   id: string
   phase: "delegating" | "synthesizing"
   orchestrator: string
   goal?: string
   parent_id?: number | null
   /** depends_on and mode arrive from engines that report them. */
-  subtasks: (Pick<SubtaskRun, "id" | "title" | "agent" | "state" | "task_id"> & { depends_on?: string[]; mode?: string; empty?: boolean })[]
+  subtasks: (Pick<SubtaskRun, "id" | "title" | "agent" | "state" | "task_id"> & { depends_on?: string[]; mode?: string; empty?: boolean; tried?: { agent: string; why: string }[] })[]
 }
 
 export interface OrchestrationState {
@@ -593,6 +612,9 @@ export interface OrchestrationState {
   parent_id: number | null
   subtasks: SubtaskRun[]
   synthesis: string
+  cap: PlanCap
+  calls: number
+  capped: string
 }
 
 export interface AlignmentQuestion {
@@ -1088,6 +1110,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ provider, model, demoted, reason }),
     }),
+  getLive: () => request<LiveState>('/api/live'),
+  stopAgent: (agent: string) => request<{ stopped: boolean; agent: string; part: string | null }>('/api/agents/stop', { method: 'POST', body: JSON.stringify({ agent }) }),
+  suggestAgents: (mode: string, skill?: string | null) => request<{ agents: AgentSuggestion[] }>(`/api/orchestrate/suggest?mode=${encodeURIComponent(mode)}${skill ? `&skill=${encodeURIComponent(skill)}` : ''}`),
+  getNotes: () => request<ProjectNotes>('/api/notes'),
+  addNote: (text: string) => request<ProjectNote>('/api/notes', { method: 'POST', body: JSON.stringify({ text }) }),
+  decideNote: (id: number, keep: boolean) => request<ProjectNotes>(`/api/notes/${id}/${keep ? 'keep' : 'drop'}`, { method: 'POST', body: '{}' }),
+  getToolbelt: () => request<Toolbelt>('/api/toolbelt'),
+  previewPr: () => request<PrPreview>('/api/pr/preview'),
+  publishPr: (expected: string, title: string, body: string) => request<{ url: string | null; branch: string; draft: boolean; existed: boolean }>('/api/pr/publish', { method: 'POST', body: JSON.stringify({ confirm: true, expected, title, body }) }),
   getTools: () => request<{ tools: ToolInfo[] }>('/api/tools'),
   getRunOverview: (since = 0) => request<RunOverview>(`/api/run/overview?since=${since}`),
   getLandedDiff: () => request<{ diff: string }>('/api/landed/diff'),

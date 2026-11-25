@@ -22,7 +22,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .. import activity, app, chat, cycle, desktop, detect, missions, orchestrator, providers, scout as scouting, workspaces, worktrees
+from .. import activity, app, chat, cycle, desktop, detect, missions, notes, orchestrator, pr, providers, toolbelt, scout as scouting, workspaces, worktrees
 from ..board.core import VERDICTS
 from ..engines.workstation import Run
 from ..router.route import choose, load_profiles, load_tiers
@@ -225,7 +225,7 @@ def _repo_test_counts(repo_root: Path) -> dict[str, int]:
 
 
 # What this engine offers beyond the first one. The page switches off what is not here instead of offering a button that cannot work.
-FEATURES = ("trust", "tasks-run", "stalled", "title", "plan-edit", "plan-result", "check-run", "ollama-start")
+FEATURES = ("trust", "tasks-run", "stalled", "title", "plan-edit", "plan-result", "check-run", "ollama-start", "live", "notes", "cap", "suggest", "toolbelt", "pr")
 
 
 def task_row(r) -> dict:
@@ -848,6 +848,58 @@ class Api:
 
     def skill_clone(self, body: dict) -> dict:
         return team_ops.clone_skill(self.p, body)
+
+    # ─ what is happening now, and what is kept ─
+    def live(self) -> dict:
+        """What each working agent reports and, for a plan, what it spent of what it was allowed."""
+        plans = [v for v in (r.office_view() for r in list(self.runs.values()) if isinstance(r, orchestrator.OrchestrationRun)) if v]
+        return {"agents": app.live_view(self.p), "plans": [{"id": v["id"], "calls": v["calls"], "cap": v["cap"], "minutes": v["minutes"], "capped": v["capped"]} for v in plans]}
+
+    def stop_agent(self, body: dict) -> dict:
+        """Ends what one agent is doing. In a plan it stops that part, so it is not given again behind the person's back."""
+        name = body.get("agent")
+        if not isinstance(name, str) or name not in self.p.agents:
+            raise app.ConfigError("give the name of an agent")
+        for run in list(self.runs.values()):
+            if isinstance(run, orchestrator.OrchestrationRun):
+                part = next((x for x in run.subs if x["agent"] == name and x["state"] == "running"), None)
+                if part is not None and run.phase == "delegating":
+                    run.cancel_sub(part["id"])
+                    return {"stopped": True, "agent": name, "part": part["id"]}
+        if not app.stop_agent(self.p, name):
+            raise app.ConfigError(f"{name} runs nothing that can be stopped from here")
+        return {"stopped": True, "agent": name, "part": None}
+
+    def suggest(self, mode: str, skill: str | None) -> dict:
+        if mode not in orchestrator.MODES:
+            raise app.ConfigError(f"mode must be one of {', '.join(orchestrator.MODES)}")
+        return {"agents": orchestrator.suggest(self.p, mode, skill or None)}
+
+    def notes_list(self) -> dict:
+        return notes.listing(self.p.root)
+
+    def notes_add(self, body: dict) -> dict:
+        try:
+            return notes.add(self.p.root, body.get("text") if isinstance(body.get("text"), str) else "")
+        except ValueError as e:
+            raise app.ConfigError(str(e)) from None
+
+    def notes_decide(self, note_id: int, keep: bool) -> dict:
+        try:
+            done = notes.decide(self.p.root, note_id, keep)
+        except ValueError as e:
+            raise app.ConfigError(str(e)) from None
+        if not done:
+            raise NotFound(f"no note {note_id}")
+        return notes.listing(self.p.root)
+
+    def toolbelt(self) -> dict:
+        return toolbelt.view(self.p.root, {n: orchestrator.family(a) for n, a in self.p.agents.items()})
+
+    def pr_publish(self, body: dict) -> dict:
+        if body.get("confirm") is not True:
+            raise app.ConfigError("a person must confirm what is published")
+        return pr.publish(self.p.root, str(body.get("expected") or ""), str(body.get("title") or ""), str(body.get("body") or ""))
 
     def tools_info(self) -> dict:
         return team_ops.tools_payload(self.p)
@@ -2100,6 +2152,16 @@ def make_handler(api: Api, token: str | None = None, desktop_mode: bool = False)
                     return self.send_json(400, {"error": str(e)})
             if path == "/api/orchestrate/options":
                 return self.send_json(200, api.orchestrate_options((query.get("goal") or [""])[0][:4000]))
+            if path == "/api/orchestrate/suggest":
+                return self.send_json(200, api.suggest((query.get("mode") or ["readonly"])[0], (query.get("skill") or [""])[0][:80]))
+            if path == "/api/live":
+                return self.send_json(200, api.live())
+            if path == "/api/notes":
+                return self.send_json(200, api.notes_list())
+            if path == "/api/toolbelt":
+                return self.send_json(200, api.toolbelt())
+            if path == "/api/pr/preview":
+                return self.send_json(200, pr.preview(api.p.root))
             if path == "/api/tools":
                 return self.send_json(200, api.tools_info())
             if path == "/api/missions":
@@ -2248,6 +2310,15 @@ def make_handler(api: Api, token: str | None = None, desktop_mode: bool = False)
                     return self.send_json(202, api.mutation_start())
                 if path == "/api/mutation/stop":
                     return self.send_json(202, api.mutation_stop())
+                if path == "/api/agents/stop":
+                    return self.send_json(200, api.stop_agent(body))
+                if path == "/api/notes":
+                    return self.send_json(201, api.notes_add(body))
+                m_note = re.fullmatch(r"/api/notes/(\d+)/(keep|drop)", path)
+                if m_note:
+                    return self.send_json(200, api.notes_decide(int(m_note.group(1)), m_note.group(2) == "keep"))
+                if path == "/api/pr/publish":
+                    return self.send_json(201, api.pr_publish(body))
                 if path == "/api/ollama/start":
                     return self.send_json(200, api.ollama_start())
                 m_own = re.fullmatch(r"/api/task/(\d+)/(stalled|title)", path)

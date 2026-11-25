@@ -326,17 +326,110 @@ def _ensure(repo_root: Path, key: str, start: str | None = None) -> dict:
         raise app.ConfigError(f"could not create worktree: {(res.stderr or res.stdout).strip()[:240]}")
 
     included = _copy_worktreeinclude(repo_root, wt_path)
+    _, base = _git(wt_path, "rev-parse", "HEAD")
     entry = {
         "key": clean,
         "path": str(wt_path),
         "branch": branch,
         "was_branch_pre_existing": pre_existing,
         "included_files": included,
+        "base": base.strip(),   # where it was cut, so that it can start over
         "created_at": time.time(),
     }
     meta[clean] = entry
     _save_meta(repo_root, meta)
     return entry
+
+
+def stack(repo_root: Path, keys: list[str]) -> str:
+    """A commit that holds the work of these worktrees together, as they stand now, for another one to go on from. Nothing of theirs
+    moves. Raises `ConfigError` naming the files when two of them changed the same lines: that is never resolved silently."""
+    root = repo_root.resolve()
+    tip = ""
+    for key in keys:
+        entry = get(root, key)
+        if not entry:
+            raise app.ConfigError(f"no isolated worktree '{key}'")
+        path = Path(entry["path"])
+        rc, head = _git(path, "rev-parse", "HEAD")
+        if rc != 0 or not head.strip():
+            raise app.ConfigError(f"could not read the worktree {key}")
+        tree = snapshot_tree(path)
+        skip = entry.get("included_files") or []
+        if skip:   # copies of local files (they may hold secrets) are not its work
+            fd, idx = tempfile.mkstemp(prefix="caos-stack-", suffix=".idx")
+            os.close(fd)
+            os.unlink(idx)
+            env = {**os.environ, "GIT_INDEX_FILE": idx}
+            try:
+                _run(["git", "read-tree", tree], root, env=env)
+                _run(["git", "rm", "-q", "--cached", "--ignore-unmatch", "--", *skip], root, env=env)
+                rc, out = _run(["git", "write-tree"], root, env=env)
+                if rc != 0 or not out.strip():
+                    raise app.ConfigError(f"could not read the work of {key}")
+                tree = out.strip()
+            finally:
+                Path(idx).unlink(missing_ok=True)
+        ident = ["-c", "user.name=caos-harness", "-c", "user.email=harness@localhost"]
+        rc, out = _run(["git", *ident, "commit-tree", tree, "-p", head.strip(), "-m", f"worktree {key}"], root)
+        if rc != 0:
+            raise app.ConfigError(f"could not snapshot {key}: {out.strip()[-200:]}")
+        commit = out.strip()
+        if not tip:
+            tip = commit
+            continue
+        rc, out = _run(["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", tip, commit], root)
+        lines = out.strip().splitlines()
+        if rc == 1:
+            raise app.ConfigError(f"the parts before it changed the same lines: {', '.join(sorted(set(lines[1:]))[:5])}")
+        if rc != 0 or not lines:
+            raise app.ConfigError(f"git could not join the parts before it (git 2.38 or later is needed): {out.strip()[-160:]}")
+        rc, out = _run(["git", *ident, "commit-tree", lines[0], "-p", tip, "-p", commit, "-m", f"join {key}"], root)
+        if rc != 0:
+            raise app.ConfigError(f"could not join the parts before it: {out.strip()[-160:]}")
+        tip = out.strip()
+    if not tip:
+        raise app.ConfigError("there is nothing to go on from")
+    return tip
+
+
+def go_on_from(repo_root: Path, key: str, keys: list[str]) -> dict:
+    """A worktree that starts with the work of others inside, and says whose."""
+    entry = ensure(repo_root, key, stack(repo_root, keys))
+    with _META_LOCK:
+        meta = _load_meta(repo_root.resolve())
+        mine = meta.get(entry["key"])
+        if mine is not None:
+            whole: list[str] = []
+            for k in keys:
+                for x in [*((meta.get(_safe_key(k)) or {}).get("includes") or []), _safe_key(k)]:
+                    if x not in whole:
+                        whole.append(x)
+            mine["includes"] = whole
+            _save_meta(repo_root.resolve(), meta)
+            return mine
+    return entry
+
+
+def start_over(repo_root: Path, key: str) -> None:
+    """Puts a worktree of the harness back as it was when it was cut. Only ever a copy under `.harness/worktrees`."""
+    root = repo_root.resolve()
+    entry = get(root, key)
+    path = Path(entry["path"]).resolve() if entry else None
+    if path is None or (root / ".harness" / "worktrees").resolve() not in path.parents or not path.is_dir():
+        raise app.ConfigError(f"no isolated worktree '{key}'")
+    unlock_eval_paths(path)
+    base = entry.get("base")
+    if not base:
+        rc, out = _git(root, "merge-base", "HEAD", entry.get("branch") or "HEAD")
+        base = out.strip() if rc == 0 else ""
+    if not base:
+        raise app.ConfigError(f"could not tell where {key} started")
+    for args in (["reset", "-q", "--hard", base], ["clean", "-fdq"]):
+        rc, out = _run(["git", *args], path)
+        if rc != 0:
+            raise app.ConfigError(f"could not clean {key}: {out.strip()[-160:]}")
+    _copy_worktreeinclude(root, path)
 
 
 def discard(repo_root: Path, key: str) -> dict:
@@ -511,7 +604,7 @@ def _added_lines(patch: str) -> str:
     return "\n".join(ln[1:] for ln in patch.splitlines() if ln.startswith("+") and not ln.startswith("+++"))
 
 
-PROTECTED_CONFIG_FILES = ("harness.toml", "thresholds.json", "pytest.ini")
+PROTECTED_CONFIG_FILES = ("harness.toml", "thresholds.json", "pytest.ini", ".mcp.json")   # .mcp.json names commands the next agent would run
 EVAL_PATH_PREFIXES = ("tests/", "test/", "evals/", "eval/", "benchmarks/")
 EVAL_FILE_NAMES = ("conftest.py",)
 _SKIP_INJECTION_RE = re.compile(
@@ -530,7 +623,7 @@ _ASSERT_ADDED_RE = re.compile(r"^\+\s*assert\b", re.M)
 
 
 def is_eval_path(rel_path: str) -> bool:
-    norm = rel_path.replace("\\", "/").lstrip("./")
+    norm = rel_path.replace("\\", "/").removeprefix("./")
     base = norm.rsplit("/", 1)[-1]
     return norm.startswith(EVAL_PATH_PREFIXES) or base in EVAL_FILE_NAMES or (base.startswith("test_") and base.endswith(".py"))
 
@@ -631,7 +724,7 @@ def audit_reward_hacking(files: list[str], patch: str, protect_tests: bool = Fal
         })
 
     for f in files:
-        norm = f.replace("\\", "/").lstrip("./")
+        norm = f.replace("\\", "/").removeprefix("./")
         if norm in PROTECTED_CONFIG_FILES:
             add(
                 "harness_config_tampered",
