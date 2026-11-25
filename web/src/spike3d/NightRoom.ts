@@ -295,15 +295,15 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
   // Neutral silver-white ambient & key lights inside + cooler softer balcony fill + ONE small warm champagne balcony lamp
   const ambient = new T.HemisphereLight('#eceae6', '#56585e', 1.88)
   const key = new T.DirectionalLight('#eae8e4', 2.02)
-  key.position.set(-5, 13, 10)
-  Object.assign(key.shadow.camera, { left: -15, right: 15, top: 12, bottom: -12, near: .15, far: 34 })
+  key.position.set(-8, 15, 12)
+  Object.assign(key.shadow.camera, { left: -22, right: 18, top: 16, bottom: -15, near: .15, far: 46 })
   key.shadow.normalBias = .028
   const attention = new T.PointLight('#ffb000', 0, 1.42, 2)
   // Zone 4 Balcony light: cool soft fill is baked in Pilot_balcon; ONE small dynamic champagne lamp (#EBD3BB)
   const balconyLamp = new T.PointLight('#ebd3bb', 2.45, 4.6, 1.8)
   balconyLamp.position.set(...balconyLampPos)
   scene.add(ambient, key, attention, balconyLamp)
-  const hero = finished ? new T.SpotLight('#ebd3bb', 37, 8.1, .60, .77, 1.7) : null
+  const hero = finished ? new T.SpotLight('#ebd3bb', 37, 9.4, .74, .77, 1.7) : null
   if (hero) {
     hero.position.set(consoleCenter[0], 4.54, consoleCenter[2] + 1.5)
     hero.target.position.set(consoleCenter[0], .59, consoleCenter[2])
@@ -322,7 +322,7 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
     const consolePatch = new T.Mesh(aoPlane, material)
     consolePatch.rotation.x = -Math.PI / 2
     consolePatch.position.set(consoleCenter[0], .002, consoleCenter[2])
-    consolePatch.scale.set(7.8, 3.6, 1)
+    consolePatch.scale.set(9.8, 3.6, 1)
     architecture.add(consolePatch)
     consoleAo.push(consolePatch)
   }
@@ -433,7 +433,7 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
     oscilloscopeAnchor: new T.Vector3(...scopeAnchor),
     trayAnchor: new T.Vector3(DIRECTOR_DESK_POS[0] + .62, deskTop, DIRECTOR_DESK_POS[2] - .17),
     balconyTablePos: new T.Vector3(11.95, .44, -.58),
-    tvAnchor: { position: new T.Vector3(1.88, 3.58, northWall + .28), size: [3.28, 1.52] },
+    tvAnchor: { position: new T.Vector3(1.0, 3.58, northWall + .28), size: [3.28, 1.52] },
     phase(time) {
       const day = time === 'día'
       const dawn = time === 'amanecer'

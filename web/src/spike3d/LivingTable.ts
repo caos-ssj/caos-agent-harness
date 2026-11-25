@@ -67,7 +67,7 @@ function blade(): T.BufferGeometry {
   return new T.ExtrudeGeometry(shape, { depth: .05, bevelEnabled: true, bevelSize: .012, bevelThickness: .012, bevelSegments: 2, curveSegments: 14 }).rotateY(Math.PI / 2)
 }
 
-export const TABLE = { length: 7.3, depth: 2.42, well: .56 } as const
+export const TABLE = { length: 9.2, depth: 2.42, well: .62 } as const
 
 /** One table for everybody: the same desk six times around a well of light. Each desk has its channel to the well. */
 export function createLongTable(parent: T.Group, shared: MachineMaterials) {
@@ -92,9 +92,9 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
     part(outline(TABLE.length - 1.49, 1.35, .006), [0, deskTop + .003, 0]),
     part(new T.TorusGeometry(TABLE.well + .012, .018, 8, 80).rotateX(Math.PI / 2), [0, deskTop - .002, 0]),
     part(new T.CylinderGeometry(TABLE.well + .012, TABLE.well - .10, .16, 64, 1, true), [0, deskTop - .08, 0]),
-    ...[-2.55, -1.15, 1.15, 2.55].map(x => part(blade(), [x - .025, deskTop - .085, 0])),
-    part(new RoundedBoxGeometry(5.4, .05, .10, 2, .02), [0, deskTop - .16, 0]),
-    ...[-2.55, -1.15, 1.15, 2.55].map(x => part(new RoundedBoxGeometry(.16, .022, .96, 2, .01), [x, .012, 0])),
+    ...[-3.5, -1.5, 1.5, 3.5].map(x => part(blade(), [x - .025, deskTop - .085, 0])),
+    part(new RoundedBoxGeometry(7.2, .05, .10, 2, .02), [0, deskTop - .16, 0]),
+    ...[-3.5, -1.5, 1.5, 3.5].map(x => part(new RoundedBoxGeometry(.16, .022, .96, 2, .01), [x, .012, 0])),
     ...chairsAt.flatMap(([cx, cz]) => [
       part(new T.CylinderGeometry(.026, .026, .34, 12), [cx, .24, cz]),
       part(new T.CylinderGeometry(.235, .255, .020, 36), [cx, .020, cz]),
@@ -240,7 +240,7 @@ const MAX_NODES = 16
 const STATE: Record<string, string> = { delivered: MINT, running: CYAN, failed: RED, empty: '#FF9B8F', cancelled: '#8A6A74', draft: BLUE, example: '#6F8AA3', queued: '#7E98B4' }
 const GLOBE = { r: .46, y: 1.22 }
 const LINE_Y = 2.46
-const GOAL_X = -3.55, RESULT_X = 3.55
+const GOAL_X = -4.5, RESULT_X = 4.5
 
 /** Reads from left to right over the table: what is wanted, who does each part and what it waits for, and what came out. The globe in the well fills as parts arrive. */
 export function createRoute(parent: T.Group) {
@@ -273,7 +273,7 @@ export function createRoute(parent: T.Group) {
   const cards = kit.labels(Array.from({ length: MAX_NODES }, () => ({ at: [0, -9, 0] as [number, number, number], width: 1.16, ratio: .40, min: .060, shy: 6 })), 560)
   const ends = kit.labels([GOAL_X, RESULT_X].map(x => ({ at: [x, LINE_Y, 0] as [number, number, number], width: 1.5, ratio: .56, min: .078, shy: 6 })), 704)
   const head = kit.labels([{ ...STATION, at: [GOAL_X, LINE_Y + .82, 0], shy: 6 }], STATION_PX)
-  const hitMesh = kit.hit('caos-plan-whiteboard-hit', [8.6, 2.6, .6], [0, LINE_Y, 0])
+  const hitMesh = kit.hit('caos-plan-whiteboard-hit', [10.6, 2.6, .6], [0, LINE_Y, 0])
   const globeHit = kit.hit('caos-plan-globe-hit', [.95, .95, .95], [0, GLOBE.y, 0])
   let signature: string | null = null
   let shown: TreeNode[] = []

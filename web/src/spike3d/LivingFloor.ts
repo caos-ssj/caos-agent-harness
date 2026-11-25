@@ -1,12 +1,12 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeBakedGeometries } from './Batch'
-import { ANALYSIS_TABLE_POS, COLUMN, COMPUTE_CORE_POS, archiveAnchor, brainReserve, frontCut, localAnchor, mutationAnchor, northWall, scopeAnchor } from './LabLayout'
+import { ANALYSIS_TABLE_POS, COLUMN, COMPUTE_CORE_POS, archiveAnchor, brainReserve, frontCut, localAnchor, mutationAnchor, northWall, scopeAnchor, westWall } from './LabLayout'
 import { CYAN, EDGE, VIOLET, livingKit, sans } from './Living'
 import { part, type MachineMaterials } from './Machines'
 
 const AISLES = [(COLUMN.test + COLUMN.run) / 2, (COLUMN.run + COLUMN.review) / 2] as const
-const CROSS = [-2.95, 2.45] as const
+const CROSS = [-3.6, 3.2] as const
 const ZONES = [
   { name: 'TEST', x: COLUMN.test, color: '#7FD8B4' },
   { name: 'RUN', x: COLUMN.run, color: '#7CCBE6' },
@@ -27,7 +27,7 @@ export function createFloor(parent: T.Group, shared: MachineMaterials) {
   kit.shine(mergeBakedGeometries(BASES.flatMap(({ at: [x, , z], w, d }) => [
     line(w - .10, .010, x, z + d / 2 - .05), line(w - .10, .010, x, z + .05 - d / 2), line(.010, d - .10, x + w / 2 - .05, z), line(.010, d - .10, x + .05 - w / 2, z),
   ])), kit.own.keep(new T.MeshBasicMaterial({ color: new T.Color(EDGE).multiplyScalar(.30), toneMapped: false })), 1)
-  const x0 = -12.1, x1 = 9.1, z0 = northWall + .4, z1 = frontCut - .35
+  const x0 = westWall + .4, x1 = 9.1, z0 = northWall + .4, z1 = frontCut - .35
   const strip = (w: number, d: number, x: number, z: number) => ({ geometry: new T.BoxGeometry(w, .003, d), color: '#5C6B79', at: [x, .010, z] as [number, number, number] })
   kit.edges([
     ...AISLES.flatMap(x => [-.38, .38].map(dx => strip(.008, z1 - z0, x + dx, (z0 + z1) / 2))),

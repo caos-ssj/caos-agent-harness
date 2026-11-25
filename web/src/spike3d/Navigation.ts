@@ -49,13 +49,13 @@ export const MACHINE_SPOTS: Record<MachineSpotId, SpotPose> = {
   reactor: { position: [COMPUTE_CORE_POS[0] - 2.2, 0, COMPUTE_CORE_POS[2] + 1.65], yaw: Math.PI },
   ab_table: { position: [ANALYSIS_TABLE_POS[0], 0, ANALYSIS_TABLE_POS[2] + 1.30], yaw: Math.PI },
   wall: { position: [DATA_WALL_POS[0] - 1.1, 0, DATA_WALL_POS[2] - .15], yaw: Math.PI },
-  plan_board: { position: [consoleCenter[0] - 4.25, 0, consoleCenter[2]], yaw: Math.PI / 2 },
+  plan_board: { position: [consoleCenter[0] - 5.25, 0, consoleCenter[2]], yaw: Math.PI / 2 },
 }
 
 /** Open conversation pair in the aisle between the Test and Run columns. */
 export const CHAT_PAIR_SPOTS: readonly [SpotPose, SpotPose] = [
-  { position: [-6.35, 0, 2.30], yaw: Math.PI / 2 },
-  { position: [-5.45, 0, 2.30], yaw: -Math.PI / 2 },
+  { position: [-11.0, 0, 2.30], yaw: Math.PI / 2 },
+  { position: [-10.1, 0, 2.30], yaw: -Math.PI / 2 },
 ]
 
 interface BoxObstacle {
@@ -99,7 +99,7 @@ export const OBSTACLES: readonly Obstacle[] = [
 
   // Run · lock, the table with its six chairs, local models
   box(COMPUTE_CORE_POS[0] - 4.50, COMPUTE_CORE_POS[0] + 4.50, COMPUTE_CORE_POS[2] - 1.10, COMPUTE_CORE_POS[2] + 1.10, 0.10),
-  box(consoleCenter[0] - 3.65, consoleCenter[0] + 3.65, consoleCenter[2] - 1.36, consoleCenter[2] + 1.36, 0.14),
+  box(consoleCenter[0] - 4.60, consoleCenter[0] + 4.60, consoleCenter[2] - 1.36, consoleCenter[2] + 1.36, 0.14),
   box(localAnchor[0] - 1.75, localAnchor[0] + 1.75, localAnchor[2] - 0.85, localAnchor[2] + 0.85, 0.12),
 
   // Review · timeline, your desk and the delivery that floats over it, memory
@@ -117,10 +117,10 @@ export const OBSTACLES: readonly Obstacle[] = [
 ]
 
 const CELL = 0.25
-const MIN_X = -12.25
+const MIN_X = westWall + .25
 const MAX_X = 14.0
-const MIN_Z = -7.0
-const MAX_Z = 6.5
+const MIN_Z = northWall + .20
+const MAX_Z = frontCut - .30
 const COLS = Math.round((MAX_X - MIN_X) / CELL) + 1
 const ROWS = Math.round((MAX_Z - MIN_Z) / CELL) + 1
 

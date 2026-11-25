@@ -1,6 +1,6 @@
 import * as T from 'three'
 import type { DayPhase } from './Period'
-import { balconyEdge, balconyNorth, balconySouth, eastWall, frontCut, northWall, westWall } from './LabLayout'
+import { STREET, balconyEdge, balconyNorth, balconySouth, eastWall, frontCut, northWall, westWall } from './LabLayout'
 import { GROUND, createSkyline } from './Skyline'
 
 export interface CityRig {
@@ -302,7 +302,7 @@ export function createCity(calm = false): CityRig {
   )
   const riverMesh = new T.Mesh(trackGeo(new T.PlaneGeometry(250, 6.6)), riverMat)
   riverMesh.rotation.x = -Math.PI / 2
-  riverMesh.position.set(0, GROUND + .04, -16.2)
+  riverMesh.position.set(0, GROUND + .04, STREET.river)
   group.add(riverMesh)
 
   // Promenade & avenue streetlamp light pools (1 InstancedMesh)
@@ -318,10 +318,9 @@ export function createCity(calm = false): CityRig {
   )
   const lampPoolGeo = trackGeo(new T.PlaneGeometry(3.4, 3.4))
   const lampCoords: Array<[number, number]> = [
-    [-22, -12.6], [-14, -12.6], [-6, -12.6], [2, -12.6], [10, -12.6], [18, -12.6],
-    [-16, -7.2], [-8, -7.2], [0, -7.2], [8, -7.2],
-    [12.4, -5.5], [12.4, 0.5], [12.4, 5.5],
-    [-8, 6.2], [2, 6.2],
+    ...[-34, -26, -18, -10, -2, 6, 14, 22].map(x => [x, STREET.river + 3.6] as [number, number]),
+    ...[-20, -12, -4, 4].map(x => [x, STREET.north + 2.6] as [number, number]), ...[-5.5, .5, 5.5].map(z => [STREET.east - 3.2, z] as [number, number]),
+    ...[-14, -4, 4].map(x => [x, STREET.south - 2.6] as [number, number]),
   ]
   const lampPools = new T.InstancedMesh(lampPoolGeo, lampPoolMat, lampCoords.length)
   lampCoords.forEach(([lx, lz], i) => {
@@ -345,12 +344,12 @@ export function createCity(calm = false): CityRig {
   // ── 6. 100% Instanced Moving Traffic (5 draw calls total instead of 126!) ──
   const cars: TrafficCar[] = []
   const laneSpecs: Array<{ axis: 'x' | 'z'; coord: number; dir: 1 | -1; count: number; speed: number; span: number }> = [
-    { axis: 'x', coord: -8.8, dir: 1, count: 6, speed: 5.4, span: 190 },
-    { axis: 'x', coord: -10.8, dir: -1, count: 6, speed: 6.1, span: 190 },
-    { axis: 'z', coord: 14.4, dir: 1, count: 4, speed: 4.8, span: 92 },
-    { axis: 'z', coord: 16.8, dir: -1, count: 4, speed: 5.3, span: 92 },
-    { axis: 'x', coord: 7.8, dir: 1, count: 3, speed: 4.2, span: 82 },
-    { axis: 'x', coord: 9.8, dir: -1, count: 3, speed: 4.7, span: 82 },
+    { axis: 'x', coord: STREET.north + 1.0, dir: 1, count: 6, speed: 5.4, span: 190 },
+    { axis: 'x', coord: STREET.north - 1.0, dir: -1, count: 6, speed: 6.1, span: 190 },
+    { axis: 'z', coord: STREET.east - 1.2, dir: 1, count: 4, speed: 4.8, span: 92 },
+    { axis: 'z', coord: STREET.east + 1.2, dir: -1, count: 4, speed: 5.3, span: 92 },
+    { axis: 'x', coord: STREET.south - 1.0, dir: 1, count: 3, speed: 4.2, span: 82 },
+    { axis: 'x', coord: STREET.south + 1.0, dir: -1, count: 3, speed: 4.7, span: 82 },
   ]
   for (const spec of laneSpecs) {
     for (let i = 0; i < spec.count; i++) {

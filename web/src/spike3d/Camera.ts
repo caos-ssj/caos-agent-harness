@@ -75,7 +75,7 @@ export type CameraPreset =
 type View = { target: T.Vector3; yaw: number; pitch: number; zoom: number }
 type Flight = { from: View; to: View; startedAt: number }
 
-const home: View = { target: new T.Vector3(-1.5, .62, .40), yaw: .0, pitch: .42, zoom: 1.36 }
+const home: View = { target: new T.Vector3(-5.2, .62, .55), yaw: .0, pitch: .42, zoom: 1.06 }
 const distance = 24.3
 export const TOUR_LEG_MS = 2500
 export const TOUR_LEGS = 7
@@ -88,18 +88,18 @@ const PRESETS: Record<
   Exclude<CameraPreset, 'live' | 'noche' | 'dia' | 'amanecer' | 'atardecer' | 'efecto-aterrizaje'>,
   View
 > = {
-  laboratorio: { target: new T.Vector3(-1.35, 1.24, -.45), yaw: .28, pitch: .30, zoom: 2.75 },
-  cerebro: { target: new T.Vector3(consoleCenter[0], 1.2, consoleCenter[2]), yaw: 0, pitch: .62, zoom: 3.0 },
-  racks: { target: new T.Vector3(-6.05,1.21,-4.93), yaw: .31, pitch: .20, zoom: 4.0 },
-  planta: { target: new T.Vector3(.95, 0, -.15), yaw: 0, pitch: Math.PI / 2 - .0001, zoom: .94 },
-  ciudad: { target: new T.Vector3(1.2, 2.5, -13.5), yaw: 0.24, pitch: 0.14, zoom: 0.62 },
+  laboratorio: { target: new T.Vector3(consoleCenter[0] + .15, 1.24, -.45), yaw: .28, pitch: .30, zoom: 2.75 },
+  cerebro: { target: new T.Vector3(consoleCenter[0], 1.2, consoleCenter[2]), yaw: 0, pitch: .62, zoom: 2.6 },
+  racks: { target: new T.Vector3(COMPUTE_CORE_POS[0] - 3.2, 1.21, COMPUTE_CORE_POS[2]), yaw: .31, pitch: .20, zoom: 4.0 },
+  planta: { target: new T.Vector3(-3.2, 0, -.15), yaw: 0, pitch: Math.PI / 2 - .0001, zoom: .72 },
+  ciudad: { target: new T.Vector3(-3.4, 2.5, -14.5), yaw: 0.24, pitch: 0.14, zoom: 0.54 },
   balcon: { target: new T.Vector3(balconySeat[0] + .72, .96, -.45), yaw: .36, pitch: .24, zoom: 3.45 },
   bandeja: { target: new T.Vector3(DIRECTOR_DESK_POS[0], 1.45, DIRECTOR_DESK_POS[2] - .80), yaw: 0, pitch: .30, zoom: 4.8 },
-  pizarra: { target: new T.Vector3(consoleCenter[0], 1.75, consoleCenter[2]), yaw: 0, pitch: .56, zoom: 2.2 },
+  pizarra: { target: new T.Vector3(consoleCenter[0], 1.75, consoleCenter[2]), yaw: 0, pitch: .56, zoom: 1.95 },
   archivo: { target: new T.Vector3(archiveAnchor[0], .75, archiveAnchor[2]), yaw: 0, pitch: .46, zoom: 5.4 },
   local: { target: new T.Vector3(localAnchor[0], .55, localAnchor[2]), yaw: 0, pitch: .42, zoom: 5.6 },
-  'efecto-encargo': { target: new T.Vector3(1.45, 0.98, 0.72), yaw: 0.30, pitch: 0.36, zoom: 1.98 },
-  rotulo: { target: new T.Vector3(-1.5, 4.67, northWall), yaw: 0.16, pitch: .14, zoom: 4.2 },
+  'efecto-encargo': { target: new T.Vector3(consoleCenter[0] + 2.9, 0.98, 0.72), yaw: 0.30, pitch: 0.36, zoom: 1.98 },
+  rotulo: { target: new T.Vector3(consoleCenter[0], 4.67, northWall), yaw: 0.16, pitch: .14, zoom: 4.2 },
   tuberia: { target: new T.Vector3(ANALYSIS_TABLE_POS[0] + 1.4, 1.02, -0.05), yaw: 0.36, pitch: 0.38, zoom: 1.88 },
   mutacion: { target: new T.Vector3(mutationAnchor[0], 1.75, mutationAnchor[2]), yaw: .30, pitch: .30, zoom: 4.6 },
   'mesa-holografica': { target: new T.Vector3(ANALYSIS_TABLE_POS[0], 1.15, ANALYSIS_TABLE_POS[2]), yaw: .0, pitch: .44, zoom: 5.0 },
@@ -136,7 +136,7 @@ export function controlCamera(
   const clampTarget = (target: T.Vector3) => {
     target.x = T.MathUtils.clamp(target.x, westWall + .4, balconyEdge - .16)
     target.y = T.MathUtils.clamp(target.y, -.40, 4.96)
-    target.z = T.MathUtils.clamp(target.z, -18, frontCut)
+    target.z = T.MathUtils.clamp(target.z, -22, frontCut)
   }
 
   // From above, the room turns very slowly by itself; anything you do stops it

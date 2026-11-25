@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { DayPhase } from './Period'
+import { STREET, frontCut, northWall, westWall } from './LabLayout'
 
 /**
  * The city, as three instanced shapes with one facade shader: floors, bays, blinds, spandrels, lobbies and crowns are drawn by the shader, so a
@@ -33,7 +34,7 @@ const LOOK: Record<DayPhase, Look> = {
 const SUN: Record<DayPhase, [number, number, number]> = { noche: [.3, 0, 1], amanecer: [1, 0, .25], día: [.5, 0, .9], atardecer: [-1, 0, .35] }
 
 /** Avenues and river: nothing is built on them. */
-const CLEAR: readonly [number, number, number, number][] = [[-160, 160, -20.4, -7.0], [12.6, 18.6, -160, 90], [-17.2, -11.2, -160, 90], [-160, 160, 6.0, 11.6], [-17, 19, -12, 14]]
+const CLEAR: readonly [number, number, number, number][] = [[-160, 160, STREET.river - 4.2, STREET.north + 2.8], [STREET.east - 3, STREET.east + 3, -160, 90], [STREET.west - 3, STREET.west + 3, -160, 90], [-160, 160, STREET.south - 2.8, STREET.south + 2.8], [westWall - 6, 19, northWall - 4, frontCut + 5]]
 const blocked = (x: number, z: number, r: number) => CLEAR.some(([x0, x1, z0, z1]) => x + r > x0 && x - r < x1 && z + r > z0 && z - r < z1)
 
 function masses(): { list: Mass[]; masts: [number, number, number, number][] } {
@@ -83,7 +84,7 @@ function masses(): { list: Mass[]; masts: [number, number, number, number][] } {
     if (blocked(x, z, 2.5) || skip < .09) continue
     const core = Math.exp(-(((x - 5) / 30) ** 2)) * Math.exp(-(((z + 50) / 22) ** 2))
     const near = Math.exp(-(((z + 24) / 12) ** 2))   // the first row past the river stays under the windows
-    const h = z > 4 ? 5 + high * 8 : 10 + high * 11 + core * (12 + high * 13) * (1 - near * .5) + (tall < .05 ? 9 : 0)
+    const h = z > frontCut ? 5 + high * 8 : 10 + high * 11 + core * (12 + high * 13) * (1 - near * .5) + (tall < .05 ? 9 : 0)
     tower(x, z, w, d, h, Math.hypot(x, z) < 48)
   }
   return { list, masts }
@@ -277,7 +278,7 @@ export function createSkyline(group: T.Group, host: readonly { x: number; y: num
           #include <colorspace_fragment>
           return; }
         float px = max(fwidth(P.x), fwidth(P.y)), seen = 1. - smoothstep(.18, .9, px);
-        float ax = P.x - 15.6, bx = P.x + 14.2, az = P.y + 9.8, bz = P.y - 8.8;
+        float ax = P.x - ${STREET.east.toFixed(2)}, bx = P.x - (${STREET.west.toFixed(2)}), az = P.y - (${STREET.north.toFixed(2)}), bz = P.y - ${STREET.south.toFixed(2)};
         float nx = abs(ax) < abs(bx) ? ax : bx, nz = abs(az) < abs(bz) ? az : bz;
         float avenue = 1. - smoothstep(2.4, 2.6, min(abs(nx), abs(nz)));
         vec2 f = fract(P / ${BLOCK.toFixed(1)}) * ${BLOCK.toFixed(1)}, id = floor(P / ${BLOCK.toFixed(1)});
