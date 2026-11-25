@@ -512,6 +512,8 @@ export interface OrchestrationSubtask {
   criteria: string
   /** A free or cheap agent reads the repository first and hands this subtask a brief. */
   scout: boolean
+  /** Other agents that try this part at the same time, each in its own copy: the project's check chooses. */
+  rivals?: string[]
 }
 
 export interface OrchestrationPlan {
@@ -531,6 +533,8 @@ export interface OrchestrationPlan {
   cap?: PlanCap
   /** A part that fails is given again, and then to another agent. */
   again?: boolean
+  /** A change that fails the project's own check goes back to its author before it is delivered. */
+  check?: boolean
   suggested?: OrchestratorSuggestion
 }
 
@@ -577,7 +581,9 @@ export interface SubtaskRun extends OrchestrationSubtask {
   error: string
   note: string
   /** The attempts before this one, and what went wrong in each. */
-  tried: { agent: string; why: string }[]
+  tried: { agent: string; why: string; check?: boolean }[]
+  check: { status: string; reason: string } | null
+  race: { agent: string; passed: boolean; lines: number | null; won: boolean }[]
 }
 
 export interface PlanCap { calls: number; minutes: number }
@@ -600,7 +606,7 @@ export interface OfficeOrchestration {
   goal?: string
   parent_id?: number | null
   /** depends_on and mode arrive from engines that report them. */
-  subtasks: (Pick<SubtaskRun, "id" | "title" | "agent" | "state" | "task_id"> & { depends_on?: string[]; mode?: string; empty?: boolean; tried?: { agent: string; why: string }[] })[]
+  subtasks: (Pick<SubtaskRun, "id" | "title" | "agent" | "state" | "task_id"> & { depends_on?: string[]; mode?: string; empty?: boolean; tried?: { agent: string; why: string }[]; check?: string | null; race?: { agent: string; passed: boolean; lines: number | null; won: boolean }[] })[]
 }
 
 export interface OrchestrationState {

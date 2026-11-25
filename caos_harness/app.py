@@ -449,7 +449,7 @@ class CommandDispatcher:
                 raise RuntimeError(f"{agent}: {reading.error}")
             out = live.settle(reading, out)
         if r.returncode != 0:
-            raise RuntimeError(f"{agent} exited with {r.returncode}: {(r.stderr or '').strip()[:200]}")
+            raise RuntimeError(f"{agent} exited with {r.returncode}: {clean_terminal_output(r.stderr or '').strip()[-300:]}")
         self.outputs[agent] = clean_terminal_output(out).strip()
 
 

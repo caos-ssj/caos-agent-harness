@@ -93,7 +93,7 @@ def test_a_finished_plan_stays_in_sight_until_its_result_is_decided(project):
     run.status = "completed"
     out = api.office_orchestration()
     assert out["runs"] == [] and out["finished"][0]["goal"] == "a goal" and out["finished"][0]["subtasks"][1]["depends_on"] == ["s1"]
-    assert set(out["finished"][0]["subtasks"][0]) == {"id", "agent", "title", "state", "task_id", "depends_on", "mode", "empty", "tried"}
+    assert set(out["finished"][0]["subtasks"][0]) == {"id", "agent", "title", "state", "task_id", "depends_on", "mode", "empty", "tried", "check", "race"}
     project.board.review(run.parent_id, "ok")
     assert api.office_orchestration()["finished"] == []
 

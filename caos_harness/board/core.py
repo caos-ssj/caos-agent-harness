@@ -129,12 +129,8 @@ class Board:
             self._move(cur.lastrowid, "", "pending")
         return cur.lastrowid
 
-    def assign(self, task_id: int, agent: str, dispatcher: Dispatcher, on_active: Callable[[int, bool], None] | None = None) -> Assigned:
-        row = self.get(task_id)
-        if not row or row["status"] != "pending":
-            return Assigned(False, "not_pending")
-        if not dispatcher.is_idle(agent):
-            return Assigned(False, "agent_busy")
+    def prompt_for(self, row) -> str:
+        """What an agent receives for this task: the rules of its skill, what it must prove, and the task, with the note first if it was returned."""
         text = SIDE_LABEL.sub("", row["text"])   # which side of an A/B match it is stays on the board: an agent that knows it is not compared blind
         if row["review"] == "redo" and row["review_note"]:  # what to fix goes first
             note = " ".join(CONTROL_RE.sub(" ", re.sub(r"\s*\n\s*", " | ", row["review_note"].strip())).split())   # several notes, one per line, travel as one line
@@ -146,6 +142,15 @@ class Board:
             text = head + (f"Acceptance criteria: {crit}. " if crit else "") + f"Task: {text}"
         elif crit:
             text = f"Acceptance criteria: {crit}. Task: {text}"
+        return text
+
+    def assign(self, task_id: int, agent: str, dispatcher: Dispatcher, on_active: Callable[[int, bool], None] | None = None) -> Assigned:
+        row = self.get(task_id)
+        if not row or row["status"] != "pending":
+            return Assigned(False, "not_pending")
+        if not dispatcher.is_idle(agent):
+            return Assigned(False, "agent_busy")
+        text = self.prompt_for(row)
         with self._write():  # claim before sending: atomic, only one caller wins
             claimed = self.conn.execute("UPDATE tasks SET status='sending', agent=?, sent_at=? WHERE id=? AND status='pending'",
                                         (agent, self.clock(), task_id)).rowcount

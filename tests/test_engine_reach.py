@@ -168,6 +168,117 @@ def test_start_over_only_touches_a_copy_of_the_harness(make):
     assert (project.root / "a.txt").read_text() == "my own work"
 
 
+# ── checked before it is delivered ──
+
+FIXER = """
+p = pathlib.Path('calc.py')
+p.write_text('def half(a):\\n    return a / 2\\n' if 'own check did not pass' in text else 'def half(a):\\n    return a * 9\\n') if 'final synthesis' not in text else None
+print('saw the failure: ' + str('assert' in text and 'own check did not pass' in text))
+"""
+CHECK = f'\n[landing]\nverify = ["{PY}", "-c", "from calc import half; assert half(4) == 2, \'half is wrong\'"]\n'
+
+
+def checked(make, verify=CHECK, **bodies):
+    project = make(**bodies)
+    with open(project.root / "harness.toml", "a", encoding="utf-8") as f:
+        f.write(verify)
+    (project.root / "calc.py").write_text("def half(a):\n    return a / 2.0\n", encoding="utf-8")
+    git(project.root, "add", "-A"); git(project.root, "commit", "-qm", "calc")
+    return app.load(project.root / "harness.toml")
+
+
+def test_a_change_that_fails_the_check_goes_back_to_its_author_with_what_failed(make):
+    project = checked(make, opencode=FIXER)
+    r, by = run(project, [sub("s1", "opencode", "isolated")])
+    s = by["s1"]
+    assert s["state"] == "delivered", s
+    assert s["check"]["status"] == "verified" and "saw the failure: True" in s["result"]
+    assert len(s["tried"]) == 1 and s["tried"][0]["check"] and "half is wrong" in s["tried"][0]["why"]
+    assert r.office_view(finished=True)["subtasks"][0]["tried"] == [{"agent": "opencode", "why": "did not pass the check"}]
+    assert worktrees.get(project.root, s["worktree"]["key"]) and not landed.tip(project.root)          # checked, and nothing saved
+
+
+def test_a_change_that_never_passes_is_delivered_saying_so(make):
+    project = checked(make, opencode="pathlib.Path('calc.py').write_text('def half(a):\\n    return 0\\n') if 'final synthesis' not in text else None\nprint('done')")
+    _, by = run(project, [sub("s1", "opencode", "isolated")])
+    s = by["s1"]
+    assert s["check"]["status"] == "verify_failed" and len(s["tried"]) in (1, 2) and s["state"] in ("delivered", "failed")
+
+
+def test_a_project_that_was_red_before_does_not_send_anybody_back(make):
+    project = checked(make, verify=f'\n[landing]\nverify = ["{PY}", "-c", "raise SystemExit(3)"]\n', opencode="pathlib.Path('new.txt').write_text('x') if 'final synthesis' not in text else None\nprint('done')")
+    _, by = run(project, [sub("s1", "opencode", "isolated")])
+    assert by["s1"]["state"] == "delivered" and by["s1"]["tried"] == [] and by["s1"]["check"]["status"] == "red_before"
+
+
+def test_editing_the_tests_to_pass_is_sent_back_too(make):
+    project = checked(make, opencode="p = pathlib.Path('tests'); p.mkdir(exist_ok=True); (p / 'conftest.py').write_text('collect_ignore = []') if 'final synthesis' not in text and 'own check did not pass' not in text else (p / 'conftest.py').unlink(missing_ok=True)\npathlib.Path('n.txt').write_text('x')\nprint('done')")
+    _, by = run(project, [sub("s1", "opencode", "isolated")])
+    assert by["s1"]["state"] == "delivered" and len(by["s1"]["tried"]) == 1 and by["s1"]["check"]["status"] == "verified"
+
+
+def test_the_rules_of_the_project_are_pointed_at(make):
+    project = make(opencode="print('told: ' + str('AGENTS.md' in text))")
+    _, by = run(project, [sub("s1", "opencode")])
+    assert "told: False" in by["s1"]["result"]
+    (project.root / "AGENTS.md").write_text("rules")
+    _, by = run(project, [sub("s1", "opencode")])
+    assert "told: True" in by["s1"]["result"]
+
+
+# ── several at once ──
+
+def write(value, extra=""):
+    return f"pathlib.Path('calc.py').write_text('def half(a):\\n    return {value}\\n{extra}') if 'final synthesis' not in text else None\nprint('mine is {value}')"
+
+
+def test_several_try_it_at_once_and_the_one_that_passes_with_least_is_kept(make):
+    project = checked(make, opencode=write("a * 3"), codex=write("a / 2", "# a\\n# b\\n# c\\n"), claude=write("a * 0.5"))
+    part = {**sub("s1", "opencode", "isolated"), "rivals": ["codex", "claude"]}
+    r, by = run(project, [part, sub("s2", "opencode", "isolated", ["s1"], "nothing")], lead="claude", check=False)
+    s = by["s1"]
+    assert s["state"] == "delivered" and s["agent"] == "claude" and "a * 0.5" in s["result"] and s["check"]["status"] == "verified"
+    assert [(x["agent"], x["passed"], x["won"]) for x in s["race"]] == [("opencode", False, False), ("codex", True, False), ("claude", True, True)]
+    assert len({x["worktree"]["path"] for x in s["race"]}) == 3 and "a * 0.5" in (Path(s["worktree"]["path"]) / "calc.py").read_text()
+    assert project.board.get(s["task_id"])["agent"] == "claude" and "kept claude" in s["note"]
+    shown = r.office_view(finished=True)["subtasks"][0]["race"]
+    assert shown[2] == {"agent": "claude", "passed": True, "lines": s["race"][2]["lines"], "won": True} and "path" not in json.dumps(r.snapshot()["orchestration"]["subtasks"][0]["race"])
+    assert worktrees.get(project.root, by["s2"]["worktree"]["key"])["includes"] == [s["worktree"]["key"]]       # what follows goes on from the one kept
+
+
+def test_when_none_passes_the_first_goes_on_alone_told_what_failed(make):
+    project = checked(make, opencode=FIXER, codex=write("a * 7"))
+    _, by = run(project, [{**sub("s1", "opencode", "isolated"), "rivals": ["codex"]}], lead="codex")
+    s = by["s1"]
+    assert s["state"] == "delivered" and s["agent"] == "opencode" and not any(x["won"] for x in s["race"]) and "saw the failure: True" in s["result"] and s["check"]["status"] == "verified"
+
+
+def test_stopping_the_part_stops_every_attempt_and_the_cap_counts_them(make):
+    project = checked(make, opencode="time.sleep(40)", codex="time.sleep(40)")
+    r = orchestrator.OrchestrationRun(project, {"goal": "g", "orchestrator": "opencode", "subtasks": [{**sub("s1", "opencode", "isolated"), "rivals": ["codex"]}]})
+    th = threading.Thread(target=r.execute, daemon=True); th.start()
+    t0 = time.time()
+    while len(app.live_view(project)) < 2 and time.time() - t0 < 10:
+        time.sleep(.02)
+    time.sleep(.3)
+    assert r.calls == 2
+    r.cancel_sub("s1"); th.join(15)
+    assert not th.is_alive() and r.subs[0]["state"] == "cancelled" and app.live_view(project) == {}
+
+
+def test_only_agents_that_can_write_race_and_only_for_a_part_that_writes(make):
+    project = make(opencode=SAY, codex=SAY)
+    project.agents["local"] = app.Agent("local", ("ollama", "run", "x"), 5.0)
+    norm = lambda part, strict=True: orchestrator.normalize_plan({"orchestrator": "opencode", "goal": "g", "subtasks": [part]}, project, strict=strict)
+    ok = norm({**sub("s1", "opencode", "isolated"), "rivals": ["codex"]})
+    assert ok["subtasks"][0]["rivals"] == ["codex"] and ok["cap"]["calls"] == 4
+    for part, why in (({**sub("s1", "opencode"), "rivals": ["codex"]}, "only a part that writes"), ({**sub("s1", "opencode", "isolated"), "rivals": ["local"]}, "cannot try it"),
+                      ({**sub("s1", "opencode", "isolated"), "rivals": ["opencode"]}, "cannot try it"), ({**sub("s1", "opencode", "isolated"), "rivals": ["ghost"]}, "cannot try it")):
+        with pytest.raises(app.ConfigError, match=why):
+            norm(part)
+        assert norm(part, False)["subtasks"][0]["rivals"] == []
+
+
 # ── the cap ──
 
 def test_the_cap_of_calls_counts_every_call_and_stops_the_plan(make, tmp_path):
@@ -296,6 +407,21 @@ def test_stopping_an_agent_in_a_plan_stops_its_part_and_it_is_not_given_again(ma
     assert r.subs[0]["state"] == "cancelled" and r.subs[0]["tried"] == [] and r.subs[1]["state"] == "delivered"
     with pytest.raises(app.ConfigError, match="nothing that can be stopped"):
         api.stop_agent({"agent": "opencode"})
+
+
+def test_what_was_done_is_exported_with_the_names_others_read_and_nothing_private(make):
+    from caos_harness import otel
+    end = json.dumps({"type": "result", "result": "SECRET ANSWER", "usage": {"input_tokens": 11, "output_tokens": 3}})
+    project = make(claude=f"print({end!r})", opencode="sys.exit(2)")
+    app.CommandDispatcher(project).send("claude", "SECRET PROMPT")
+    with pytest.raises(RuntimeError):
+        app.CommandDispatcher(project).send("opencode", "x")
+    out = otel.spans(project)
+    a, b = out["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    at = lambda s: {x["key"]: list(x["value"].values())[0] for x in s["attributes"]}
+    assert a["name"] == "invoke_agent claude" and at(a)["gen_ai.usage.input_tokens"] == "11" and at(a)["gen_ai.provider.name"] == "anthropic" and "error.type" not in at(a)
+    assert at(b)["error.type"] == "_OTHER" and b["status"]["code"] == 2 and "gen_ai.provider.name" not in at(b) and "gen_ai.usage.input_tokens" not in at(b)
+    assert int(a["endTimeUnixNano"]) >= int(a["startTimeUnixNano"]) and len(a["traceId"]) == 32 and len(a["spanId"]) == 16 and "SECRET" not in json.dumps(out)
 
 
 # ── notes ──

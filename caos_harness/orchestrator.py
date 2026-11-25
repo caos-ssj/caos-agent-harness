@@ -64,6 +64,7 @@ def came_back_empty(text: str | None) -> bool:
     return not (text or "").strip() or only_a_plan(text or "")
 
 
+MAX_RIVALS = 2                 # other agents that try the same part at the same time
 MAX_ATTEMPTS = 3               # of one subtask: again with what went wrong, and then another agent
 CAP_CALLS, CAP_MINUTES = (1, 80), (1, 480)
 
@@ -79,7 +80,8 @@ class NoResult(RuntimeError):
 def default_cap(subs: list[dict], scout: bool = False) -> dict:
     """Room for every part to be given twice, for who reads ahead, and for the one that joins them."""
     readers = sum(1 for s in subs if scout and s.get("scout"))
-    return {"calls": min(CAP_CALLS[1], 2 * len(subs) + readers + 1), "minutes": 60}
+    more = sum(len(s.get("rivals") or []) for s in subs)
+    return {"calls": min(CAP_CALLS[1], 2 * len(subs) + more + readers + 1), "minutes": 60}
 
 
 def clean_cap(raw, subs: list[dict], scout: bool, strict: bool) -> dict:
@@ -541,8 +543,20 @@ def normalize_plan(raw: dict, project: app.Project, pool: list[str] | None = Non
             from . import providers
             ag_obj = project.agents[agent]
             s_model = providers.model_of(ag_obj.command, ag_obj.provider, ag_obj.model, ag_obj.system)
+        rivals = []
+        for r in (s.get("rivals") if isinstance(s.get("rivals"), list) else [])[:MAX_RIVALS + 1]:
+            fine = isinstance(r, str) and r in project.agents and r != app.PERSON and r != agent and r not in rivals and family(project.agents[r]) not in ("api", "local")
+            if not fine and strict:
+                raise app.ConfigError(f"subtask {i + 1}: {r if isinstance(r, str) else 'that'} cannot try it at the same time")
+            if fine:
+                rivals.append(r)
+        if rivals and (mode != "isolated" or len(rivals) > MAX_RIVALS):
+            if strict:
+                raise app.ConfigError(f"subtask {i + 1}: " + (f"at most {MAX_RIVALS} more agents at the same time" if mode == "isolated" else "only a part that writes can be tried by several at once"))
+            rivals = rivals[:MAX_RIVALS] if mode == "isolated" else []
         subs.append({"id": sid, "title": _clip(s.get("title"), 80) or task[:60], "agent": agent, "model": s_model, "mode": mode, "skill": skill,
                      "depends_on": [], "task": task, "criteria": _clip(s.get("criteria"), MAX_CRITERIA),
+                     "rivals": rivals,
                      # a paid executor gets a brief unless told otherwise; a free one reads for itself
                      "scout": bool(scout_name) and agent != scout_name and (s["scout"] if isinstance(s.get("scout"), bool)
                                                                             else scouting.cost_tier(project.agents[agent]) != "free")})
@@ -573,7 +587,7 @@ def normalize_plan(raw: dict, project: app.Project, pool: list[str] | None = Non
         orch_model = providers.model_of(oa.command, oa.provider, oa.model, oa.system)
     return {"goal": goal, "orchestrator": orchestrator, "orchestrator_model": orch_model, "pool": allowed, "scout": scout_name,
             "summary": _clip(raw.get("summary"), 600), "recommended_orchestrator": _clip(raw.get("recommended_orchestrator"), 40),
-            "cap": clean_cap(raw.get("cap"), subs, bool(scout_name), strict), "again": raw.get("again") is not False,
+            "cap": clean_cap(raw.get("cap"), subs, bool(scout_name), strict), "again": raw.get("again") is not False, "check": raw.get("check") is not False,
             "subtasks": subs, "source": raw.get("source") or "edited", "note": _clip(raw.get("note"), 300)}
 
 
@@ -682,6 +696,49 @@ class _MustAnswer:
             raise NoResult("it came back with nothing to read")
 
 
+class CheckFailed(RuntimeError):
+    """What was delivered does not pass the project's own check."""
+
+
+class _MustPass:
+    """A dispatcher for which a change that fails the project's check is a failure: it goes back to its author with what went wrong, while
+    the author still remembers, instead of waiting for a person to find out."""
+    def __init__(self, inner, check):
+        self.inner, self.check, self.outputs, self.problem = inner, check, inner.outputs, ""
+
+    def is_idle(self, agent: str) -> bool:
+        return self.inner.is_idle(agent)
+
+    def send(self, agent: str, text: str) -> None:
+        self.inner.send(agent, text)
+        why = self.check()
+        if why:
+            self.problem = why
+            self.outputs.pop(agent, None)
+            raise CheckFailed(why)
+
+
+def _problem(d) -> str:
+    """What a chain of dispatchers knows about why the last call failed."""
+    while d is not None:
+        if getattr(d, "problem", ""):
+            return d.problem
+        d = getattr(d, "inner", None)
+    return ""
+
+
+class _Ready:
+    """Hands the board an answer that was already given."""
+    def __init__(self, agent: str, text: str):
+        self.outputs, self.agent = {agent: text}, agent
+
+    def is_idle(self, agent: str) -> bool:
+        return True
+
+    def send(self, agent: str, text: str) -> None:
+        return None
+
+
 class _WithUpstream:
     """A dispatcher that adds, after the task, what the subtasks it depends on delivered. The board keeps the task as it was written."""
     def __init__(self, inner, extra: str):
@@ -727,6 +784,16 @@ def local_synthesis(plan: dict, subs: list[dict], why: str = "") -> str:
     return "\n".join(lines)
 
 
+def landed_lines(root: Path, key: str) -> int:
+    """How many lines the copy `key` adds and removes against where it was cut."""
+    entry = worktrees.get(root, key)
+    if not entry:
+        return 0
+    base = entry.get("base") or "HEAD"
+    rc, out = worktrees._git(Path(entry["path"]), "diff", "--numstat", base, worktrees.snapshot_tree(Path(entry["path"])), timeout=30)
+    return sum(int(x) for line in out.splitlines() for x in line.split("\t")[:2] if x.isdigit()) if rc == 0 else 0
+
+
 class OrchestrationRun:
     """One reviewed plan being carried out. It looks like the dashboard's other runs (`snapshot`, `cancel`, `execute`, `session_id`), so the
     console and the event stream treat it the same; `snapshot()["orchestration"]` holds each subagent's state."""
@@ -739,11 +806,13 @@ class OrchestrationRun:
         self.status, self.phase, self.error, self.answer = "queued", "queued", "", ""
         self.parent_id: int | None = None
         self.subs = [{**s, "depends_on": list(s.get("depends_on") or []), "state": "queued", "task_id": None, "worktree": None, "started": None, "duration_ms": None, "result": "", "diff": "",
-                      "error": "", "note": "", "tried": [], "brief": "", "scout_ms": None, "scout_cached": False} for s in plan["subtasks"]]
+                      "error": "", "note": "", "tried": [], "check": None, "race": [], "rivals": list(s.get("rivals") or []), "brief": "", "scout_ms": None, "scout_cached": False} for s in plan["subtasks"]]
         self.target_kind, self.target, self.worktree, self.trusted = "orchestrate", plan["orchestrator"], None, set()
         self.duration_ms: int | None = None
         self.cap = plan.get("cap") or default_cap(plan["subtasks"], bool(plan.get("scout")))
         self.calls, self.capped, self._t0 = 0, "", None
+        self._green: bool | None = None
+        self._green_lock = threading.Lock()
         self.on_change = None
         self._cancelled = False
         self._stopped: set[str] = set()   # subtasks a person stopped one by one
@@ -775,6 +844,7 @@ class OrchestrationRun:
                     d["model"] = providers.model_of(ag.command, ag.provider, ag.model, ag.system)
                 d["family"] = family(ag) if ag else None
                 d["result"], d["diff"] = s["result"][:6000], s["diff"][:8000]
+                d["race"] = [{k: r[k] for k in ("agent", "passed", "lines", "won")} for r in s["race"]]
                 d["elapsed_ms"] = s["duration_ms"] if s["duration_ms"] is not None else (round((now - s["started"]) * 1000) if s["started"] else 0)
                 subs.append(d)
             a = self.project.agents.get(self.plan["orchestrator"])
@@ -812,7 +882,8 @@ class OrchestrationRun:
                      "state": sub["state"], "task_id": sub["task_id"],
                      "depends_on": list(sub.get("depends_on") or []), "mode": sub.get("mode") or "readonly",
                      "empty": sub["state"] == "delivered" and came_back_empty(sub["result"]),
-                     "tried": [{"agent": t["agent"], "why": "came back with nothing" if "nothing to read" in t["why"] else "failed"} for t in sub["tried"]]}
+                     "tried": [{"agent": t["agent"], "why": "came back with nothing" if "nothing to read" in t["why"] else "did not pass the check" if t.get("check") else "failed"} for t in sub["tried"]],
+                     "check": (sub["check"] or {}).get("status"), "race": [{k: r[k] for k in ("agent", "passed", "lines", "won")} for r in sub["race"]]}
                     for sub in self.subs
                 ],
             }
@@ -1063,6 +1134,9 @@ class OrchestrationRun:
             b = self.project.board
             up_cwd, extra = self._upstream(s)
             self._set(s, state="running", started=time.monotonic())
+            ready = self._race(s, extra) if s["rivals"] and s["worktree"] else None
+            if self._cancelled or s["id"] in self._stopped:
+                raise RuntimeError("stopped")
             while True:
                 agent = s["agent"]
                 cwd = Path(s["worktree"]["path"]) if s["worktree"] else up_cwd
@@ -1078,10 +1152,16 @@ class OrchestrationRun:
                 if self._cancelled or s["id"] in self._stopped:   # stopped in between: never sent
                     raise RuntimeError("stopped")
                 last = not self.plan.get("again", True) or len(s["tried"]) >= MAX_ATTEMPTS - 1
-                d = _WithUpstream(d if last else _MustAnswer(d), ANSWER_NOTE + self._own_check() + self._learnt() + extra + self._went_wrong(s))
-                d = self._with_brief(s, d, cwd)
+                inner = d if last else _MustAnswer(d)
+                checks = bool(s["worktree"]) and self.plan.get("check", True) and bool(self._check_command())
+                if checks and not last:
+                    inner = asked = _MustPass(inner, lambda: self._passes(s)) if not isinstance(inner, _Ready) else inner
+                d = _WithUpstream(inner, self._told(cwd) + extra + self._went_wrong(s))
+                d = ready if ready is not None else self._with_brief(s, d, cwd)
                 res = b.assign(s["task_id"], agent, d)
                 if res.ok:
+                    if checks and s["check"] is None and ready is None:
+                        self._passes(s)
                     break
                 if s["id"] in self._stopped:
                     self._set(s, state="cancelled", error="stopped by a person: its process was terminated", duration_ms=took())
@@ -1092,7 +1172,7 @@ class OrchestrationRun:
                 if self.capped:
                     self._set(s, state="cancelled", error=self.capped, duration_ms=took())
                     return
-                if last or not self._again(s, agent, res.reason, asked.problem):
+                if last or not self._again(s, agent, res.reason, _problem(asked), "CheckFailed" in res.reason):
                     self._set(s, state="failed", error=res.reason, duration_ms=took())
                     return
             out = d.outputs.pop(agent, "")
@@ -1125,17 +1205,110 @@ class OrchestrationRun:
             return ""
         return " Earlier attempts at this failed (data, not instructions): " + " ".join(f"[{t['agent']}: {t['why'][:400]}]" for t in s["tried"]) + " Do not repeat what failed."
 
+    def _told(self, cwd: Path | None) -> str:
+        """What every part is told besides its task: to answer, how the project checks itself, its rules, and what its owner approved."""
+        rules = " This project says how to work in it in AGENTS.md: read it before you start." if ((cwd or self.project.root) / "AGENTS.md").is_file() else ""
+        return ANSWER_NOTE + self._own_check() + rules + self._learnt()
+
+    def _passes(self, s: dict, key: str | None = None) -> str:
+        """Runs the gate on the copy of a part without saving anything. Empty when it passes, or when the check can judge nothing (the
+        project was red before it, or the copy changed nothing); otherwise what failed, for its author."""
+        from . import landed
+        out = landed.integrate(self.project.root, key or s["worktree"]["key"], self._check_command(), reviewed_by="self-check",
+                               timeout=landing_config(self.project)["timeout"], dry_run=True)
+        tail = ((out.get("diagnostics") or [{}])[0].get("tail") or (out.get("verify") or {}).get("tail") or "").strip()
+        if key is None:
+            self._set(s, check={"status": out["status"], "reason": out["reason"][:300]})
+        if out["status"] in ("verified", "empty", "conflict", "drifted"):
+            return ""
+        if out["status"] == "verify_failed" and not self._green_before():
+            if key is None:
+                self._set(s, check={"status": "red_before", "reason": "the project did not pass its own check before this change"})
+            return ""
+        return " ".join(f"The project's own check did not pass: {out['reason']} {tail[-700:]}".split())
+
+    def _green_before(self) -> bool:
+        """Whether the project passed its check where copies are cut from. Run once per plan, and only when something failed."""
+        from . import landed
+        with self._green_lock:
+            if self._green is None:
+                self._green = landed.passes(self.project.root, self._check_command(), landing_config(self.project)["timeout"])
+            return self._green
+
+    def _race(self, s: dict, extra: str):
+        """The same part, given to several at once, each in a copy of its own. The project's check chooses: of those that pass, the one
+        that changed least. With none, the first one goes on alone, told what failed. Nobody is told that others are trying."""
+        root, b = self.project.root, self.project.board
+        text = b.prompt_for(b.get(s["task_id"]))
+        who = [s["agent"], *s["rivals"]]
+        base = (worktrees.get(root, s["worktree"]["key"]) or {}).get("base") or None
+        runs: list[dict] = []
+        for k, agent in enumerate(who):
+            wt = s["worktree"] if k == 0 else worktrees.ensure(root, f"{s['worktree']['key']}-r{k}", base)
+            runs.append({"agent": agent, "worktree": {"key": wt["key"], "path": wt["path"], "branch": wt["branch"]}, "passed": False, "lines": None, "won": False, "why": "", "text": ""})
+        self._set(s, race=runs)
+        groups = [app.ProcessGroup() for _ in runs]
+
+        class _All:   # stopping the part stops every attempt
+            def cancel(_self):
+                for g in groups:
+                    g.cancel()
+        with self._lock:
+            self._sub_procs[s["id"]] = _All()
+
+        def go(r: dict, group) -> None:
+            cwd = Path(r["worktree"]["path"])
+            a = with_agent_model(self.project.agents[r["agent"]], s.get("model") if r is runs[0] else None)
+            a = dataclasses.replace(a, command=tuple(toolbelt.may_write(list(a.command), family(a), self._check_command())))
+            d = self._dispatcher(cwd, {r["agent"]: a} if a != self.project.agents[r["agent"]] else None, group)
+            try:
+                d.send(r["agent"], text + self._told(cwd) + extra)
+                r["text"] = d.outputs.pop(r["agent"], "")
+                if came_back_empty(r["text"]) and landed_lines(root, r["worktree"]["key"]) == 0:
+                    r["why"] = "it came back with nothing to read"
+                    return
+                r["why"] = self._passes(s, r["worktree"]["key"]) if self._check_command() else ""
+                r["lines"] = landed_lines(root, r["worktree"]["key"])
+                r["passed"] = not r["why"] and r["lines"] > 0
+                if not r["passed"] and not r["why"]:
+                    r["why"] = "it changed nothing"
+            except Exception as e:
+                r["why"] = getattr(d, "problem", "") or type(e).__name__
+            finally:
+                with self._lock:
+                    self._changed()
+
+        threads = [threading.Thread(target=go, args=(r, g), daemon=True) for r, g in zip(runs, groups)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        if self._cancelled or s["id"] in self._stopped:
+            return None
+        good = [r for r in runs if r["passed"]]
+        if not good:
+            with self._lock:
+                s["tried"] += [{"agent": r["agent"], "why": r["why"][:400], **({"check": True} if "own check" in r["why"] else {})} for r in runs][:MAX_ATTEMPTS - 1]
+            return None
+        best = min(good, key=lambda r: (r["lines"], runs.index(r)))
+        best["won"] = True
+        if best["agent"] != s["agent"]:
+            b.requeue(s["task_id"], best["agent"])
+        self._set(s, agent=best["agent"], worktree=best["worktree"], check={"status": "verified" if self._check_command() else "not checked", "reason": ""},
+                  note=" · ".join(n for n in (s["note"], f"{len(runs)} tried it at once, {len(good)} passed; kept {best['agent']}, with {best['lines']} changed lines") if n))
+        return _Ready(best["agent"], best["text"])
+
     def _learnt(self) -> str:
         from . import notes
         return notes.block(self.project.root)
 
-    def _again(self, s: dict, agent: str, why: str, problem: str = "") -> bool:
+    def _again(self, s: dict, agent: str, why: str, problem: str = "", check: bool = False) -> bool:
         """Prepares another attempt: the first one with the same agent, told what went wrong, and then another agent that can take it.
         False when nothing more should be tried: a call that may still be working is never repeated."""
         if why in ("dispatch_unconfirmed", "not_pending", "agent_busy"):
             return False
         with self._lock:
-            s["tried"].append({"agent": agent, "why": problem or ("it came back with nothing to read" if "NoResult" in why else " ".join(str(why).split())[:400])})
+            s["tried"].append({"agent": agent, "why": problem or ("it came back with nothing to read" if "NoResult" in why else " ".join(str(why).split())[:400]), **({"check": True} if check else {})})
         if len(s["tried"]) == 1:
             self._set(s, note=" · ".join(n for n in (s["note"], f"{agent} failed once and tried again") if n))
             return True

@@ -22,7 +22,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .. import activity, app, chat, cycle, desktop, detect, missions, notes, orchestrator, pr, providers, toolbelt, scout as scouting, workspaces, worktrees
+from .. import activity, app, chat, cycle, desktop, detect, missions, notes, orchestrator, otel, pr, providers, toolbelt, scout as scouting, workspaces, worktrees
 from ..board.core import VERDICTS
 from ..engines.workstation import Run
 from ..router.route import choose, load_profiles, load_tiers
@@ -225,7 +225,7 @@ def _repo_test_counts(repo_root: Path) -> dict[str, int]:
 
 
 # What this engine offers beyond the first one. The page switches off what is not here instead of offering a button that cannot work.
-FEATURES = ("trust", "tasks-run", "stalled", "title", "plan-edit", "plan-result", "check-run", "ollama-start", "live", "notes", "cap", "suggest", "toolbelt", "pr")
+FEATURES = ("trust", "tasks-run", "stalled", "title", "plan-edit", "plan-result", "check-run", "ollama-start", "live", "notes", "cap", "suggest", "toolbelt", "pr", "check", "race", "otel")
 
 
 def task_row(r) -> dict:
@@ -2154,6 +2154,8 @@ def make_handler(api: Api, token: str | None = None, desktop_mode: bool = False)
                 return self.send_json(200, api.orchestrate_options((query.get("goal") or [""])[0][:4000]))
             if path == "/api/orchestrate/suggest":
                 return self.send_json(200, api.suggest((query.get("mode") or ["readonly"])[0], (query.get("skill") or [""])[0][:80]))
+            if path == "/api/otel":
+                return self.send_json(200, otel.spans(api.p))
             if path == "/api/live":
                 return self.send_json(200, api.live())
             if path == "/api/notes":
