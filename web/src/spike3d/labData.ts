@@ -136,40 +136,40 @@ export interface Match { prompt: string; a: Task; b: Task }
 /** Rebuilds the matches from the board itself, so they survive a reload. Newest first. */
 export function matches(tasks: readonly Task[]): Match[] {
   const out: Match[] = []
-  const waiting = new Map<string, Task>()
+  const waiting = new Map<string, Task[]>()
   for (const task of [...tasks].sort((x, y) => x.id - y.id)) {
     const hit = SIDE.exec(task.text)
     if (!hit) continue
     const prompt = hit[2].trim()
-    const other = waiting.get(prompt)
+    const queue = waiting.get(prompt) ?? []
+    const other = queue[0]
     if (other && SIDE.exec(other.text)![1] !== hit[1]) {
       out.push(hit[1] === 'B' ? { prompt, a: other, b: task } : { prompt, a: task, b: other })
-      waiting.delete(prompt)
-    } else waiting.set(prompt, task)
+      waiting.set(prompt, queue.slice(1))
+    } else waiting.set(prompt, [...queue, task])
   }
   return out.reverse()
 }
 
 export interface Trial { prompt: string; a: Task[]; b: Task[] }
 
-/** The same prompt on both sides, with every run of each. Newest first. */
+/** One trial is one pair of agents on one prompt, with its runs in order. Newest first. A run counts with its rival, never alone. */
 export function trials(tasks: readonly Task[]): Trial[] {
   const by = new Map<string, Trial & { last: number }>()
-  for (const task of [...tasks].sort((x, y) => x.id - y.id)) {
-    const hit = SIDE.exec(task.text)
-    if (!hit) continue
-    const prompt = hit[2].trim()
-    const trial = by.get(prompt) ?? { prompt, a: [], b: [], last: 0 }
-    trial[hit[1] === 'A' ? 'a' : 'b'].push(task)
-    trial.last = task.id
-    by.set(prompt, trial)
+  for (const m of matches(tasks.filter(t => t.state !== 'discarded')).reverse()) {
+    const key = JSON.stringify([m.prompt, m.a.queue, m.a.skill ?? '', m.b.queue, m.b.skill ?? ''])
+    const trial = by.get(key) ?? { prompt: m.prompt, a: [], b: [], last: 0 }
+    trial.a.push(m.a)
+    trial.b.push(m.b)
+    trial.last = Math.max(trial.last, m.a.id, m.b.id)
+    by.set(key, trial)
   }
-  // One trial is one pair: runs of the same prompt by other agents belong to another comparison
-  return [...by.values()].filter(t => t.a.length && t.b.length).sort((x, y) => y.last - x.last).map(t => {
-    const same = (list: Task[]) => list.filter(x => x.queue === list[list.length - 1].queue && (x.skill ?? '') === (list[list.length - 1].skill ?? ''))
-    return { prompt: t.prompt, a: same(t.a), b: same(t.b) }
-  })
+  return [...by.values()].sort((x, y) => y.last - x.last).map(({ prompt, a, b }) => ({ prompt, a, b }))
 }
+
+const DECIDED: ReadonlySet<Task['state']> = new Set(['ok', 'redo', 'superseded'])
+/** One side of a trial, the same figure in the room and in the panel. */
+export const tally = (runs: readonly Task[]) => ({ accepted: runs.filter(t => t.state === 'ok').length, decided: runs.filter(t => DECIDED.has(t.state)).length, all: runs.length })
 
 /** Seconds from dispatch to delivery, or null while there is no delivery. */
 export function tookSeconds(sentAt: number | null, timeline: readonly { ts: number; kind: string; status: string }[] | undefined): number | null {

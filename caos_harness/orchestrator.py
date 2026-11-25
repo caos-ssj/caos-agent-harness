@@ -673,7 +673,8 @@ class OrchestrationRun:
                 "orchestrator": self.plan["orchestrator"],
                 "subtasks": [
                     {"id": sub["id"], "title": sub["title"][:120], "agent": sub["agent"],
-                     "state": sub["state"], "task_id": sub["task_id"]}
+                     "state": sub["state"], "task_id": sub["task_id"],
+                     "depends_on": list(sub.get("depends_on") or []), "mode": sub.get("mode") or "readonly"}
                     for sub in self.subs
                 ],
             }

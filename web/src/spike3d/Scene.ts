@@ -1,7 +1,7 @@
 import { loadPilot } from './Pilot'
 import * as T from 'three'
 import { cast, queues, type FigureState, type Position, type Queue, type Pose } from './Cast'
-import { addFurniture, buildRoom, planningCenter, softMap, type Display } from './NightRoom'
+import { addFurniture, buildRoom, softMap, type Display } from './NightRoom'
 import { deskObject, loadFigures, type Figure } from './Figures'
 import { controlCamera, isLabInstrumentId, type CameraPreset, type LabInstrumentId, type Pick as CameraPick } from './Camera'
 import { phaseNow, type DayPhase } from './Period'
@@ -39,11 +39,12 @@ import {
   balconySeat,
   balconySeat2,
   brainReserve,
+  consoleCenter,
   eastWall,
   localAnchor,
 } from './LabLayout'
 import { makeBrain } from './Brain'
-import { makeOrchestrationRing, makeTaskHolograms } from './Holograms'
+import { makeTaskHolograms } from './Holograms'
 import { makeReflections } from './Finish'
 import { createLabZones } from './LabZones'
 import type { AgentLink } from './labData'
@@ -137,7 +138,7 @@ const SPECIALTY_MACHINES: Record<Queue, readonly MachineSpotId[]> = {
 
 const vector = (p: Position) => new T.Vector3(...p)
 const EMPTY: FigureState = { pose: 'absent', since: null }
-const HANDOFF_CENTER = new T.Vector3(MEETING_POS[0], 0, MEETING_POS[2])
+const HANDOFF_CENTER = new T.Vector3(consoleCenter[0], 0, consoleCenter[2])
 const RESEARCH_CENTER = new T.Vector3(ANALYSIS_TABLE_POS[0], 0, ANALYSIS_TABLE_POS[2])
 const localAttentionVec = new T.Vector3()
 
@@ -148,8 +149,8 @@ function seatPoint(
 ): Position {
   const { desk: [x, z], side } = cast[queue]
   if (destination === 'handoff' && handoffPair) {
-    if (queue === handoffPair.from) return [MEETING_POS[0] - 0.85, 0, MEETING_POS[2] + 1.25]
-    if (queue === handoffPair.to) return [MEETING_POS[0] + 0.85, 0, MEETING_POS[2] + 1.25]
+    if (queue === handoffPair.from) return [MEETING_POS[0] - 0.65, 0, MEETING_POS[2]]
+    if (queue === handoffPair.to) return [MEETING_POS[0] + 0.65, 0, MEETING_POS[2]]
   }
   if (destination === 'balcony_seat') return [balconySeat[0], 0.12, balconySeat[2]]
   if (destination === 'balcony_seat2') return balconySeat2
@@ -158,18 +159,7 @@ function seatPoint(
   if (destination === 'chat_a') return CHAT_PAIR_SPOTS[0].position
   if (destination === 'chat_b') return CHAT_PAIR_SPOTS[1].position
   if (isMachineDest(destination)) return MACHINE_SPOTS[machineIdOf(destination)].position
-  if (destination === 'meeting') {
-    const seats: Record<Queue, Position> = {
-      claude: [MEETING_POS[0] - 1.95, 0, MEETING_POS[2] - 0.35],
-      opencode: [MEETING_POS[0] - 1.85, 0, MEETING_POS[2] + 0.75],
-      pickle: [MEETING_POS[0] - 0.05, 0, MEETING_POS[2] - 1.35],
-      agy: [MEETING_POS[0] + 1.75, 0, MEETING_POS[2] - 0.75],
-      haiku: [MEETING_POS[0] + 1.75, 0, MEETING_POS[2] + 0.65],
-      codex: [MEETING_POS[0] + 0.35, 0, MEETING_POS[2] + 1.35],
-      person: [MEETING_POS[0] - 0.55, 0, MEETING_POS[2] + 1.40],
-    }
-    return seats[queue]
-  }
+  // Who takes part in a plan stands by its own place, around the globe
   if (destination === 'research') {
     // Individual & collaborative research around the Zone 2 Holographic Analysis Table
     const spots: Record<Queue, Position> = {
@@ -201,7 +191,6 @@ export interface SceneCallbacks {
   onPhase: (phase: DayPhase) => void
   onFocused: () => void
   onQuality: (status: QualityStatus) => void
-  overlay: () => HTMLElement | null
   labelNodes: () => Partial<Record<Queue, HTMLElement | null>>
   onReduced?: (reduced: boolean) => void
   /** Runs right after each frame, while the WebGL buffer is still readable. */
@@ -294,7 +283,6 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
 
   let pending: number | null = null
   const catTarget = new T.Vector3()
-  const meetingProjection = new T.Vector3()
   const labelProjection = new T.Vector3()
   const labelSlots: ReadonlyArray<readonly [number, number]> = [
     [0, 0],
@@ -354,7 +342,6 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
   const zones = excluded.has('zonas') ? null : createLabZones(props, glowMap)
   const brain = excluded.has('cerebro') ? null : makeBrain(props)
   const reflections = excluded.has('reflejos') || !finished ? null : makeReflections(props, glowMap, Boolean(brain))
-  const ring = excluded.has('anillo') ? null : makeOrchestrationRing(props)
   const cards = excluded.has('encargos') ? null : makeTaskHolograms(props, room.trayAnchor)
   reflections?.phase(phase)
   zones?.phase(phase)
@@ -457,7 +444,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       room.setPilot(!excluded.has('piloto-suelo'))
     }
     host.dataset.pilot = pilot ? 'ready' : excluded.has('piloto') ? 'excluded' : 'fallback'
-    const loaded = addFurniture(props, glowMap, finished, !brain && !finished, Boolean(pilot))
+    const loaded = addFurniture(props, glowMap, finished, Boolean(pilot))
     displays = loaded
     installations.attachDisplays(loaded)
     seats.forEach(seat => displays?.[seat.queue].update(seat.signal.pose, phase))
@@ -558,11 +545,9 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
 
   function update(state: SceneState) {
     latestState = state
-    zones?.setSignsVisible(state.publicView !== true)
     posesByQueue = Object.fromEntries(queues.map(queue => [queue, state.people[queue].pose])) as Record<Queue, Pose>
-    ring?.update(state.runs ?? [])
     brain?.state(state.people, state.runs ?? [], state.links ?? [])
-    host.dataset.orbit = ring?.active ? 'activa' : 'inactiva'
+    host.dataset.orbit = (state.runs ?? []).length ? 'activa' : 'inactiva'
     reflections?.sources(state.people, state.localServers ?? [])
     cards?.update(state.tasks ?? [], state.runningTaskIds ?? emptyTaskIds, state.runs ?? [],
       state.people, animElapsed, reduced.matches)
@@ -665,9 +650,6 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
         new T.Vector2(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1),
         camera,
       )
-      // Signs draw on top of everything, so they win the click
-      const sign = zones?.hit(camera, x - rect.left, y - rect.top, rect.width, rect.height)
-      if (sign) return sign
       const people = seats.flatMap(seat => (seat.figure?.root.visible ? [seat.figure.root] : []))
       const interactiveObjects: T.Object3D[] = [
         installations.trayHitMesh,
@@ -681,7 +663,8 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       }
       const first = ray.intersectObjects(interactiveObjects, true).find(nearestDepthOk)
       if (first?.object === installations.trayHitMesh) return 'tray'
-      if (first?.object === installations.whiteboardHitMesh) return 'whiteboard'
+      // The kernel of the globe is the team; the rest of the globe is the plan
+      if (first?.object === installations.whiteboardHitMesh) return brain && ray.intersectObject(brain.hitMesh, false).length ? 'cerebro' : 'whiteboard'
       if (first?.object === installations.tvScreenMesh) return 'review'
       for (let item: T.Object3D | undefined = first?.object; item; item = item.parent ?? undefined) {
         if (item.userData.queue) return item.userData.queue as Queue
@@ -748,7 +731,6 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
     },
     markDirty,
     (item, x, y) => {
-      if (zones?.hover(isLabInstrumentId(item) ? item : null)) markDirty()
       const rect = host.getBoundingClientRect()
       callbacks.onHover?.(item, x - rect.left, y - rect.top)
     },
@@ -1245,7 +1227,6 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
     })
     brain?.update(animElapsed, frozen)
     reflections?.update(animElapsed, frozen)
-    ring?.tick(animElapsed, frozen)
     const holograms = cards?.tick(animElapsed, frozen)
     if (holograms) {
       const active = `${holograms.count}/${holograms.folding}`
@@ -1284,26 +1265,6 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       overview: latestState.offline ? null : latestState.overview ?? null,
       simVista: latestState.simVista ?? null,
     })
-
-    const blind = latestState.offline === true
-    zones?.update({
-      lab: blind ? null : latestState.lab ?? null,
-      localServers: blind ? [] : latestState.localServers ?? [],
-      traceCount: blind ? null : latestState.traceCount ?? null,
-      running: blind ? null : latestState.running,
-      queued: blind ? null : latestState.pending,
-      activeAgents: blind || latestState.running === null ? null : Object.values(posesByQueue).filter(p => p === 'working' || p === 'research').length,
-      orchestrations: blind ? null : latestState.orchestrationCount,
-      review: blind ? null : latestState.review,
-    })
-
-    const tableNote = callbacks.overlay()
-    if (tableNote) {
-      meetingProjection.copy(planningCenter)
-      meetingProjection.y = 2.67
-      meetingProjection.project(camera)
-      placeOverlay(tableNote, meetingProjection, 'framed', .81, -.86, .42)
-    }
 
     const showLabels = latestState.showLabels !== false
     const labelMap = callbacks.labelNodes()
@@ -1503,7 +1464,6 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       zones?.dispose()
       brain?.dispose()
       reflections?.dispose()
-      ring?.dispose()
       cards?.dispose()
       cat.dispose()
       city.dispose()

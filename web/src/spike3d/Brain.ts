@@ -252,6 +252,7 @@ export function makeBrain(parent: T.Group) {
   const group = new T.Group()
   group.userData.dynamic = true
   group.position.set(...brainReserve)
+  group.scale.setScalar(.56)   // the kernel of the globe
   parent.add(group)
 
   const clock = { value: 0 }
@@ -568,7 +569,7 @@ export function makeBrain(parent: T.Group) {
     const parts: T.BufferGeometry[] = []
     queues.forEach((queue, id) => {
       const { desk: [x, z], side } = cast[queue]
-      const start = new T.Vector3(brainReserve[0], brainReserve[1] - .58, brainReserve[2])
+      const start = new T.Vector3(brainReserve[0], brainReserve[1] - .26, brainReserve[2])
       const end = new T.Vector3(x, queue === 'person' ? 1.02 : 1.00, z + side * (queue === 'person' ? -.30 : .46))
       const reach = Math.hypot(end.x - start.x, end.z - start.z)
       const lift = 1.18 + Math.min(.55, reach * .10)
@@ -633,7 +634,7 @@ export function makeBrain(parent: T.Group) {
   let last = 0
   return {
     hitMesh,
-    mountEmitter() { aperture.visible = true },
+    mountEmitter() { aperture.visible = false },
     state(people: Record<Queue, FigureState>, runs: readonly OfficeOrchestration[], links: readonly AgentLink[]) {
       const delegated = new Set(runs.flatMap(run => run.subtasks.filter(s => s.state === 'running').map(s => s.agent)))
       queues.forEach((queue, i) => {

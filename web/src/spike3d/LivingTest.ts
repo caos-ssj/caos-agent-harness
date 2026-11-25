@@ -1,8 +1,9 @@
 import * as T from 'three'
 import type { OfficeLab, SkillEvidence, Task } from '../api'
 import { cast, type Queue } from './Cast'
-import { agentName, trials } from './labData'
+import { agentName, tally, trials } from './labData'
 import { CYAN, DIM, MINT, RED, VIOLET, bell, code, livingKit, noise, eyebrow, plate, reseed, ringShape, sans } from './Living'
+import { TOOL } from './names'
 import type { MachineMaterials } from './Machines'
 
 // --- Trust: one column of particles per agent and expert ---------------------------------
@@ -17,12 +18,12 @@ export const trustRows = (lab: OfficeLab | null): SkillEvidence[] => (lab?.trust
 export function createTrust(parent: T.Group, anchor: T.Vector3, yaw: number, shared: MachineMaterials) {
   reseed(21)
   const kit = livingKit(parent, 'caos-oscilloscope-bench', anchor.toArray(), yaw)
+  kit.plinth(4.8, 1.5, shared.obsidianMat)
   kit.body([
-    { size: [4.5, .06, .9], at: [0, .44, 0] }, { size: [3.5, .30, .34], at: [0, .24, 0], radius: .06 }, { size: [4.0, .05, .7], at: [0, .05, 0] },
+    { size: [4.5, .06, .9], at: [0, .44, 0] }, { size: [3.5, .30, .34], at: [0, .24, 0], radius: .06 }, 
   ], shared.obsidianMat)
   kit.edges([
     { geometry: new T.BoxGeometry(4.42, .008, .010), color: CYAN, at: [0, .474, .44] },
-    { geometry: new T.BoxGeometry(3.9, .006, .010), color: CYAN, at: [0, .08, .35] },
   ])
   const rate = { value: new Array<number>(COLUMNS).fill(0) }
   const spread = { value: new Array<number>(COLUMNS).fill(1) }
@@ -83,7 +84,7 @@ export function createTrust(parent: T.Group, anchor: T.Vector3, yaw: number, sha
         }
         title.set(0, sig, (c, w, h) => {
           plate(c, w, h, MINT, .86)
-          eyebrow(c, 'TRUST', w / 2, 62, MINT, 38)
+          eyebrow(c, TOOL.osciloscopio.name.toUpperCase(), w / 2, 62, MINT, 38)
           c.fillStyle = '#F2F8FF'
           c.font = sans(600, 68)
           c.fillText('First-try acceptance', w / 2, 136, w - 40)
@@ -131,7 +132,7 @@ const SIDES = [{ s: -1, color: CYAN }, { s: 1, color: VIOLET }] as const
 /** How far one run got, from the board's own states. */
 export function runStage(task: Task | undefined): { reach: number; off: boolean; live: boolean } {
   if (!task) return { reach: 0, off: false, live: false }
-  if (task.state === 'redo' || (task.status === 'pending' && task.review === 'redo')) return { reach: 1, off: true, live: false }
+  if (task.state === 'redo' || task.state === 'superseded' || (task.status === 'pending' && task.review === 'redo')) return { reach: 1, off: true, live: false }
   if (task.state === 'discarded') return { reach: 0, off: false, live: false }
   if (task.delivered || task.state === 'ok') return { reach: 1, off: false, live: false }
   if (task.status === 'sending') return { reach: .62, off: false, live: true }
@@ -142,8 +143,9 @@ export function runStage(task: Task | undefined): { reach: number; off: boolean;
 export function createCalibration(parent: T.Group, at: readonly [number, number, number], shared: MachineMaterials) {
   reseed(31)
   const kit = livingKit(parent, 'caos-ab-arena', at)
+  kit.plinth(3.2, 1.5, shared.obsidianMat)
   kit.body([
-    { size: [1.5, .06, .8], at: [0, .42, 0] }, { size: [.7, .30, .34], at: [0, .23, 0], radius: .06 }, { size: [1.3, .05, .7], at: [0, .05, 0] },
+    { size: [1.5, .06, .8], at: [0, .42, 0] }, { size: [.7, .34, .34], at: [0, .23, 0], radius: .06 },
   ], shared.obsidianMat)
   kit.edges([{ geometry: ringShape(.26, .008), color: '#DFF4FF', at: [0, .46, 0] }, { geometry: new T.BoxGeometry(1.42, .008, .010), color: CYAN, at: [0, .454, .39] }])
   kit.beam(.10, .30, .5, [0, .70, 0], '#BFE8FF', .5)
@@ -200,7 +202,7 @@ export function createCalibration(parent: T.Group, at: readonly [number, number,
     float w = p.x < 0. ? busy.x : busy.y; float an = q.x + t * q.w; p.x += cos(an) * q.y; p.z += sin(an) * q.y; p.y += q.z + sin(an * 2.) * .05; al = .75 * w;
   `, 9, { busy }, 'uniform vec2 busy;')
   const labels = kit.labels(SIDES.map(({ s }) => ({ at: [s * 1.20, 1.28, .30] as [number, number, number], width: .85, ratio: .52, min: .045 })), 512)
-  const foot = kit.labels([{ at: [0, .20, .56], width: 1.05, ratio: .34, min: .048 }], 640)
+  const foot = kit.labels([{ at: [0, .40, .86], width: 1.05, ratio: .34, min: .048 }], 640)
   const hitMesh = kit.hit('caos-analysis-table-hit', [3.0, 2.4, 1.4], [0, 1.2, 0])
   return {
     hitMesh,
@@ -208,10 +210,10 @@ export function createCalibration(parent: T.Group, at: readonly [number, number,
       kit.clock.value = reducedMotion ? 8 : elapsed
       const trial = trials(tasks)[0] ?? null
       SIDES.forEach(({ color }, side) => {
-        const runs = trial ? (side ? trial.b : trial.a).slice(-RUNS) : []
-        const accepted = runs.filter(t => t.state === 'ok').length
+        const every = trial ? (side ? trial.b : trial.a) : []
+        const runs = every.slice(-RUNS)   // five threads; the figures count every run
+        const { accepted, decided: judged, all } = tally(every)
         const delivered = runs.filter(t => t.delivered).length
-        const judged = runs.filter(t => t.state === 'ok' || t.state === 'redo' || t.state === 'superseded').length
         for (let i = 0; i < RUNS; i++) {
           const k = side * RUNS + i, st = runStage(runs[i])
           const ease = reducedMotion ? 1 : .06
@@ -232,7 +234,7 @@ export function createCalibration(parent: T.Group, at: readonly [number, number,
           c.fillText(who ? `${agentName(who.agent ?? who.queue)}${who.skill ? ` · ${who.skill}` : ''}` : `side ${side ? 'B' : 'A'}`, w / 2, 170, w - 40)
           c.fillStyle = '#B4C8DA'
           c.font = sans(500, 44)
-          c.fillText(!runs.length ? 'no trial yet' : judged ? `accepted${runs.length > judged ? `, ${runs.length - judged} open` : ''}` : delivered ? 'delivered' : 'running or queued', w / 2, 228, w - 40)
+          c.fillText(!runs.length ? 'no trial yet' : judged ? `accepted${all > judged ? `, ${all - judged} open` : ''}` : delivered ? 'delivered' : 'running or queued', w / 2, 228, w - 40)
         })
       })
       foot.set(0, trial?.prompt ?? 'none', (c, w, h) => {
@@ -243,7 +245,7 @@ export function createCalibration(parent: T.Group, at: readonly [number, number,
         c.fillStyle = '#B4C8DA'
         c.font = sans(500, 40)
         c.fillText(trial ? trial.prompt : 'compare two agents', w / 2, 178, w - 40)
-        eyebrow(c, 'CALIBRATION', w / 2, 60, CYAN, 34)
+        eyebrow(c, TOOL['mesa-holografica'].name.toUpperCase(), w / 2, 60, CYAN, 34)
       })
     },
     dispose: kit.own.dispose,
@@ -284,11 +286,9 @@ export function createIntegrity(parent: T.Group, anchor: T.Vector3, yaw: number,
   reseed(41)
   const kit = livingKit(parent, 'caos-mutation-chamber', anchor.toArray(), yaw)
   const C = 1.72
-  kit.body([
-    ...[0, 1, 2].map(i => ({ size: [.16, .08, 1.5] as [number, number, number], at: [Math.sin(i * 2.094) * .62, .05, Math.cos(i * 2.094) * .62] as [number, number, number], turn: [0, i * 2.094, 0] as [number, number, number] })),
-    { size: [.46, .16, .46], at: [0, .12, 0], turn: [0, .5, 0], radius: .06 },
-  ], shared.obsidianMat)
-  kit.edges([0, 1, 2].map(i => ({ geometry: new T.BoxGeometry(.012, .010, 1.36), color: MINT, at: [Math.sin(i * 2.094) * .62, .098, Math.cos(i * 2.094) * .62] as [number, number, number], turn: [0, i * 2.094, 0] as [number, number, number] })))
+  kit.plinth(3.2, 2.6, shared.obsidianMat)
+  kit.body([{ size: [.62, .14, .62], at: [0, .12, 0], radius: .05 }, { size: [1.2, .04, 1.2], at: [0, .07, 0] }], shared.obsidianMat)
+  kit.edges([{ geometry: ringShape(.24, .007), color: CYAN, at: [0, .20, 0] }])
   kit.beam(.16, .42, 1.1, [0, .72, 0], CYAN, .4)
   const hex = new T.Shape()
   for (let i = 0; i < 6; i++) hex[i ? 'lineTo' : 'moveTo'](Math.cos(i * Math.PI / 3) * .21, Math.sin(i * Math.PI / 3) * .21)
@@ -333,7 +333,7 @@ export function createIntegrity(parent: T.Group, anchor: T.Vector3, yaw: number,
     float go = smoothstep(0., .12, u);
     p = mix(from, cell.xyz, go) + dir * q.w * .22 * (1. - go);
     c = vec3(.80, .90, 1.);
-    al = cell.w <= 0. ? 0. : smoothstep(0., .10, u) * .5;
+    al = cell.w <= 0. ? 0. : smoothstep(.02, .11, u) * .4;
     if (u > .12) {
       float k2 = (u - .12) * 4.;
       if (cell.w > 1.5) { p = mix(cell.xyz, vec3(0., ${C.toFixed(2)}, 0.), min(1., k2 * 1.3)) + vec3(q.y, q.z, -q.y) * .05; c = vec3(1., .25, .32) * 1.4; al *= 1. - smoothstep(.75, 1.2, k2); }
@@ -341,7 +341,7 @@ export function createIntegrity(parent: T.Group, anchor: T.Vector3, yaw: number,
     }
   `, 10, { where, hue }, `uniform vec4 where[${CELLS}]; uniform vec3 hue[${CELLS}];`)
   const label = kit.labels([{ at: [0, 3.36, 0], width: 1.25, ratio: .42, min: .060 }], 768)
-  const foot = kit.labels([{ at: [0, .34, 1.1], width: 1.9, ratio: .12, min: .080, near: 14 }], 900)
+  const foot = kit.labels([{ at: [0, .30, 1.42], width: 1.9, ratio: .12, min: .080, near: 14 }], 900)
   const hitMesh = kit.hit('caos-mutation-hit', [3.4, 3.2, 2.4], [0, 1.6, 0])
   const dummy = new T.Object3D()
   let signature: string | null = null
@@ -355,7 +355,7 @@ export function createIntegrity(parent: T.Group, anchor: T.Vector3, yaw: number,
       const sig = `${lab === null}|${lab?.mutation.caught}/${lab?.mutation.total}|${items.map(i => i.status[0] + i.group[0]).join('')}`
       if (sig !== signature) {
         signature = sig
-        escapedCount = items.filter(i => i.status !== 'detectada').length
+        escapedCount = lab ? lab.mutation.items.filter(i => i.status !== 'detectada').length || lab.mutation.total - lab.mutation.caught : 0
         let at = 0
         for (const g of GROUPS) {
           const mine = items.filter(i => i.group === g.key)
@@ -382,13 +382,13 @@ export function createIntegrity(parent: T.Group, anchor: T.Vector3, yaw: number,
         for (let i = at; i < CELLS; i++) where.value[i].set(0, -9, 0, 0)
         label.set(0, sig, (c, w, h) => {
           plate(c, w, h, escapedCount ? RED : MINT, .80)
-          eyebrow(c, 'INTEGRITY', w / 2, 66, MINT, 40)
+          eyebrow(c, TOOL.mutacion.name.toUpperCase(), w / 2, 66, MINT, 40)
           c.fillStyle = '#F2F8FF'
           c.font = sans(600, 116)
-          c.fillText(items.length ? `${lab!.mutation.caught} / ${lab!.mutation.total}` : '—', w / 2, 184)
+          c.fillText(lab?.mutation.total ? `${lab.mutation.caught} / ${lab.mutation.total}` : '—', w / 2, 184)
           c.fillStyle = escapedCount ? RED : '#B4C8DA'
           c.font = sans(600, 60)
-          c.fillText(lab === null ? 'not read' : !items.length ? 'no report here' : escapedCount ? `${escapedCount} got through` : 'every fault caught', w / 2, 268)
+          c.fillText(lab === null ? 'not read' : !lab.mutation.total ? 'no report here' : escapedCount ? `${escapedCount} got through` : 'every fault caught', w / 2, 268)
         })
         foot.set(0, sig, items.length ? (c, w, h) => {
           plate(c, w, h, '#B4C8DA')

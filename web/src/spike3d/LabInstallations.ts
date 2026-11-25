@@ -11,9 +11,10 @@ import type {
 import { cast, poses as poseLabel, queues, type Pose, type Queue } from './Cast'
 import { activeSeats, toAgent } from './seats'
 import { ANALYSIS_TABLE_POS, COMPUTE_CORE_POS, DATA_WALL_POS, DIRECTOR_DESK_POS } from './LabLayout'
-import { scopeYaw } from './LabLayout'
 import { createDies, createMemory, createOffice, type OpenDelivery } from './LivingOffice'
-import { createLock, createLongTable, createOrchestration, lockReading } from './LivingRun'
+import { createLock, lockReading } from './LivingRun'
+import { createLongTable, createOrchestration } from './LivingTable'
+import { createFloor } from './LivingFloor'
 import { createCalibration, createIntegrity, createTrust } from './LivingTest'
 import { createWallRibbon } from './MachinesReview'
 import { createFlights } from './MachinesRun'
@@ -693,16 +694,17 @@ export function createLabInstallations(
   const sharedMats = createSharedLabMaterials()
   const flights = createFlights(props, room.trayAnchor, room.localRoomAnchor)
   const landingPulse = createLandingPulse(props)
-  const integrity = createIntegrity(props, room.mutationBayAnchor, .62, sharedMats)
-  const trust = createTrust(props, room.oscilloscopeAnchor, scopeYaw, sharedMats)
+  const integrity = createIntegrity(props, room.mutationBayAnchor, 0, sharedMats)
+  const trust = createTrust(props, room.oscilloscopeAnchor, 0, sharedMats)
   const office = createOffice(props, DIRECTOR_DESK_POS, sharedMats)
-  const orchestration = createOrchestration(props, room.whiteboardAnchor, -.42, sharedMats)
+  const orchestration = createOrchestration(props)
   const memory = createMemory(props, room.traceArchiveAnchor, sharedMats)
   const dies = createDies(props, room.localRoomAnchor, sharedMats)
   const lock = createLock(props, new T.Vector3(...COMPUTE_CORE_POS), sharedMats)
   const calibration = createCalibration(props, ANALYSIS_TABLE_POS, sharedMats)
   const wall = createWallRibbon(props, DATA_WALL_POS, sharedMats)
   const table = createLongTable(props, sharedMats)
+  const floor = createFloor(props)
   const steam = createBalconySteam(props, room.balconyTablePos, glowMap)
   // The hanging screen repeated the wall and the office: it stays built, out of sight, for the summary view
   const tvGroup = new T.Group()
@@ -743,7 +745,7 @@ export function createLabInstallations(
         inbox: input.inbox, needsYou: input.tv.review, running: input.tv.running, queued: input.tv.pending, lab: input.lab, open: input.openDelivery,
         plan: run ? { done: run.subtasks.filter(x => x.state === 'delivered').length, all: run.subtasks.length } : null,
       }, input.reducedMotion)
-      orchestration.update(input.elapsed, input.runs, input.draftPlan, input.reducedMotion)
+      orchestration.update(input.elapsed, input.runs, input.draftPlan, input.tasks, input.runningIds, input.tv.pending === null, input.reducedMotion)
       memory.update(input.tasks, input.traceCount, input.novaInArchive, input.elapsed, input.reducedMotion)
       dies.update(input.localServers, input.elapsed, input.reducedMotion, input.simVista !== null && input.simVista !== 'live')
       lock.update(input.elapsed, lockReading(input.tasks, input.runningIds, input.tv.pending, input.overview), input.overview === null, input.reducedMotion)
@@ -761,7 +763,7 @@ export function createLabInstallations(
       )
     },
     dispose() {
-      for (const machine of [flights, landingPulse, integrity, trust, office, orchestration, memory, dies, lock, calibration, wall, table]) machine.dispose()
+      for (const machine of [flights, landingPulse, integrity, trust, office, orchestration, memory, dies, lock, calibration, wall, table, floor]) machine.dispose()
       steam.dispose()
       tv.dispose()
       livingDisplays?.dispose()

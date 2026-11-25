@@ -4,8 +4,8 @@ import { activeSeats } from './seats'
 import { BRAIN_REGIONS } from './Brain'
 import type { LabInstrumentId } from './Camera'
 import { cast, poses as poseLabel, queues, type FigureState, type Queue } from './Cast'
-import { CHANNELS, CHANNEL_COLOR, CHANNEL_LABEL, EVENT_LABEL, agentName, channelOf, faultName, faultStatus, delegations, eventsPerDay, isWorking, type AgentLink, type BusChannel } from './labData'
-import { INSTRUMENTS, SECTOR_COLOR } from './LabZones'
+import { CHANNELS, CHANNEL_COLOR, CHANNEL_LABEL, EVENT_LABEL, agentName, taskTitle, channelOf, faultName, faultStatus, delegations, eventsPerDay, isWorking, type AgentLink, type BusChannel } from './labData'
+import { TOOL, ZONES, type ToolId } from './names'
 import { useKept } from './kept'
 import { Hero } from './Panel'
 
@@ -83,17 +83,19 @@ const GROUP: Record<LabMutationGroup, { label: string; color: string }> = {
   router: { label: 'Router', color: '#A78BFA' },
 }
 
-export function MutationConsole({ lab, busy, stamp, onReload }: {
+export function MutationConsole({ lab, busy, stamp, onReload, onAsk }: {
   lab: OfficeLab | null
   busy: boolean
   stamp: { ok: boolean; text: string } | null
   onReload: () => void
+  onAsk?: (text: string) => void
 }) {
   const [filter, setFilter] = useState<'all' | LabMutationGroup>('all')
   const [picked, setPicked] = useState<number | null>(null)
   const items: LabMutationItem[] = lab?.mutation.items ?? []
-  const selected = items.find(i => i.id === picked) ?? null
   const escaped = items.filter(i => i.status !== 'detectada')
+  // The first thing to look at is what got through
+  const selected = items.find(i => i.id === picked) ?? escaped[0] ?? null
   return (
     <div className="spike-rd-module" data-testid="mutation-inspector">
       {escaped.length
@@ -125,7 +127,7 @@ export function MutationConsole({ lab, busy, stamp, onReload }: {
               type="button"
               data-status={item.status}
               data-dim={filter !== 'all' && filter !== item.group}
-              aria-pressed={picked === item.id}
+              aria-pressed={selected?.id === item.id}
               aria-label={`Fault ${item.id}: ${faultName(item.label)}, ${faultStatus(item.status)}`}
               style={{ ['--cell' as string]: item.status === 'detectada' ? GROUP[item.group].color : '#F87171' }}
               onClick={() => setPicked(item.id)}
@@ -140,9 +142,14 @@ export function MutationConsole({ lab, busy, stamp, onReload }: {
           <span className="spike-mono-id">#{String(selected.id).padStart(2, '0')} · {GROUP[selected.group].label}</span>
           <strong>{faultName(selected.label)}</strong>
           <em data-status={selected.status}>{faultStatus(selected.status)}</em>
+          {selected.status !== 'detectada' && onAsk && (
+            <div className="tech-sheet-actions">
+              <button type="button" className="btn-accept" data-testid="mutation-ask" onClick={() => onAsk(`Write a test that fails when this fault is planted and passes without it: ${faultName(selected.label)} (${GROUP[selected.group].label}). Do not weaken any existing test.`)}>Ask for a test that catches it</button>
+            </div>
+          )}
         </div>
       ) : items.length > 0 && <Empty>Pick a cell to see which fault it planted.</Empty>}
-      <button type="button" className="btn-accept" data-testid="mutation-verify-btn" disabled={busy} onClick={onReload}>
+      <button type="button" data-testid="mutation-verify-btn" disabled={busy} onClick={onReload}>
         {busy ? 'Reading…' : 'Read the report again'}
       </button>
       {stamp && <p className="spike-rd-stamp" data-ok={stamp.ok} data-testid="mutation-verify-status">{stamp.text}</p>}
@@ -153,7 +160,7 @@ export function MutationConsole({ lab, busy, stamp, onReload }: {
 
 // --- Timeline ----------------------------------------------------------------------------
 
-function Lanes({ events }: { events: readonly ActivityEvent[] }) {
+function Lanes({ events, onTask }: { events: readonly ActivityEvent[]; onTask: (id: number) => void }) {
   const [channel, setChannel] = useKept<'ALL' | BusChannel>('osc:canal', 'ALL')
   const sorted = [...events].sort((a, b) => a.ts - b.ts)
   const first = sorted[0]?.ts ?? 0
@@ -193,12 +200,12 @@ function Lanes({ events }: { events: readonly ActivityEvent[] }) {
         </svg>
       ) : <Empty>The board has no events yet.</Empty>}
       <ul className="spike-rd-list">
-        {[...visible].reverse().slice(0, 5).map((ev, i) => (
+        {[...visible].reverse().slice(0, 30).map((ev, i) => (
           <li key={`${ev.ts}-${i}`}>
-            <span className="spike-mono-id" style={{ color: CHANNEL_COLOR[channelOf(ev)] }}>
-              {day(ev.ts)} · {agentName(ev.agent)} · {EVENT_LABEL[ev.kind]} #{ev.task_id}
-            </span>
-            <strong>{ev.text || ev.note}</strong>
+            <button type="button" className="lab-line-btn" onClick={() => onTask(ev.task_id)} title="Open this task">
+              <small style={{ color: CHANNEL_COLOR[channelOf(ev)] }}>{day(ev.ts)} · {agentName(ev.agent)} · {EVENT_LABEL[ev.kind]} #{ev.task_id}</small>
+              <strong>{taskTitle(ev.text || ev.note, 110)}</strong>
+            </button>
           </li>
         ))}
       </ul>
@@ -218,18 +225,20 @@ const REGION_PATH: Record<Queue, { d: string; x: number; y: number }> = {
   pickle: { d: 'M60 168C78 174 94 170 106 174C116 188 130 196 146 200C142 224 96 234 72 212C58 198 56 180 60 168Z', x: 98, y: 208 },
 }
 
-export function BrainConsole({ people, runs, links: history, stalled, onAgent, onFocus, onPulse }: {
+export function BrainConsole({ people, runs, links: history, stalled, running, onTask, onAgent, onFocus }: {
   people: Record<Queue, FigureState>
   runs: readonly OfficeOrchestration[]
   links: readonly AgentLink[]
   stalled: readonly Task[]
+  /** Tasks being worked on right now. */
+  running: readonly Task[]
+  onTask: (id: number) => void
   onAgent: (queue: Queue) => void
   onFocus: (queue: Queue) => void
-  onPulse: (queue: Queue) => void
 }) {
   const [picked, setPicked] = useState<Queue | null>(null)
   const links = delegations(runs)
-  const working = queues.filter(q => isWorking(people[q].pose))
+  const working = activeSeats().filter(q => isWorking(people[q].pose))
   const current = picked ?? working[0] ?? (history[0] && queues.includes(history[0].from as Queue) ? history[0].from as Queue : 'person')
   const pose = people[current].pose
   const between = history.filter(l => queues.includes(l.from as Queue) && queues.includes(l.to as Queue))
@@ -245,6 +254,16 @@ export function BrainConsole({ people, runs, links: history, stalled, onAgent, o
   return (
     <div className="spike-rd-module" data-testid="brain-console">
       <Hero value={working.length} of={` / ${activeSeats().length}`} label="agents working" sub={links.length ? `${links.filter(l => l.state === 'running').length} of ${links.length} delegations running` : 'nobody is delegating now'} />
+      {running.length + stalled.length > 0 && (
+        <ul className="lab-lines" data-testid="team-now">
+          {running.map(t => (
+            <li key={t.id}><button type="button" className="lab-line-btn" onClick={() => onTask(t.id)}><small style={{ color: cast[(t.agent ?? t.queue) as Queue]?.accent }}>{agentName(t.agent ?? t.queue)} · running #{t.id}</small><strong>{taskTitle(t.text, 90)}</strong></button></li>
+          ))}
+          {stalled.map(t => (
+            <li key={t.id} data-bad="true"><button type="button" className="lab-line-btn" onClick={() => onTask(t.id)}><small>{agentName(t.agent ?? t.queue)} · no response #{t.id}</small><strong>{taskTitle(t.text, 90)}</strong></button></li>
+          ))}
+        </ul>
+      )}
       <svg className="lab-brain" viewBox="24 14 316 240" data-testid="brain-node-map" role="group" aria-label="Brain regions by agent">
         <path d="M146 200C158 214 164 232 160 248L184 248C186 228 182 212 176 202Z" className="lab-stem" />
         {activeSeats().map(q => {
@@ -274,7 +293,7 @@ export function BrainConsole({ people, runs, links: history, stalled, onAgent, o
         </g>
       </svg>
       <div className="lab-card" style={{ borderLeftColor: pose === 'attention' ? '#FFB000' : cast[current].accent }}>
-        <span className="spike-mono-id">{BRAIN_REGIONS[current].region} · {BRAIN_REGIONS[current].duty}</span>
+        <span className="spike-mono-id">{BRAIN_REGIONS[current].duty}</span>
         <strong>{cast[current].name} · {cast[current].role}</strong>
         <p>{poseLabel[pose]}{hanging.length ? ` · ${hanging.length} no response (${hanging.map(t => `#${t.id}`).join(', ')})` : ''}</p>
         {mine.map(l => (
@@ -283,9 +302,6 @@ export function BrainConsole({ people, runs, links: history, stalled, onAgent, o
         <div className="tech-sheet-actions">
           <button type="button" onClick={() => onAgent(current)}>Open card</button>
           <button type="button" onClick={() => onFocus(current)}>Go to desk</button>
-          <button type="button" data-testid="brain-pulse-btn" onClick={() => onPulse(current)} title="Only visual: creates no task">
-            See the path
-          </button>
         </div>
       </div>
       <small className="lab-note">Thick line: tasks one agent delegated to another, counted on the board{outside ? `. ${outside} more went to local models` : ''}.</small>
@@ -302,12 +318,13 @@ export function BrainConsole({ people, runs, links: history, stalled, onAgent, o
 
 type Screen = 'actividad' | 'ritmo'
 
-export function TimelineConsole({ events, week, review, onTray }: {
+export function TimelineConsole({ events, week, review, onTray, onTask }: {
   events: readonly ActivityEvent[]
   /** Every moment of the last days, when the engine counts them; the listed events stop at sixty. */
   week?: readonly number[] | null
   review: number | null
   onTray: () => void
+  onTask: (id: number) => void
 }) {
   const [screen, setScreen] = useKept<Screen>('muro:vista', 'actividad')
   const perDay = eventsPerDay(week ? week.map(ts => ({ ts })) : events, Date.now() / 1000)
@@ -316,12 +333,12 @@ export function TimelineConsole({ events, week, review, onTray }: {
     <div className="spike-rd-module" data-testid="timeline-console">
       <Hero value={review ?? '—'} label={review === 1 ? 'delivery waits for you' : 'deliveries wait for you'} tone={review ? 'needs' : undefined} sub={`${perDay[6]} ${perDay[6] === 1 ? 'event' : 'events'} today`} />
       <div className="tech-sheet-actions">
-        {review ? <button type="button" className="btn-accept" onClick={onTray}>Decide in the office</button> : null}
+        {review ? <button type="button" className="btn-accept" onClick={onTray}>Decide deliveries</button> : null}
         {([['actividad', 'Lanes'], ['ritmo', 'Week']] as const).map(([id, label]) => (
           <button key={id} type="button" aria-pressed={screen === id} onClick={() => setScreen(id)}>{label}</button>
         ))}
       </div>
-      {screen === 'actividad' && <Lanes events={events} />}
+      {screen === 'actividad' && <Lanes events={events} onTask={onTask} />}
       {screen === 'ritmo' && (
         <svg className="lab-scope" viewBox="0 0 360 150" role="img" aria-label={`Events per day: ${perDay.join(', ')}`}>
           {perDay.map((n, i) => {
@@ -343,19 +360,8 @@ export function TimelineConsole({ events, week, review, onTray }: {
 
 // --- Equipment bar -----------------------------------------------------------------------
 
-/** The same machines, grouped by what the person comes to do. */
-const ZONES: readonly { id: string; name: string; use: string; items: readonly (LabInstrumentId | 'whiteboard' | 'tray')[] }[] = [
-  { id: 'test', name: 'Test', use: 'check an agent', items: ['mesa-holografica', 'mutacion', 'local'] },
-  { id: 'run', name: 'Run', use: 'give it work', items: ['whiteboard', 'supercomputador', 'cerebro'] },
-  { id: 'review', name: 'Review', use: 'decide with evidence', items: ['tray', 'muro-curvo', 'archivo', 'osciloscopio'] },
-]
-
-/** Where a machine belongs: its panel wears the colour of that stretch of the river. */
-export const zoneOf = (id: LabInstrumentId | 'whiteboard' | 'tray' | null): string | undefined =>
-  id === null ? undefined : ZONES.find(z => z.items.includes(id))?.id
-
 export function EquipmentBar({ active, review, onPick, onPlan, onTray }: {
-  active: LabInstrumentId | 'whiteboard' | 'tray' | null
+  active: ToolId | null
   review: number | null
   onPick: (id: LabInstrumentId) => void
   onPlan: () => void
@@ -365,22 +371,15 @@ export function EquipmentBar({ active, review, onPick, onPlan, onTray }: {
     <nav className="lab-equipment-bar" data-testid="lab-equipment-bar" aria-label="Lab equipment">
       {ZONES.map(zone => (
         <section key={zone.id} className="lab-zone" data-zone={zone.id} aria-label={`${zone.name}: ${zone.use}`}>
-          <header><b>{zone.name}</b><span>{zone.use}</span></header>
+          <header><b>{zone.name}</b></header>
           <div>
             {zone.items.map(id => {
-              if (id === 'whiteboard') return (
-                <button key={id} type="button" data-vista="pizarra" aria-pressed={active === id} title="Build and launch a plan"
-                  style={{ ['--sector' as string]: SECTOR_COLOR.mando }} onClick={onPlan}><i aria-hidden="true" />Orchestration</button>
-              )
-              if (id === 'tray') return (
-                <button key={id} type="button" data-vista="bandeja" aria-pressed={active === id} title="Decide pending deliveries"
-                  style={{ ['--sector' as string]: SECTOR_COLOR.mando }} onClick={onTray}><i aria-hidden="true" />Office{review ? <b>{review}</b> : null}</button>
-              )
-              const item = INSTRUMENTS.find(x => x.id === id)!
+              const tool = TOOL[id]
               return (
-                <button key={id} type="button" aria-pressed={active === id} title={item.use}
-                  style={{ ['--sector' as string]: SECTOR_COLOR[item.sector] }} onClick={() => onPick(id)}>
-                  <i aria-hidden="true" />{item.name[0] + item.name.slice(1).toLowerCase()}
+                <button key={id} type="button" aria-pressed={active === id} title={tool.use} data-tool={id}
+                  data-vista={id === 'whiteboard' ? 'pizarra' : id === 'tray' ? 'bandeja' : undefined}
+                  onClick={() => (id === 'whiteboard' ? onPlan() : id === 'tray' ? onTray() : onPick(id))}>
+                  {tool.name}{id === 'tray' && review ? <b>{review}</b> : null}
                 </button>
               )
             })}

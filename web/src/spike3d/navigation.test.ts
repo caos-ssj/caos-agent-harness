@@ -50,7 +50,7 @@ describe('A* room navigation and obstacle clearance', () => {
   })
 
   it('routes through the real open sliding balcony door opening and never clips fixed glass', () => {
-    const fromDesk: Position = [-1.87, 0, -1.87]
+    const fromDesk: Position = [cast.claude.desk[0] + .48, 0, cast.claude.desk[1] - 1.32]
     for (const dest of [balconySeat, balconySeat2, balconyRail]) {
       const path = planPath(fromDesk, dest)
       expect(path[path.length - 1]).toEqual(dest)
@@ -73,12 +73,12 @@ describe('A* room navigation and obstacle clearance', () => {
   })
 
   it('preserves seated y elevations at working desks and balcony sofa 2', () => {
-    const path = planPath([-1.87, 0, -1.87], [-2.35, 0.145, -1.35])
+    const path = planPath([cast.claude.desk[0] + .48, 0, cast.claude.desk[1] - 1.32], [cast.claude.desk[0], 0.145, cast.claude.desk[1] - .80])
     const poly = buildPolyline(path)
     const end = samplePolyline(poly, 1)
     expect(end.y).toBeCloseTo(0.145, 3)
 
-    const back = planPath(balconySeat2, [0.01, 0, 0.77])
+    const back = planPath(balconySeat2, [cast.codex.desk[0] + .48, 0, cast.codex.desk[1] + 1.32])
     const polyBack = buildPolyline(back)
     expect(samplePolyline(polyBack, 0).y).toBeCloseTo(0.12, 3)
     expect(samplePolyline(polyBack, 1).y).toBeCloseTo(0, 3)

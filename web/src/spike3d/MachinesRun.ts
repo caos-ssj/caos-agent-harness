@@ -8,25 +8,24 @@ import { machineKit } from './Machines'
 
 export interface TreeNode { id: string; title: string; agent: string; state: string; level: number; parents: string[] }
 
-/** Level = longest chain of things it waits for. A running plan does not say its dependencies: one single level. */
+/** Level = longest chain of things it waits for, in the plan that runs or in the draft. */
 export function treeNodes(runs: readonly OfficeOrchestration[], draft: OrchestrationPlan | null): TreeNode[] {
   const run = runs[0]
-  if (run) return run.subtasks.map(s => ({ id: s.id, title: s.title, agent: s.agent, state: s.state, level: 0, parents: [] }))
-  if (!draft) return []
-  const byId = new Map(draft.subtasks.map(s => [s.id, s]))
+  const list = run
+    ? run.subtasks.map(s => ({ id: s.id, title: s.title, agent: s.agent, state: s.state as string, deps: s.depends_on ?? [] }))
+    : (draft?.subtasks ?? []).map(s => ({ id: s.id, title: s.title, agent: s.agent, state: 'draft', deps: s.depends_on }))
+  const byId = new Map(list.map(s => [s.id, s]))
   const depth = new Map<string, number>()
   const level = (id: string, seen: ReadonlySet<string> = new Set()): number => {
     const known = depth.get(id)
     if (known !== undefined) return known
     if (seen.has(id)) return 0
-    const deps = (byId.get(id)?.depends_on ?? []).filter(d => byId.has(d))
+    const deps = (byId.get(id)?.deps ?? []).filter(d => byId.has(d))
     const value = deps.length ? 1 + Math.max(...deps.map(d => level(d, new Set([...seen, id])))) : 0
     depth.set(id, value)
     return value
   }
-  return draft.subtasks.map(s => ({
-    id: s.id, title: s.title, agent: s.agent, state: 'draft', level: Math.min(3, level(s.id)), parents: s.depends_on.filter(d => byId.has(d)),
-  }))
+  return list.map(({ deps, ...s }) => ({ ...s, level: Math.min(3, level(s.id)), parents: deps.filter(d => byId.has(d)) }))
 }
 
 // --- Work in flight ----------------------------------------------------------------------

@@ -570,7 +570,8 @@ export interface OfficeOrchestration {
   id: string
   phase: "delegating" | "synthesizing"
   orchestrator: string
-  subtasks: Pick<SubtaskRun, "id" | "title" | "agent" | "state" | "task_id">[]
+  /** depends_on and mode arrive from engines that report them. */
+  subtasks: (Pick<SubtaskRun, "id" | "title" | "agent" | "state" | "task_id"> & { depends_on?: string[]; mode?: string })[]
 }
 
 export interface OrchestrationState {
@@ -1081,7 +1082,8 @@ export const api = {
   getRunOverview: (since = 0) => request<RunOverview>(`/api/run/overview?since=${since}`),
   getLandedDiff: () => request<{ diff: string }>('/api/landed/diff'),
   undoLanded: (expected: string) => request<{ ok: boolean; reason: string }>('/api/landed/undo', { method: 'POST', body: JSON.stringify({ expected }) }),
-  runCycle: (key: string, author: string) => request<CycleRecord>('/api/cycle/run', { method: 'POST', body: JSON.stringify({ key, author }) }),
+  /** `land` also lands it when the review and the tests pass; without it the project's own setting decides. */
+  runCycle: (key: string, author: string, land = false) => request<CycleRecord>('/api/cycle/run', { method: 'POST', body: JSON.stringify({ key, author, ...(land ? { apply: true } : {}) }) }),
   getSkillEvidence: () => request<{ skills: SkillOverview[]; min_decided: number; min_evidence_tasks: number }>('/api/skills/evidence'),
   proposeSkillChange: (skill: string) => request<SkillProposeResult>('/api/skills/propose', { method: 'POST', body: JSON.stringify({ skill }) }),
   startSkillTrial: (proposal: SkillProposal) => request<{ status: SkillTrial }>('/api/skills/trial/start', { method: 'POST', body: JSON.stringify({ proposal }) }),
@@ -1122,6 +1124,8 @@ export const api = {
     }),
   moveTask: (id: number, queue: string) =>
     request<{ id: number; queue: string }>(`/api/task/${id}/move`, { method: 'POST', body: JSON.stringify({ queue }) }),
+  /** These pending tasks and nothing else: agents in parallel, the tasks of one agent one after the other. */
+  runTasks: (ids: number[]) => request<{ accepted: number[] }>('/api/tasks/run', { method: 'POST', body: JSON.stringify({ ids }) }),
   runTask: (id: number) =>
     request<{ started: boolean; id: number }>(`/api/task/${id}/run`, { method: 'POST', body: JSON.stringify({}) }),
   reorderTask: (id: number, before: number | null) =>

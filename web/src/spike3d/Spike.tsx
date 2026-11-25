@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   setBackendConnection,
   watchEvents,
@@ -15,11 +15,10 @@ import { isDesktop, openExternalUrl, openLab3DInBrowser, waitForDesktopBackend }
 import { cast, choosePose, poses, queues, type FigureState, type Pose, type Queue } from './Cast'
 import { isLabInstrumentId, type CameraPreset, type LabInstrumentId, type Pick as CameraPick } from './Camera'
 import { resolveLocalServers, type LocalServerState } from './localState'
-import { detectHandoffPairs, participantsFor, subtaskLabels, type HandoffPair } from './Meeting'
+import { detectHandoffPairs, participantsFor, type HandoffPair } from './Meeting'
 import { localClock, phaseLabel, type DayPhase } from './Period'
 import type { QualityLevel, QualityStatus } from './Quality'
 import { createScene } from './Scene'
-import { INSTRUMENTS, SECTOR_COLOR } from './LabZones'
 import { ArchiveConsole, LocalConsole, MatchConsole, StalledConsole, TrayConsole } from './WorkConsoles'
 import { AgentCard } from './AgentCard'
 import { EMPTY_PLAN, PlanConsole, planProblems } from './PlanConsole'
@@ -30,12 +29,14 @@ import { createRecorder, FORMATS, type Format } from './Recorder'
 import { SettingsMenu, type Ambience } from './SettingsMenu'
 import { delegationHistory, stalledTasks } from './labData'
 import type { OpenDelivery } from './LivingOffice'
-import { BrainConsole, EXPLAIN, EquipmentBar, Explainer, MutationConsole, TimelineConsole, zoneOf } from './InstrumentConsole'
+import { BrainConsole, EXPLAIN, EquipmentBar, Explainer, MutationConsole, TimelineConsole } from './InstrumentConsole'
+import { CommandBar, type Ask } from './CommandBar'
+import { TOOL, zoneOf, type ToolId } from './names'
 import { LockConsole } from './LockConsole'
 import { Keys } from './Panel'
 import { TrustConsole } from './TrustConsole'
 import type { FramePerformance } from './Performance'
-import { activeSeats, api, extraAgents, readerSeat, simulateSeats } from './seats'
+import { activeSeats, api, extraAgents, seatOptions, simulateSeats } from './seats'
 import './spike.css'
 import './panel.css'
 
@@ -44,7 +45,7 @@ export { choosePose } from './Cast'
 /** Sources that watch the agents' terminals; with one of them, no signal really means nobody is there. */
 const MONITORS = new Set(['Herdr', 'agent-board'])
 
-type Panel = 'agent' | 'assign' | 'research' | 'delivery' | 'trace' | 'review' | 'tray' | 'whiteboard' | 'instrument' | 'stalled'
+type Panel = 'agent' | 'delivery' | 'trace' | 'review' | 'tray' | 'whiteboard' | 'instrument' | 'stalled'
 
 const INSTRUMENT_PRESET_MAP: Record<LabInstrumentId, CameraPreset> = {
   mutacion: 'mutacion',
@@ -57,30 +58,12 @@ const INSTRUMENT_PRESET_MAP: Record<LabInstrumentId, CameraPreset> = {
   cerebro: 'cerebro',
 }
 
-const INSTRUMENT_NAME: Record<LabInstrumentId, string> = {
-  mutacion: 'Integrity',
-  'mesa-holografica': 'Calibration',
-  supercomputador: 'Lock',
-  local: 'Local models',
-  archivo: 'Memory',
-  osciloscopio: 'Trust',
-  'muro-curvo': 'Timeline',
-  cerebro: 'Brain',
-}
-
-const FIXED_CHIPS: Record<'review' | 'tray' | 'whiteboard', { name: string; use: string }> = {
-  review: { name: 'Decision screen', use: 'What waits for your review' },
-  tray: { name: 'Office', use: 'Deliveries to open' },
-  whiteboard: { name: 'Orchestration', use: 'Build and launch a plan' },
-}
+const ZONE_COLOR: Record<string, string> = { test: '#6EE7B7', run: '#5CE1E6', review: '#A78BFA' }
 
 function chipFor(item: Exclude<CameraPick, null>) {
-  if (isLabInstrumentId(item)) {
-    const info = INSTRUMENTS.find(i => i.id === item)!
-    return { name: `${info.code} ${info.name}`, use: info.use, color: SECTOR_COLOR[info.sector], action: 'Click to open its console' }
-  }
-  if (item === 'review' || item === 'tray' || item === 'whiteboard') {
-    return { ...FIXED_CHIPS[item], color: SECTOR_COLOR.mando, action: 'Click to open' }
+  if (isLabInstrumentId(item) || item === 'review' || item === 'tray' || item === 'whiteboard') {
+    const tool: ToolId = item === 'review' ? 'tray' : item
+    return { ...TOOL[tool], color: ZONE_COLOR[zoneOf(tool) ?? ''] ?? '#5CE1E6', action: 'Click to open' }
   }
   return { name: cast[item].name, use: cast[item].role, color: cast[item].accent, action: 'Click: card · double click: focus' }
 }
@@ -170,13 +153,11 @@ const SIM_DRAFT_PLAN: OrchestrationPlan = {
 
 const panelTitle: Record<Panel, string> = {
   agent: 'Agent card',
-  assign: 'Assign task',
-  research: 'Research task',
   delivery: 'Delivery',
   trace: 'Trace',
   review: 'To review',
-  tray: 'Office',
-  whiteboard: 'Orchestration',
+  tray: TOOL.tray.name,
+  whiteboard: TOOL.whiteboard.name,
   instrument: 'Machine console',
   stalled: 'Tasks with no response',
 }
@@ -254,12 +235,13 @@ function readBrowserSession() {
 
 export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {}) {
   const host = useRef<HTMLDivElement>(null)
-  const table = useRef<HTMLElement>(null)
   const hoverChip = useRef<HTMLDivElement | null>(null)
   const hoverPoint = useRef({ x: 0, y: 0 })
   const labelRefs = useRef<Partial<Record<Queue, HTMLButtonElement | null>>>({})
   const scene = useRef<ReturnType<typeof createScene> | null>(null)
   const requestVersion = useRef(0)
+  const readTurn = useRef(0)
+  const [ask, setAsk] = useState<Ask | null>(null)
   const knownTaskIdsRef = useRef<Set<number> | null>(null)
   const knownLandedTipRef = useRef<string | null | undefined>(undefined)
 
@@ -269,7 +251,6 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   const [vistaActive, setVistaActive] = useState<CameraPreset>(initial.vista)
   const [showLabels, setShowLabels] = useState(initial.labels)
   const [rainEnabled, setRainEnabled] = useState(initial.rain)
-  const [taskResearch, setTaskResearch] = useState(false)
   const [qualityStatus, setQualityStatus] = useState<QualityStatus>({
     level: initial.quality ?? 'alta',
     auto: !initial.quality,
@@ -293,7 +274,6 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   const [everOnline, setEverOnline] = useState(false)
   const [data, setData] = useState<StateResponse | null>(null)
   const [presence, setPresence] = useState<Presence | null>(null)
-  const [menu, setMenu] = useState<Queue | null>(null)
   const [ambience, setAmbience] = useState<Ambience>(initial.sim ? phaseForVista(initial.vista) : 'noche')
   const [publicView, setPublicView] = useState(initial.publicView)
   const [format, setFormat] = useState<Format>('wide')
@@ -317,14 +297,12 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     if (initial.vista === 'pizarra') return 'whiteboard'
     return null
   })
-  const [text, setText] = useState('')
   const [message, setMessage] = useState('')
   const [browserError, setBrowserError] = useState(false)
   const autoLaunchedRef = useRef(false)
   function openPanel(next: Panel, vista?: CameraPreset) {
     if (publicRef.current) return
     if (!panel && document.activeElement instanceof HTMLElement) returnFocus.current = document.activeElement
-    setMenu(null)
     setPanel(next)
     setMessage('')
     if (vista) scene.current?.focusPreset(vista)
@@ -342,7 +320,6 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   // Closing undoes what opening did: the camera goes back and so does the keyboard focus
   function closePanel() {
     requestVersion.current++
-    setMenu(null)
     setPanel(null)
     setMessage('')
     setWide(false)
@@ -371,7 +348,6 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     autoLaunchedRef.current = true
     void openBrowser()
   }, [embedded])
-  const [submitting, setSubmitting] = useState(false)
   const [detail, setDetail] = useState<TaskDetail | null>(null)
   const [selectedTrayId, setSelectedTrayId] = useState<number | null>(null)
 
@@ -400,7 +376,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   const [renderError, setRenderError] = useState(false)
   /** Sources that did not answer in the last reading: their consoles are not empty, they are unread. */
   const [unread, setUnread] = useState<string[]>([])
-  const reload = useRef<() => void>(() => undefined)
+  const reload = useRef<() => unknown>(() => undefined)
 
   useEffect(() => {
     if (typeof document === 'undefined' || !document.fonts) return
@@ -434,7 +410,6 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         onContextLost: () => setRenderError(true),
         onCharacter: queue => {
           if (publicRef.current) return
-          setMenu(null)
           setAgent(queue)
           setPanel('agent')
           setMessage('')
@@ -460,9 +435,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         onFps: setFps,
         onPerformance: setPerformanceSample,
         onPhase: setPhase,
-        onFocused: () => setMenu(null),
+        onFocused: () => undefined,
         onQuality: setQualityStatus,
-        overlay: () => table.current,
         labelNodes: () => labelRefs.current,
         onReduced: setReducedMotion,
         onFrame: canvas => recorder.current?.paint(canvas),
@@ -504,6 +478,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   useEffect(() => {
     let alive = true
     async function load() {
+      const turn = ++readTurn.current
       const [board, signal, labRes, actRes, ovRes, provRes] = await Promise.allSettled([
         // An engine that holds the request open is as gone as one that refuses it
         within(api.getState()),
@@ -513,7 +488,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         within(api.getRunOverview()),
         within(api.getProviders()),
       ])
-      if (!alive) return
+      // A slow reading that started before another one, or before an action, is old news
+      if (!alive || turn !== readTurn.current) return
       setUnread([['presence', signal], ['reports', labRes], ['activity', actRes], ['verification', ovRes], ['models', provRes]]
         .filter(([, r]) => (r as PromiseSettledResult<unknown>).status === 'rejected').map(([name]) => name as string))
       if (board.status === 'rejected') setLostAt(prev => prev ?? Date.now() / 1000)
@@ -553,10 +529,11 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     }
     async function loadMeetings() {
       const next = await api.getOfficeOrchestration().catch(() => null)
-      if (alive) setRuns(next?.runs ?? null)
+      // A failed reading keeps the plans on screen: they did not stop because of it
+      if (alive && next) setRuns(next.runs ?? [])
     }
 
-    reload.current = () => { void load(); void loadMeetings() }
+    reload.current = () => Promise.all([load(), loadMeetings()])
     let timer: number | undefined
     let meetingTimer: number | undefined
     let burst: number | undefined
@@ -584,7 +561,9 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         meetingTimer = window.setInterval(loadMeetings, 3200)
       })
       .catch(() => {
-        if (alive) setMessage('Could not reach the local engine.')
+        if (!alive) return
+        setLostAt(prev => prev ?? Date.now() / 1000)
+        setMessage('Could not reach the local engine.')
       })
     return () => {
       alive = false
@@ -603,6 +582,12 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   const roomEvents = shownEvents.length > 0 || !simMode ? shownEvents : SIM_EVENTS
   const shownRuns = useMemo(() => (publicView && runs ? publicRuns(runs) : runs), [publicView, runs])
   const byRunning = useMemo(() => new Set(data?.running_tasks ?? []), [data?.running_tasks])
+  /** What runs: the tasks the engine reports and the subtasks of a plan in progress. One figure for the scene and every console. */
+  const runningIds = useMemo(() => {
+    const out = new Set(data?.running_tasks ?? [])
+    for (const run of runs ?? []) for (const sub of run.subtasks) if (sub.state === 'running' && sub.task_id !== null) out.add(sub.task_id)
+    return out
+  }, [data?.running_tasks, runs])
   const runningFor = (queue: Queue) => tasks.find(t => t.queue === queue && byRunning.has(t.id))
   const participants = participantsFor(runs ?? [])
 
@@ -720,12 +705,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   }, [topId, publicView])
 
   useEffect(() => {
-    const running = new Set(data?.running_tasks ?? [])
-    for (const run of runs ?? []) {
-      for (const subtask of run.subtasks) {
-        if (subtask.state === 'running' && subtask.task_id !== null) running.add(subtask.task_id)
-      }
-    }
+    const running = runningIds
     const phaseOverride: DayPhase | null = ambience === 'auto' ? null : ambience
     const eventsToShow = roomEvents
     const deliveryCount =
@@ -779,7 +759,11 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     lab,
     activeHandoff,
     draftPlan,
-    reviewTasks.length,
+    reviewTasks,
+    openDelivery,
+    overview,
+    week,
+    stalledIds,
     localServers,
     showLabels,
     rainEnabled,
@@ -917,11 +901,17 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     }
   }
 
-  const refreshBoard = async () => setData(await api.getState())
+  /** Another console asks for work: the command bar opens with it, and nothing starts until it is confirmed there. */
+  const askFor = (what: Omit<Ask, 'n'>) => setAsk(prev => ({ ...what, n: (prev?.n ?? 0) + 1 }))
+  /** After an action everything that may have changed is read again, and an older reading in flight is ignored. */
+  const refreshBoard = async () => {
+    readTurn.current++
+    setData(await api.getState())
+    void reload.current()
+  }
 
   async function showTask(id: number | undefined, kind: 'delivery' | 'trace') {
     const version = ++requestVersion.current
-    setMenu(null)
     setPanel(kind)
     setDetail(null)
     if (id === undefined) {
@@ -936,49 +926,6 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       setMessage('')
     } catch {
       if (version === requestVersion.current) setMessage('Could not load the task.')
-    }
-  }
-
-  function act(queue: Queue, kind: 'assign' | 'research' | 'delivery' | 'trace') {
-    setAgent(queue)
-    if (kind === 'assign' || kind === 'research') {
-      requestVersion.current++
-      setMenu(null)
-      setPanel(kind)
-      setMessage('')
-      return
-    }
-    const delivered = tasks.find(t => t.queue === queue && t.delivered)
-    const running = runningFor(queue)
-    void showTask(kind === 'delivery' ? delivered?.id : running?.id ?? delivered?.id, kind)
-  }
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!text.trim() || submitting) return
-    const isResearch = panel === 'research' || (panel === 'agent' && taskResearch)
-    if (simMode) {
-      const snippet = text.trim().slice(0, 64)
-      setText('')
-      setTaskResearch(false)
-      scene.current?.triggerTaskCreated(agent)
-      setMessage(`SIMULATED · Visual send to ${cast[agent].name}: "${snippet}". Go back to live data to create a real task.`)
-      return
-    }
-    setSubmitting(true)
-    setMessage('')
-    try {
-      const out = await api.addTask({ text: text.trim(), queue: agent, research: isResearch })
-      setText('')
-      setTaskResearch(false)
-      setMessage(`Task #${out.id} created for ${cast[agent].name}.`)
-      knownTaskIdsRef.current?.add(out.id)
-      scene.current?.triggerTaskCreated(out.queue || agent)
-      void api.getState().then(setData).catch(() => undefined)
-    } catch {
-      setMessage('Could not create the task. Check the connection.')
-    } finally {
-      setSubmitting(false)
     }
   }
 
@@ -998,13 +945,17 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   }
 
   async function launchWhiteboardPlan() {
-    if (planBusy || writeBlock || planProblems(draftPlan).length) return
+    if (planBusy || writeBlock || planProblems(draftPlan, seatOptions(agentNames)).length) return
     setPlanBusy(true)
     setPlanSaid(null)
     try {
       const session = await api.createSession({ title: draftPlan.goal.slice(0, 64), mode: 'orchestrate' })
       await api.launchOrchestration(session.id, { ...draftPlan, source: 'edited' }, false)
-      setPlanSaid({ ok: true, text: 'Plan launched. Its tasks show up in the Brain and the Wall.' })
+      setPlanSaid({ ok: true, text: 'Plan launched. It is on the globe, over the table.' })
+      // What was launched is on the board now: the draft must not be launched twice
+      setDraftPlan(EMPTY_PLAN)
+      panelRef.current?.scrollTo?.({ top: 0 })
+      reload.current()
     } catch (error) {
       setPlanSaid({ ok: false, text: `Not launched: ${error instanceof Error ? error.message : 'the engine did not answer'}. The plan is still here.` })
     } finally {
@@ -1049,6 +1000,12 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
             <button type="button" className="lab-stalled" data-testid="stalled-toggle" aria-pressed={panel === 'stalled'} onClick={() => openPanel('stalled')}>
               {stalled.length} no response
             </button>
+          )}
+          {!simMode && data && (
+            <>
+              {runningIds.size > 0 && <button type="button" className="lab-pill" onClick={() => openInstrument('cerebro')}>{runningIds.size} running</button>}
+              {Boolean(data.summary?.needs_you) && <button type="button" className="lab-pill" data-needs="true" onClick={() => openTray()}>{data.summary!.needs_you} to decide</button>}
+            </>
           )}
           <button type="button" onClick={() => { if (panel) closePanel(); else scene.current?.overview() }} title="Home or 0">Overview</button>
           <SettingsMenu
@@ -1123,7 +1080,6 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                 data-visible="false"
                 style={{ '--accent': cast[queue].accent } as CSSProperties}
                 onClick={() => {
-                  setMenu(null)
                   setAgent(queue)
                   setPanel('agent')
                   setMessage('')
@@ -1191,6 +1147,12 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
               onTour={toggleTour} onRecord={toggleRecord} onPhoto={() => void takePhoto()} onExit={exitPublic} />
           </>
         )}
+        {!publicView && (
+          <CommandBar agents={agentNames} roster={data?.agents ?? []} skills={data?.skills ?? []} blocked={writeBlock} ask={ask}
+            onPlan={goal => { setDraftPlan({ ...draftPlan, goal, source: 'edited' }); openPanel('whiteboard', 'pizarra') }}
+            onCreated={async (id, queue) => { knownTaskIdsRef.current?.add(id); scene.current?.triggerTaskCreated(queue); await refreshBoard() }}
+            onOpen={queue => { if (queues.includes(queue as Queue)) { setAgent(queue as Queue); setPanel('agent') } }} />
+        )}
         {!publicView && <EquipmentBar
           active={panel === 'instrument' ? activeInstrument : panel === 'whiteboard' || panel === 'tray' ? panel : null}
           review={data?.summary?.needs_you ?? null}
@@ -1198,29 +1160,6 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
           onPlan={() => openPanel('whiteboard', 'pizarra')}
           onTray={() => openTray()}
         />}
-
-        {runs && runs.length > 0 && !simMode && !publicView && (
-          <section className="spike-meeting" ref={table} aria-label="Active orchestrations">
-            <strong>{runs.length === 1 ? 'Active orchestration' : `${runs.length} active orchestrations`}</strong>
-            {runs.map(run => (
-              <div key={run.id}>
-                <span>
-                  {cast[run.orchestrator as Queue]?.name ?? run.orchestrator} ·{' '}
-                  {run.phase === 'synthesizing' ? 'Synthesizing' : 'Delegating'}
-                </span>
-                <ul>
-                  {run.subtasks.map(sub => (
-                    <li key={sub.id}>
-                      <b>{cast[sub.agent as Queue]?.name ?? sub.agent}</b>
-                      <span title={sub.title}>{sub.title}</span>
-                      <small data-state={sub.state}>{subtaskLabels[sub.state]}</small>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </section>
-        )}
 
         {offline && (
           <p className="lab-offline" role="alert" data-testid="offline-banner">
@@ -1237,26 +1176,6 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
           </p>
         )}
 
-        {menu && (
-          <nav className="spike-radial" aria-label={`Actions of ${cast[menu].name}`}>
-            <button type="button" onClick={() => act(menu, 'assign')}>
-              Assign<br />task
-            </button>
-            <button type="button" onClick={() => act(menu, 'delivery')}>
-              Open<br />delivery
-            </button>
-            <button type="button" onClick={() => act(menu, 'research')}>
-              Send to<br />research
-            </button>
-            <button type="button" onClick={() => act(menu, 'trace')}>
-              View<br />trace
-            </button>
-            <button type="button" className="radial-center" onClick={() => setMenu(null)} aria-label="Close menu">
-              {cast[menu].name}
-            </button>
-          </nav>
-        )}
-
         {panel && (
           <aside className="spike-panel" ref={panelRef} tabIndex={-1} aria-label={panelTitle[panel]} data-panel={panel} data-wide={wide}
             data-zone={zoneOf(panel === 'instrument' ? activeInstrument : panel === 'whiteboard' || panel === 'tray' ? panel : null)}>
@@ -1270,9 +1189,10 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
             {panel === 'agent'
               ? `${cast[agent].name} · ${cast[agent].role}`
               : panel === 'instrument'
-                ? `${INSTRUMENTS.find(i => i.id === activeInstrument)!.code} · ${INSTRUMENT_NAME[activeInstrument]}`
-                : `${panelTitle[panel]}${panel === 'assign' || panel === 'research' ? ` · ${cast[agent].name}` : ''}`}
+                ? TOOL[activeInstrument].name
+                : panelTitle[panel]}
           </h2>
+          {(panel === 'instrument' || panel === 'tray' || panel === 'whiteboard') && <p className="lab-use">{TOOL[panel === 'instrument' ? activeInstrument : panel].use}</p>}
 
           {/* Live 3D Instrument Diagnostic HUD Drawer (A1) */}
           {panel === 'instrument' && (() => {
@@ -1281,13 +1201,13 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                 <Explainer {...EXPLAIN[activeInstrument]} />
 
                 {activeInstrument === 'mutacion' && (
-                  <MutationConsole lab={lab} busy={mutVerifying} stamp={mutVerifyStamp} onReload={() => void runLiveMutationVerification()} />
+                  <MutationConsole lab={lab} busy={mutVerifying} stamp={mutVerifyStamp} onReload={() => void runLiveMutationVerification()} onAsk={text => askFor({ text })} />
                 )}
                 {activeInstrument === 'osciloscopio' && (
-                  <TrustConsole lab={lab} onAgent={queue => { setAgent(queue); setPanel('agent') }} onCalibrate={() => openInstrument('mesa-holografica')} />
+                  <TrustConsole lab={lab} tasks={reviewTasks} onAsk={target => askFor({ target })} onTray={openTray} onAgent={queue => { setAgent(queue); setPanel('agent') }} onCalibrate={() => openInstrument('mesa-holografica')} />
                 )}
                 {activeInstrument === 'supercomputador' && (
-                  <LockConsole tasks={tasks} running={byRunning} queued={data ? tasks.filter(t => t.status === 'pending').length : null} overview={overview} blocked={writeBlock}
+                  <LockConsole tasks={tasks} running={runningIds} queued={data ? data.stats.by_status.pending ?? 0 : null} overview={overview} blocked={writeBlock}
                     onChanged={async () => { await Promise.all([refreshBoard(), api.getRunOverview().then(setOverview)]) }} />
                 )}
                 {activeInstrument === 'cerebro' && (
@@ -1296,16 +1216,17 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                     runs={shownRuns ?? []}
                     links={links}
                     stalled={stalled}
+                    running={tasks.filter(t => runningIds.has(t.id))}
+                    onTask={id => void showTask(id, 'trace')}
                     onAgent={queue => { setAgent(queue); setPanel('agent') }}
                     onFocus={queue => scene.current?.focus(queue)}
-                    onPulse={queue => scene.current?.triggerTaskCreated(queue)}
                   />
                 )}
                 {activeInstrument === 'muro-curvo' && (
-                  <TimelineConsole week={simMode && !shownEvents.length ? null : week} events={roomEvents} review={data?.summary?.needs_you ?? null} onTray={() => openTray()} />
+                  <TimelineConsole week={simMode && !shownEvents.length ? null : week} events={roomEvents} review={data?.summary?.needs_you ?? null} onTray={() => openTray()} onTask={id => void showTask(id, 'trace')} />
                 )}
                 {activeInstrument === 'local' && (
-                  <LocalConsole providers={providers} servers={localServers} simulated={simMode || simLocalMode}
+                  <LocalConsole blocked={writeBlock} providers={providers} servers={localServers} simulated={simMode || simLocalMode}
                     onSimulate={() => { if (simMode) { setSimMode(false); setSimLocalMode(false) } else setSimLocalMode(v => !v) }} onAsked={() => scene.current?.triggerTaskCreated('local')} />
                 )}
                 {activeInstrument === 'mesa-holografica' && (
@@ -1314,9 +1235,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                     onLaunched={async pair => { pair.forEach(q => scene.current?.triggerTaskCreated(q)); await refreshBoard() }} />
                 )}
                 {activeInstrument === 'archivo' && (
-                  <ArchiveConsole tasks={tasks} agents={agentNames} roster={data?.agents ?? []} blocked={writeBlock}
-                    onAsked={async () => { scene.current?.triggerTaskCreated(readerSeat(agentNames) ?? 'person'); await refreshBoard() }}
-                    onCompare={text => { setAbPrompt(text); openInstrument('mesa-holografica') }} />
+                  <ArchiveConsole tasks={tasks}
+                    onCompare={text => { setAbPrompt(text); openInstrument('mesa-holografica') }} onReuse={text => askFor({ text })} />
                 )}
               </div>
             )
@@ -1324,16 +1244,16 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
 
           {/* Agent Technical Sheet ("Presentación técnica") with interactive portrait visor, real telemetry, direct task assignment & quick actions */}
           {panel === 'agent' && (
-            <AgentCard key={agent} queue={agent} state={effectivePeople[agent]} tasks={tasks} running={byRunning} stalled={simMode ? [] : stalled}
+            <AgentCard key={agent} queue={agent} state={effectivePeople[agent]} tasks={tasks} running={runningIds} stalled={simMode ? [] : stalled}
               links={links} blocked={writeBlock} simulated={simMode} skills={data?.skills ?? []} agents={data?.agents ?? []}
               model={data?.agents.find(a => a.name === agent)?.model ?? data?.agents.find(a => a.name === agent)?.system ?? null}
-              onFocus={() => scene.current?.focus(agent)} onTray={openTray} onStalled={() => openPanel('stalled')}
+              onFocus={() => scene.current?.focus(agent)} onTray={openTray} onStalled={() => openPanel('stalled')} onTask={id => void showTask(id, 'trace')}
               onCreated={async id => { knownTaskIdsRef.current?.add(id); scene.current?.triggerTaskCreated(agent); await refreshBoard() }} />
           )}
 
           {/* Delivery Tray Card: Accept, Return with Note, and Real Evidence */}
           {panel === 'tray' && (
-            <TrayConsole tasks={reviewTasks} blocked={writeBlock} initialId={selectedTrayId} onDecided={refreshBoard} />
+            <TrayConsole tasks={reviewTasks} blocked={writeBlock} initialId={selectedTrayId} onSelect={setSelectedTrayId} onDecided={refreshBoard} />
           )}
 
           {panel === 'stalled' && (
@@ -1342,20 +1262,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
 
           {/* Plan Whiteboard Editable Panel */}
           {panel === 'whiteboard' && (
-            <PlanConsole plan={draftPlan} onPlan={setDraftPlan} agents={agentNames} skills={data?.skills ?? []} blocked={writeBlock} busy={planBusy} message={planSaid}
+            <PlanConsole runs={simMode ? [] : shownRuns ?? []} onTask={id => void showTask(id, 'trace')} plan={draftPlan} onPlan={setDraftPlan} agents={agentNames} skills={data?.skills ?? []} blocked={writeBlock} busy={planBusy} message={planSaid}
               onPropose={() => void proposePlan()} onLaunch={() => void launchWhiteboardPlan()} />
-          )}
-
-          {(panel === 'assign' || panel === 'research') && (
-            <form onSubmit={event => void submit(event)}>
-              <label>
-                Describe the task
-                <textarea value={text} onChange={event => setText(event.target.value)} required />
-              </label>
-              <button type="submit" disabled={submitting || Boolean(writeBlock)}>
-                {submitting ? 'Creating…' : 'Create task'}
-              </button>
-            </form>
           )}
 
           {(panel === 'delivery' || panel === 'trace') && detail && (
@@ -1409,7 +1317,6 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                 if (event.key === 'f') scene.current?.focus(queue)
               }}
               onClick={() => {
-                setMenu(null)
                 if (panel === 'agent' && agent === queue) {
                   closePanel()
                 } else {

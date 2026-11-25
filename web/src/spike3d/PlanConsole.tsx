@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
-import type { OrchestrationPlan, OrchestrationSubtask, SkillInfo } from '../api'
+import type { OfficeOrchestration, OrchestrationPlan, OrchestrationSubtask, SkillInfo } from '../api'
 import { ExpertSelect } from './ExpertSelect'
 import { cast, type Queue } from './Cast'
 import { Explainer, PlanGraph } from './InstrumentConsole'
 import { agentName } from './labData'
+import { subtaskLabels } from './Meeting'
+import { Hero } from './Panel'
 import { seatOptions } from './seats'
 
 export const EMPTY_PLAN: OrchestrationPlan = {
@@ -11,12 +13,14 @@ export const EMPTY_PLAN: OrchestrationPlan = {
 }
 
 /** Everything that stops a plan from being launched, in words the person can act on. */
-export function planProblems(plan: OrchestrationPlan): string[] {
+export function planProblems(plan: OrchestrationPlan, options?: readonly string[]): string[] {
   const out: string[] = []
   if (!plan.goal.trim()) out.push('Write the goal.')
   if (!plan.subtasks.length) out.push('Add at least one subtask.')
+  if (options && !options.includes(plan.orchestrator)) out.push('Pick who leads the plan.')
   plan.subtasks.forEach((s, i) => {
     if (!s.title.trim()) out.push(`Subtask ${i + 1}: the title is missing.`)
+    if (options && !options.includes(s.agent)) out.push(`Subtask ${i + 1}: ${agentName(s.agent)} is not in this project, pick another agent.`)
     if (!s.task.trim()) out.push(`Subtask ${i + 1}: the instruction the agent receives is missing.`)
   })
   return out
@@ -35,7 +39,10 @@ export function withoutSubtask(subtasks: readonly OrchestrationSubtask[], id: st
   return subtasks.filter(s => s.id !== id).map(s => ({ ...s, depends_on: s.depends_on.filter(d => d !== id) }))
 }
 
-export function PlanConsole({ plan, onPlan, agents, skills = [], blocked, busy, message, onPropose, onLaunch }: {
+export function PlanConsole({ runs = [], onTask, plan, onPlan, agents, skills = [], blocked, busy, message, onPropose, onLaunch }: {
+  /** Plans running now. */
+  runs?: readonly OfficeOrchestration[]
+  onTask?: (id: number) => void
   plan: OrchestrationPlan
   onPlan: (next: OrchestrationPlan) => void
   agents: ReadonlySet<string>
@@ -52,13 +59,30 @@ export function PlanConsole({ plan, onPlan, agents, skills = [], blocked, busy, 
   const options = seatOptions(agents)
   const lead = options.includes(plan.orchestrator) ? plan.orchestrator : options[0] ?? plan.orchestrator
   useEffect(() => { if (lead !== plan.orchestrator) onPlan({ ...plan, orchestrator: lead }) }, [lead, plan.orchestrator])
-  const problems = planProblems(plan)
+  const problems = planProblems(plan, options)
   const edit = (patch: Partial<OrchestrationPlan>) => { setArmed(false); onPlan({ ...plan, ...patch, source: 'edited' }) }
   const editSub = (id: string, patch: Partial<OrchestrationSubtask>) =>
     edit({ subtasks: plan.subtasks.map(s => (s.id === id ? { ...s, ...patch } : s)) })
   const writers = plan.subtasks.filter(s => s.mode === 'isolated').length
   return (
     <div className="spike-plan-editor spike-tech-sheet" data-testid="plan-console">
+      {runs.map(run => {
+        const done = run.subtasks.filter(x => x.state === 'delivered').length
+        return (
+          <section key={run.id} className="lab-run" data-testid="plan-running">
+            <Hero value={done} of={` / ${run.subtasks.length}`} label={run.phase === 'synthesizing' ? 'delivered, writing the synthesis' : 'subtasks delivered'} sub={`led by ${agentName(run.orchestrator)}`} />
+            <ul className="lab-lines">
+              {run.subtasks.map(x => (
+                <li key={x.id} data-bad={x.state === 'failed'}>
+                  <button type="button" className="lab-line-btn" disabled={x.task_id === null} onClick={() => x.task_id !== null && onTask?.(x.task_id)}>
+                    <small style={{ color: cast[x.agent as Queue]?.accent }}>{agentName(x.agent)} · {subtaskLabels[x.state].toLowerCase()}</small><strong>{x.title}</strong>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      })}
       <Explainer
         what="Build a plan and split it across agents."
         takes="A goal and, per subtask, the exact instruction each agent receives."
@@ -103,6 +127,7 @@ export function PlanConsole({ plan, onPlan, agents, skills = [], blocked, busy, 
           )}
           <div className="spike-subtask-meta">
             <select value={sub.agent} onChange={e => editSub(sub.id, { agent: e.target.value })} aria-label={`Agent of subtask ${i + 1}`}>
+              {!options.includes(sub.agent) && <option value={sub.agent}>{agentName(sub.agent)} (not here)</option>}
               {options.map(q => <option key={q} value={q}>{agentName(q)}</option>)}
             </select>
             <select value={sub.mode} onChange={e => editSub(sub.id, { mode: e.target.value as OrchestrationSubtask['mode'] })} aria-label={`Mode of subtask ${i + 1}`}>
@@ -131,7 +156,7 @@ export function PlanConsole({ plan, onPlan, agents, skills = [], blocked, busy, 
           <>
             <button type="button" className="btn-accept" data-testid="plan-launch" disabled={busy || Boolean(blocked) || problems.length > 0} onClick={() => setArmed(true)}>Launch plan…</button>
             <button type="button" data-testid="plan-propose" disabled={busy || Boolean(blocked) || !plan.goal.trim()} onClick={() => { if (plan.subtasks.length && !replace) return setReplace(true); setReplace(false); onPropose() }}>{busy ? 'Thinking…' : replace ? `Replace ${plan.subtasks.length} subtasks` : 'Suggest subtasks'}</button>
-            {(plan.goal || plan.subtasks.length > 0) && <button type="button" onClick={() => edit(EMPTY_PLAN)}>Clear</button>}
+            {(plan.goal || plan.subtasks.length > 0) && <button type="button" onClick={() => { setReplace(false); edit(EMPTY_PLAN) }}>Clear</button>}
           </>
         )}
       </div>

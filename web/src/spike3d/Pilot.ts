@@ -6,13 +6,9 @@ import { addMachineDetail } from './Detail'
 
 const root = '/prueba3d/piloto/'
 /** Baked groups still in the room. The long console, the racks, the video wall, the pipes and the floor corridors gave way to the machines. */
-const groups = ['asientos', 'balcon', 'cristal'] as const
-const replaced = ['Pilot_suelo', 'Pilot_consola', 'Pilot_equipo', 'Pilot_tecnologia']
-const shadowCasters = new Set<(typeof groups)[number]>(['asientos'])
-/** Groups that are machines or furniture: they get panel lines and edge light. */
-const detailed = new Set<(typeof groups)[number]>(['asientos'])
+const groups = ['balcon', 'cristal'] as const
+const replaced = ['Pilot_asientos', 'Pilot_suelo', 'Pilot_consola', 'Pilot_equipo', 'Pilot_tecnologia']
 const labels = {
-  asientos: 'Seats',
   balcon: 'Rest balcony, lamp and plants',
   cristal: 'Vidrio ahumado',
 }
@@ -92,7 +88,6 @@ export async function loadPilot(excluded: ReadonlySet<string>) {
       node.traverse(mesh => {
         if (!(mesh instanceof T.Mesh)) return
         if (id === 'cristal') retireFurniture(mesh)
-        if (shadowCasters.has(id)) mesh.castShadow = true
         if (id === 'cristal' && mesh.material instanceof T.MeshStandardMaterial) {
           mesh.material.color.set('#142230')
           mesh.material.roughness = 0.12
@@ -107,7 +102,6 @@ export async function loadPilot(excluded: ReadonlySet<string>) {
           materials.push(material)
           owned.add(material.map)
           material.toneMapped = false
-          if (detailed.has(id)) details.push(addMachineDetail(material))
         }
         let calls = 0, triangles = 0
         mesh.onBeforeRender = renderer => {
@@ -144,7 +138,7 @@ export async function loadPilot(excluded: ReadonlySet<string>) {
       for (const { id, material, night, day } of swaps) {
         if (phase === 'día') {
           material.map = day ?? night
-          material.color.set(id === 'asientos' ? '#7f8aa0' : '#ffffff')
+          material.color.set('#ffffff')
         } else if (phase === 'amanecer') {
           material.map = day ?? night
           material.color.set(id === 'balcon' ? '#e8c8b2' : '#dec6b8')
@@ -153,7 +147,7 @@ export async function loadPilot(excluded: ReadonlySet<string>) {
           material.color.set(id === 'balcon' ? '#d8b2a6' : '#cab0b8')
         } else {
           material.map = night
-          material.color.set(id === 'asientos' ? '#8f9cb4' : '#ffffff')
+          material.color.set('#ffffff')
         }
       }
     },

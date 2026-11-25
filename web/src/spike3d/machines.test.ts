@@ -19,10 +19,10 @@ describe('calibration', () => {
   it('a returned run breaks away', () => {
     expect(runStage(task({ status: 'pending', state: 'redo', review: 'redo' })).off).toBe(true)
   })
-  it('groups every run of a prompt and needs both sides', () => {
+  it('pairs the runs of a prompt in order: a run with no rival does not count', () => {
     const side = (id: number, s: string, p = 'x') => task({ id, text: `[A/B MATCH · SIDE ${s}] ${p}` })
     const out = trials([side(1, 'A'), side(2, 'A'), side(3, 'B'), side(4, 'A', 'alone'), side(6, 'A', 'y'), side(7, 'B', 'y')])
-    expect(out.map(t => [t.prompt, t.a.length, t.b.length])).toEqual([['y', 1, 1], ['x', 2, 1]])
+    expect(out.map(t => [t.prompt, t.a.length, t.b.length])).toEqual([['y', 1, 1], ['x', 1, 1]])
   })
 })
 
@@ -34,7 +34,7 @@ describe('lock', () => {
   const cycle = (key: string, status: string, at: number) => ({ key, status, at, reason: 'why' })
   const overview = (over: object) => ({ waiting: [], cycles: [], landed: { entries: [] }, ...over }) as unknown as RunOverview
   it('only the last cycle of a change says if it is blocked', () => {
-    const r = lockReading([], new Set(), 0, overview({ cycles: [cycle('k1', 'rejected', 1), cycle('k1', 'landed', 2), cycle('k2', 'rejected', 3)] }))
+    const r = lockReading([], new Set(), 0, overview({ waiting: [{ key: 'k1' }, { key: 'k2' }], cycles: [cycle('k1', 'rejected', 1), cycle('k1', 'landed', 2), cycle('k2', 'rejected', 3)] }))
     expect(r.blocked.map(b => b.key)).toEqual(['k2'])
   })
   it('counts running work by what is really running', () => {

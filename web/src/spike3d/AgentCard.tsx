@@ -1,14 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import type { Agent, SkillInfo, Task } from '../api'
 import { api, toAgent } from './seats'
-import { BRAIN_REGIONS } from './Brain'
 import { cast, poses, type FigureState, type Queue } from './Cast'
 import { agentName, taskTitle, type AgentLink } from './labData'
 import { useKept } from './kept'
 import { ExpertSelect, readOnlyNote } from './ExpertSelect'
 
 /** What you can decide about an agent: its state, what it owes you, what it is doing and what to ask next. */
-export function AgentCard({ queue, state, model, tasks, running, stalled, links, blocked, simulated, skills = [], agents = [], onFocus, onTray, onStalled, onCreated }: {
+export function AgentCard({ queue, state, model, tasks, running, stalled, links, blocked, simulated, skills = [], agents = [], onFocus, onTray, onStalled, onTask, onCreated }: {
   queue: Queue
   state: FigureState
   model: string | null
@@ -23,6 +22,7 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
   onFocus: () => void
   onTray: (id: number | null) => void
   onStalled: () => void
+  onTask?: (id: number) => void
   onCreated: (id: number) => Promise<void>
 }) {
   const member = cast[queue]
@@ -50,7 +50,7 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
     if (!next) return setNext(true)
     setNext(false)
     setBusy(true)
-    const started = await api.runTask(first.id).then(() => true, () => false)
+    const started = await api.runTask(first.id).then(r => r.started !== false, () => false)
     setSaid({ ok: started, text: started ? `${member.name} started task #${first.id}.` : `Task #${first.id} did not start: still queued.` })
     await onCreated(first.id).catch(() => undefined)
     setBusy(false)
@@ -69,7 +69,7 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
     try {
       const out = await api.addTask({ text, queue, research: readOnly, ...(skill ? { skill } : {}) })
       setDraft('')
-      const started = run && await api.runTask(out.id).then(() => true, () => false)
+      const started = run && await api.runTask(out.id).then(r => r.started !== false, () => false)
       setSaid(run
         ? { ok: started, text: started ? `${member.name} started task #${out.id}.` : `Task #${out.id} created, but it did not start: still queued.` }
         : { ok: true, text: `Task #${out.id} is in ${member.name}'s queue. It does not start by itself.` })
@@ -87,7 +87,7 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
         <b aria-hidden="true">{member.name[0]}</b>
         <div>
           <strong>{simulated ? `${poses[state.pose]} (simulated)` : poses[state.pose]}</strong>
-          <small>{BRAIN_REGIONS[queue].region} · {queue === 'person' ? 'you decide' : `${toAgent(queue)} · ${model ?? 'model not read'}`}</small>
+          <small>{queue === 'person' ? 'you decide' : `${toAgent(queue)}${model ? ` · ${model}` : ''}`}</small>
         </div>
       </div>
       <dl className="lab-counts">
@@ -96,7 +96,13 @@ export function AgentCard({ queue, state, model, tasks, running, stalled, links,
         <div><dt>To decide</dt><dd>{review.length}</dd></div>
         <div data-warn={stuck.length > 0}><dt>No response</dt><dd>{stuck.length}</dd></div>
       </dl>
-      {doing.map(t => <p key={t.id} className="lab-digest">#{t.id} · {taskTitle(t.text)}</p>)}
+      {[...doing, ...waiting, ...review].length > 0 && (
+        <ul className="lab-lines" data-testid="agent-tasks">
+          {[...doing.map(t => [t, 'running'] as const), ...waiting.map(t => [t, 'queued'] as const), ...review.map(t => [t, t.state === 'person' ? 'waits for you' : t.state === 'verify' ? 'waits for proof' : 'to decide'] as const)].slice(0, 6).map(([t, what]) => (
+            <li key={t.id}><button type="button" className="lab-line-btn" onClick={() => (what === 'running' || what === 'queued' ? onTask?.(t.id) : onTray(t.id))}><small>#{t.id} · {what}</small><strong>{taskTitle(t.text, 80)}</strong></button></li>
+          ))}
+        </ul>
+      )}
       {(gave.length > 0 || got.length > 0) && (
         <p className="lab-empty">
           {[...gave.map(l => `delegated ${l.count} to ${agentName(l.to)}`), ...got.map(l => `received ${l.count} from ${agentName(l.from)}`)].join(' · ')}

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { cast, queues, type Queue, type Pose } from './Cast'
-import { deskTop, keyboardAt } from './Typing'
+import { deskTop } from './Typing'
 import type { DayPhase } from './Period'
 import { makeEnvironment, makeFinishMaps } from './Finish'
 import type { QualityProfile } from './Quality'
@@ -14,7 +14,6 @@ import {
   balconyNorth,
   balconySeat,
   balconySouth,
-  brainReserve,
   ceiling,
   consoleCenter,
   doorZ,
@@ -24,7 +23,6 @@ import {
   mutationAnchor,
   scopeAnchor,
   northWall,
-  planAnchor,
   westWall,
 } from './LabLayout'
 
@@ -89,10 +87,8 @@ const matte = (color: string) => new T.MeshStandardMaterial({ color, roughness: 
 const slab = matte('#4c5561')
 const structure = matte('#596574')
 const partition = matte('#788491')
-const consoleBody = matte('#596576')
 const consoleTop = matte('#a2abb4')
 const chair = matte('#475464')
-const lit = (color: string) => new T.MeshBasicMaterial({ color })
 const pane = new T.MeshBasicMaterial({
   color: '#a6b7c4', transparent: true, opacity: .13, depthWrite: false, side: T.DoubleSide,
 })
@@ -103,7 +99,6 @@ export interface RoomRig {
   traceArchiveAnchor: T.Vector3
   localRoomAnchor: T.Vector3
   oscilloscopeAnchor: T.Vector3
-  whiteboardAnchor: T.Vector3
   trayAnchor: T.Vector3
   balconyTablePos: T.Vector3
   tvAnchor: { position: T.Vector3; size: [number, number] }
@@ -294,8 +289,8 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
   scene.add(ambient, key, attention, balconyLamp)
   const hero = finished ? new T.SpotLight('#ebd3bb', 37, 8.1, .60, .77, 1.7) : null
   if (hero) {
-    hero.position.set(consoleCenter[0] - .46, 4.54, .95)
-    hero.target.position.set(consoleCenter[0], .59, -.26)
+    hero.position.set(consoleCenter[0], 4.54, consoleCenter[2] + 1.5)
+    hero.target.position.set(consoleCenter[0], .59, consoleCenter[2])
     scene.add(hero, hero.target)
   }
   const lampShadeBulb = new T.Mesh(
@@ -310,8 +305,8 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
     const aoPlane = new T.PlaneGeometry(1, 1)
     const consolePatch = new T.Mesh(aoPlane, material)
     consolePatch.rotation.x = -Math.PI / 2
-    consolePatch.position.set(-.6, .002, -.52)
-    consolePatch.scale.set(6.40, 2.65, 1)
+    consolePatch.position.set(consoleCenter[0], .002, consoleCenter[2])
+    consolePatch.scale.set(7.8, 3.6, 1)
     architecture.add(consolePatch)
     consoleAo.push(consolePatch)
   }
@@ -366,7 +361,7 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
   sunPatches.userData.dynamic = true
   architecture.add(sunPatches)
   // Architectural obsidian & brushed-silver header plaque framing the gothic "caos" emblem
-  const signX = -1.78
+  const signX = -1.5
   const signY = ceiling - .12
   box([2.72, .62, .10], [signX, signY, northWall + .11], frame).castShadow = false
   box([2.78, .024, .12], [signX, signY + .315, northWall + .12], silverCap).castShadow = false
@@ -420,7 +415,6 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
     traceArchiveAnchor: new T.Vector3(...archiveAnchor),
     localRoomAnchor: new T.Vector3(...localAnchor),
     oscilloscopeAnchor: new T.Vector3(...scopeAnchor),
-    whiteboardAnchor: new T.Vector3(...planAnchor),
     trayAnchor: new T.Vector3(DIRECTOR_DESK_POS[0] + .62, deskTop, DIRECTOR_DESK_POS[2] - .17),
     balconyTablePos: new T.Vector3(11.95, .44, -.58),
     tvAnchor: { position: new T.Vector3(1.88, 3.58, northWall + .28), size: [3.28, 1.52] },
@@ -551,51 +545,9 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
   }
 }
 
-export const planningCenter = new T.Vector3(...consoleCenter)
-
-export function addFurniture(props: T.Group, glow: T.Texture, finished: boolean, reserveVolume: boolean, pilot = false): Record<Queue, Display> {
+export function addFurniture(props: T.Group, glow: T.Texture, finished: boolean, pilot = false): Record<Queue, Display> {
   const box = addBox.bind(null, props)
   const topMaterial = finished ? new T.MeshStandardMaterial({ color: '#444f60', roughness: .35, metalness: .58 }) : consoleTop
-  if (!pilot) {
-    const bodyMaterial = finished ? new T.MeshStandardMaterial({ color: '#232832', roughness: .49, metalness: .55 }) : consoleBody
-    const edgeMaterial = finished ? lit('#718897') : structure
-    const x = consoleCenter[0], z = consoleCenter[2]
-    box([5.75, .142, 1.56], [x, deskTop - .071, z], topMaterial)
-    box([5.18, .47, .96], [x, .30, z], bodyMaterial)
-    box([5.42, .09, 1.12], [x, .049, z], structure)
-    // One console with a joined command head. Keep all desk and typing coordinates.
-    box([1.85, .142, .94], [-4.38, deskTop - .071, .88], topMaterial)
-    box([1.65, .49, .72], [-4.38, .31, .88], bodyMaterial)
-    box([1.52, .142, .69], [-3.72, deskTop - .071, .25], topMaterial)
-    box([1.19, .49, .47], [-3.74, .31, .25], bodyMaterial)
-    box([1.19, consoleCenter[1] - deskTop, .59],
-      [x, (consoleCenter[1] + deskTop) / 2, z], finished ? bodyMaterial : partition)
-    if (reserveVolume) {
-      const reserve = new T.Mesh(new T.BoxGeometry(.95, .72, .43), new T.MeshBasicMaterial({
-        color: '#d3e0ed', transparent: true, opacity: .28, depthWrite: false,
-      }))
-      reserve.position.set(...brainReserve)
-      props.add(reserve)
-    }
-    if (finished) {
-      const rim = new T.Mesh(new RoundedBoxGeometry(5.76,.095,1.59,2,.048), topMaterial)
-      rim.position.set(x,deskTop-.041,z)
-      rim.receiveShadow = true
-      props.add(rim)
-      box([5.52,.022,.015],[x,deskTop-.046,z+.79],edgeMaterial).castShadow=false
-      box([5.52,.022,.015],[x,deskTop-.046,z-.79],edgeMaterial).castShadow=false
-      box([1.16,.020,.018],[x,.936,z+.30],edgeMaterial).castShadow=false
-      const lens = new T.Mesh(new T.CircleGeometry(.214,24), new T.MeshBasicMaterial({color:'#314a63'}))
-      lens.rotation.x = -Math.PI/2
-      lens.position.set(x,.951,z)
-      props.add(lens)
-      const emitter = new T.Mesh(new T.RingGeometry(.137,.147,24),lit('#8cd6ed'))
-      emitter.position.copy(lens.position).add(new T.Vector3(0,.002,0))
-      emitter.rotation.x = lens.rotation.x
-      props.add(emitter)
-    }
-  }
-
   // Only create procedural fallback balcony/lounge furniture when the baked CC0 Pilot_balcon is not loaded
   if (!pilot) {
     const cushions = finished ? new T.MeshStandardMaterial({ color: '#2b353e', roughness: .88 }) : chair
@@ -631,20 +583,8 @@ export function addFurniture(props: T.Group, glow: T.Texture, finished: boolean,
   for (const [idx, queue] of queues.entries()) {
     const { desk: [px, pz], side, accent } = cast[queue]
     const director = queue === 'person'
-    if (!pilot) {
-      const cz = pz + side * (director ? .66 : .975)
-      box([.54, .092, .53], [px, .395, cz], chair)
-      box([.076, .342, .092], [px, .184, cz], chair)
-      box([.49, .47, .073], [px, .657, cz + side * .23], chair)
-    }
     const mx = px + (side === -1 ? -.28 : .23)
     const mz = pz + side * (director ? -.20 : .22)
-    if (!pilot) {
-      box([.055, .13, .036], [mx, deskTop + .061, mz], chair).castShadow = false
-      box([.45, .272, .043], [mx, deskTop + .196, mz], chair).castShadow = false
-      const [kx, , kz] = keyboardAt(queue)
-      box([.38, .026, .15], [kx, deskTop + .013, kz], chair).castShadow = false
-    }
     const panel = new T.MeshStandardMaterial({ color: '#252d37', emissive: '#a9c0d7', emissiveIntensity: 0 })
     const screenPos = new T.Vector3(mx, deskTop + .196, mz + side * .026)
     box([.415, .232, .011], screenPos.toArray(), panel).castShadow = false

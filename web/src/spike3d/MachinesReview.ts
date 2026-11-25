@@ -46,9 +46,9 @@ export function createWallRibbon(parent: T.Group, center: readonly [number, numb
   const back = kit.add(mergeBakedGeometries([band(1.68, H + .16, R + .03)]), kit.own.keep(new T.MeshStandardMaterial({ color: '#10141C', roughness: .5, metalness: .3, side: T.DoubleSide })))
   back.castShadow = true
   kit.light([
-    lit(bent(R - .004, ARC + .05, .022, 64), '#EBD3BB', [0, 1.68 + H / 2 + .045, 0]),
+    lit(bent(R - .004, ARC + .05, .022, 64), '#5CE1E6', [0, 1.68 + H / 2 + .045, 0]),
     lit(bent(R - .004, ARC + .05, .022, 64), '#5CE1E6', [0, 1.68 - H / 2 - .045, 0]),
-    lit(bent(R - .21, ARC + .06, .012, 64), '#EBD3BB', [0, .085, 0]),
+    lit(bent(R - .21, ARC + .06, .012, 64), '#5CE1E6', [0, .105, 0]),
   ])
   const W_PX = 2048
   const H_PX = Math.round(W_PX * H / (R * ARC))

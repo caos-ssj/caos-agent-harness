@@ -1,7 +1,8 @@
 import * as T from 'three'
 import type { ActivityEvent, OfficeLab, Task } from '../api'
 import { CHANNELS, CHANNEL_COLOR, EVENT_LABEL, agentName, channelOf, taskTitle } from './labData'
-import { eyebrow, BLUE, CYAN, MINT, NEEDS, RED, SANS, VIOLET, code, livingKit, noise, reseed, ringShape, sans } from './Living'
+import { eyebrow, BLUE, CYAN, MINT, NEEDS, RED, SANS, VIOLET, code, livingKit, noise, plate, reseed, ringShape, sans } from './Living'
+import { TOOL } from './names'
 import { lit, mono, part, type MachineMaterials } from './Machines'
 import { mergeBakedGeometries, mergeColoredParts } from './Batch'
 import { deskTop } from './Typing'
@@ -25,7 +26,7 @@ export function createOffice(parent: T.Group, desk: readonly [number, number, nu
     { size: [.10, deskTop - .06, .22], at: [-.66, (deskTop - .06) / 2 + .05, -.36] }, { size: [.10, deskTop - .06, .22], at: [.66, (deskTop - .06) / 2 + .05, -.36] },
   ], shared.obsidianMat).layers.enable(1)
   const seam = kit.shine(mergeBakedGeometries([
-    part(new T.BoxGeometry(4.3, .008, .012), [0, .056, 1.18]), part(new T.BoxGeometry(4.3, .008, .012), [0, .056, -2.68]),
+    part(new T.BoxGeometry(4.3, .008, .012), [0, .056, 1.18]), part(new T.BoxGeometry(4.3, .008, .012), [0, .056, -2.68]), part(new T.BoxGeometry(.012, .008, 3.86), [-2.15, .056, -.75]), part(new T.BoxGeometry(.012, .008, 3.86), [2.15, .056, -.75]),
     part(new T.BoxGeometry(1.46, .008, .010), [0, deskTop + .002, -.54]),
   ]), kit.own.keep(new T.MeshBasicMaterial({ color: CYAN, toneMapped: false })), 1)
   const CORE = [0, 1.62, -1.75] as const
@@ -86,12 +87,13 @@ export function createOffice(parent: T.Group, desk: readonly [number, number, nu
   }))
   const glass = kit.own.keep(new T.ShaderMaterial({
     uniforms: { clock: kit.clock, map: { value: map } }, transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, toneMapped: false,
-    vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-    fragmentShader: `uniform sampler2D map; varying vec2 vUv; void main() { vec4 c = texture2D(map, vUv); if (c.a < .01) discard; gl_FragColor = c;
+    vertexShader: `varying vec2 vUv; varying float vD; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying float vD; void main() { vec4 c = texture2D(map, vUv); c.a *= smoothstep(1.2, 2.2, vD); if (c.a < .01) discard; gl_FragColor = c;
             #include <colorspace_fragment>
     }`,
   }))
   kit.shine(panes, glass, 8)
+  const title = kit.labels([{ at: [0, 3.18, -1.9], width: 1.2, ratio: .36, min: .050 }], 768)
   const hitMesh = kit.hit('caos-delivery-tray-hit', [3.4, 2.2, 1.4], [0, 1.6, -1.6])
   const dummy = new T.Object3D()
   const tint = new T.Color()
@@ -152,9 +154,16 @@ export function createOffice(parent: T.Group, desk: readonly [number, number, nu
       voxels.instanceColor!.needsUpdate = true
 
       const row = top ? input.lab?.trust?.find(r => r.agent === (top.agent ?? top.queue) && r.skill === (top.skill ?? '')) ?? null : null
-      const sig = JSON.stringify([n, input.needsYou, input.inbox.slice(0, 5).map(x => [x.id, x.state, x.agent, x.skill]), top?.id, row, input.running, input.queued, input.plan, added, removed])
+      const sig = JSON.stringify([n, input.needsYou, input.inbox.slice(0, 5).map(x => [x.id, x.state, x.queue, x.agent, x.skill, x.text]), top?.id, top?.criteria, row, input.running, input.queued, input.plan, added, removed])
       if (sig === signature) return
       signature = sig
+      title.set(0, `${n}|${input.needsYou === null}`, (c, w, h) => {
+        plate(c, w, h, n ? NEEDS : CYAN, .86)
+        eyebrow(c, TOOL.tray.name.toUpperCase(), w / 2, 78, n ? NEEDS : CYAN, 38)
+        c.fillStyle = '#F2F8FF'
+        c.font = sans(600, 82)
+        c.fillText(input.needsYou === null && !input.inbox.length ? '—' : n ? `${n} wait for you` : 'Nothing to decide', w / 2, 180, w - 40)
+      })
       pane(0, n ? NEEDS : CYAN, (w) => {
         say(input.needsYou === null && !input.inbox.length ? '—' : String(n), 56, 220, sans(600, 210), n ? NEEDS : '#F2F8FF')
         ctx.font = sans(600, 210)
@@ -217,20 +226,21 @@ export function createOffice(parent: T.Group, desk: readonly [number, number, nu
 // --- Memory: a ribbon of slates ----------------------------------------------------------
 
 const SLATES = 72
-const REVIEW: Record<string, string> = { ok: MINT, redo: RED, verify: BLUE }
+const REVIEW: Record<string, string> = { ok: MINT, redo: RED, verify: BLUE, superseded: '#5E7890' }
 
 /** One slate per delivery kept, newest first, flowing along a bent wall. Colour = what was decided about it. */
 export function createMemory(parent: T.Group, anchor: T.Vector3, shared: MachineMaterials) {
-  const kit = livingKit(parent, 'caos-trace-archive', [anchor.x, 0, anchor.z - .2], .40)
-  kit.body([{ size: [3.0, .06, .5], at: [0, .08, 0] }, { size: [2.4, .10, .24], at: [0, .16, 0] }], shared.obsidianMat)
-  kit.edges([{ geometry: new T.BoxGeometry(2.9, .008, .010), color: VIOLET, at: [0, .114, .24] }])
+  const kit = livingKit(parent, 'caos-trace-archive', [anchor.x, 0, anchor.z])
+  kit.plinth(3.4, 1.6, shared.obsidianMat)
+  // Three steps, so the oldest row is read over the newest
+  kit.body([0, 1, 2].map(i => ({ size: [3.0, .06 + i * .34, .10] as [number, number, number], at: [0, .05 + (.06 + i * .34) / 2, .34 - i * .40] as [number, number, number], radius: .02 })), shared.obsidianMat)
   const material = kit.light({}, `
     varying vec2 vUv; varying vec3 vC; void main() { vUv = uv; vC = instanceColor; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }`, `
     varying vec2 vUv; varying vec3 vC;
     void main() { vec2 d = min(vUv, 1. - vUv); float e = 1. - smoothstep(.02, .06, min(d.x, d.y)); float rows = step(.5, fract(vUv.y * 9.)) * step(.14, vUv.x) * step(vUv.x, .80) * step(.16, vUv.y) * step(vUv.y, .84);
       gl_FragColor = vec4(vC * (.10 + .95 * e + .22 * rows), 1.); }`)
   const slates = kit.instances(new T.PlaneGeometry(.24, .34), material, SLATES)
-  const label = kit.labels([{ at: [0, 2.42, 0], width: 1.1, ratio: .44, min: .058 }], 704)
+  const label = kit.labels([{ at: [0, 1.80, -.5], width: 1.1, ratio: .44, min: .058 }], 704)
   const hitMesh = kit.hit('caos-archive-hit', [3.2, 2.4, 1.2], [0, 1.2, 0])
   const dummy = new T.Object3D()
   const tint = new T.Color()
@@ -239,7 +249,7 @@ export function createMemory(parent: T.Group, anchor: T.Vector3, shared: Machine
   return {
     hitMesh,
     update(tasks: readonly Task[], traceCount: number | null, readerPresent: boolean, elapsed: number, reducedMotion: boolean) {
-      const kept = traceCount === null ? [] : tasks.filter(x => x.delivered).sort((a, b) => b.id - a.id)
+      const kept = traceCount === null ? [] : tasks.filter(x => x.delivered && x.state !== 'discarded').sort((a, b) => b.id - a.id)
       const sig = `${traceCount}|${readerPresent}|${kept.map(x => `${x.id}${x.review ?? ''}`).join()}`
       if (sig !== signature) {
         signature = sig
@@ -248,11 +258,11 @@ export function createMemory(parent: T.Group, anchor: T.Vector3, shared: Machine
         slates.visible = count > 0
         for (let i = 0; i < count; i++) slates.setColorAt(i, tint.set(REVIEW[kept[i].review ?? ''] ?? VIOLET).multiplyScalar(i === 0 ? 1.6 : 1.05))
         slates.instanceColor!.needsUpdate = true
-        const open = kept.filter(x => !x.review).length, ok = kept.filter(x => x.review === 'ok').length
+        const open = kept.filter(x => x.state === 'to_review' || x.state === 'verify').length, ok = kept.filter(x => x.review === 'ok').length
         label.set(0, sig, (c, w, h) => {
           c.fillStyle = 'rgba(6, 11, 18, .78)'
           c.beginPath(); c.roundRect(4, 4, w - 8, h - 8, 16); c.fill()
-          eyebrow(c, 'MEMORY', w / 2, 70, VIOLET, 40)
+          eyebrow(c, TOOL.archivo.name.toUpperCase(), w / 2, 70, VIOLET, 40)
           c.fillStyle = '#F2F8FF'
           c.font = sans(600, 92)
           c.fillText(traceCount === null ? '—' : `${traceCount} kept`, w / 2, 168, w - 40)
@@ -266,8 +276,8 @@ export function createMemory(parent: T.Group, anchor: T.Vector3, shared: Machine
         const rowN = i % 3, col = Math.floor(i / 3), cols = Math.max(1, Math.ceil(count / 3))
         const u = cols === 1 ? 0 : col / (cols - 1) - .5
         const wave = Math.sin(t * .6 + col * .5 + rowN) * .03
-        dummy.position.set(u * Math.min(2.8, cols * .30), .58 + rowN * .52, Math.sin(u * 5.2) * .32 + wave + (i === 0 && readerPresent ? .35 : 0))
-        dummy.rotation.set(0, -Math.cos(u * 5.2) * .35, 0)
+        dummy.position.set(u * Math.min(2.8, cols * .30), .34 + rowN * .34 + wave * .4 + (i === 0 && readerPresent ? .30 : 0), .42 - rowN * .40)
+        dummy.rotation.set(-.42, 0, 0)
         dummy.scale.setScalar(i === 0 ? 1.12 : 1)
         dummy.updateMatrix()
         slates.setMatrixAt(i, dummy.matrix)
@@ -286,14 +296,14 @@ interface LocalState { name: string; online: boolean; working: number; pending: 
 
 /** One die per local model. Plates rise from it: bright ones run, dim ones wait. An empty socket stays empty. */
 export function createDies(parent: T.Group, anchor: T.Vector3, shared: MachineMaterials) {
-  const kit = livingKit(parent, 'caos-local-room', anchor.toArray(), .30)
+  const kit = livingKit(parent, 'caos-local-room', anchor.toArray())
   kit.body([
-    { size: [3.2, .08, 1.5], at: [0, .06, 0], radius: .03 },
-    ...[-1, 0, 1].map(i => ({ size: [.74, .10, .74] as [number, number, number], at: [i * 1.0, .15, -.10] as [number, number, number], radius: .03 })),
+    ...[-1, 0, 1].map(i => ({ size: [.74, .14, .74] as [number, number, number], at: [i * 1.0, .12, -.10] as [number, number, number], radius: .03 })),
   ], shared.obsidianMat)
-  const traces = [-1, 0, 1].flatMap(i => Array.from({ length: 7 }, (_, k) => lit(new T.BoxGeometry(.016, .006, .34 + (k % 3) * .05), '#2E6F8C', [i * 1.0 - .27 + k * .09, .104, .50])))
+  kit.plinth(3.4, 1.6, shared.obsidianMat)
+  const traces = [-1, 0, 1].flatMap(i => Array.from({ length: 7 }, (_, k) => lit(new T.BoxGeometry(.016, .006, .34 + (k % 3) * .05), '#2E6F8C', [i * 1.0 - .27 + k * .09, .058, .50])))
   kit.add(mergeColoredParts(traces), kit.own.keep(new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false })))
-  kit.edges([-1, 0, 1].flatMap(i => [[0, .37], [0, -.37]].map(([dx, dz]) => ({ geometry: new T.BoxGeometry(.74, .008, .010), color: VIOLET, at: [i * 1.0 + dx, .204, -.10 + dz] as [number, number, number] }))), .8)
+  kit.edges([-1, 0, 1].flatMap(i => [[0, .37], [0, -.37]].map(([dx, dz]) => ({ geometry: new T.BoxGeometry(.74, .008, .010), color: CYAN, at: [i * 1.0 + dx, .192, -.10 + dz] as [number, number, number] }))), .8)
   const plates = kit.instances(new T.BoxGeometry(.50, .030, .50), new T.MeshBasicMaterial({ toneMapped: false, transparent: true, opacity: .88 }), DIES * PLATES)
   const labels = kit.labels([-1, 0, 1].map(i => ({ at: [i * 1.0, .30, .72] as [number, number, number], width: .80, ratio: .44, min: .036 })), 448)
   const hitMesh = kit.hit('caos-local-room-hit', [3.4, 1.8, 1.8], [0, .9, 0])
@@ -331,7 +341,7 @@ export function createDies(parent: T.Group, anchor: T.Vector3, shared: MachineMa
           c.fillStyle = needs ? NEEDS : '#B4C8DA'
           c.font = sans(500, 38)
           c.fillText(line, w / 2, 148, w - 30)
-          if (i === 0) eyebrow(c, 'LOCAL MODELS', w / 2, 44, VIOLET, 24)
+          if (i === 0) eyebrow(c, TOOL.local.name.toUpperCase(), w / 2, 44, VIOLET, 24)
           if (st?.simulated || (sim && !st)) { c.fillStyle = hue; c.font = mono(600, 26); c.fillText('SIMULATED', w / 2, 184) }
         } : null)
       }
@@ -353,9 +363,7 @@ export function drawTimeline(c: CanvasRenderingContext2D, W: number, H: number, 
   const x0 = 330, x1 = W - 70, y0 = 120, step = (H - 260) / CHANNELS.length
   c.fillStyle = '#F2F8FF'
   c.font = sans(600, 46)
-  c.fillText('What happened', 44, 70)
-  c.textAlign = 'center'
-  eyebrow(c, 'TIMELINE', W / 2, 64, CYAN, 30)
+  c.fillText(TOOL['muro-curvo'].name, 44, 70)
   c.textAlign = 'right'
   c.fillStyle = '#9DB8CF'
   c.font = sans(500, 36)

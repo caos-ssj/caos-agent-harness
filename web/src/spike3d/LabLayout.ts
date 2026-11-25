@@ -10,26 +10,27 @@ export const balconyNorth = -3.6
 export const balconySouth = 3.8
 export const doorZ = -1.18
 
-// Zone 2 · Center (Research & Core Console)
-export const consoleCenter: Position = [-0.45, 0.95, -0.55]
-export const brainReserve: Position = [-0.45, 1.85, -0.55]
-export const ANALYSIS_TABLE_POS: Position = [-5.60, 0, -1.10]
-export const archiveAnchor: Position = [-9.0, 0, -4.9]
+// One grid for the whole office: three columns (Test, Run, Review) by three rows, every piece square to the walls.
+export const COLUMN = { test: -8.6, run: -1.5, review: 5.6 } as const
+export const ROW = { back: -4.8, middle: -.55, front: 4.2 } as const
 
-// Zone 3 · West/North Wing (Experimentation, Compute & Validation)
-export const COMPUTE_CORE_POS: Position = [-1.10, 0, -4.75]
-export const localAnchor: Position = [-9.20, 0, .55]
-// In the open floor of the test wing, turned to the overview: nothing stands between it and the camera
-export const scopeAnchor: Position = [-3.85, 0, 3.80]
-export const scopeYaw = .22
-export const mutationAnchor: Position = [-9.7, 0, 4.25]
+// Run · the table of the agents and the globe, the lock behind it, the local models in front
+export const consoleCenter: Position = [COLUMN.run, .95, ROW.middle]
+export const brainReserve: Position = [COLUMN.run, 1.92, ROW.middle]
+export const COMPUTE_CORE_POS: Position = [COLUMN.run, 0, ROW.back - .2]
+export const localAnchor: Position = [COLUMN.run, 0, ROW.front + .1]
 
-// Zone 1 · East Wing (Orchestration, Direction & Meeting)
-export const DATA_WALL_POS: Position = [5.35, 0, -2.55]
-export const MEETING_POS: Position = [7.05, 0, .95]
-export const DIRECTOR_DESK_POS: Position = [3.65, 0, 2.75]
-// The plan tree stands where the meeting table was: people gather around it
-export const planAnchor: Position = [7.05, 0, .95]
+// Test · integrity behind, calibration beside the table, trust in front
+export const mutationAnchor: Position = [COLUMN.test, 0, ROW.back]
+export const ANALYSIS_TABLE_POS: Position = [COLUMN.test, 0, ROW.middle]
+export const scopeAnchor: Position = [COLUMN.test, 0, ROW.front - .1]
+
+// Review · the timeline behind, your office beside the table, memory in front
+export const DATA_WALL_POS: Position = [COLUMN.review, 0, ROW.back + 1.1]
+export const DIRECTOR_DESK_POS: Position = [COLUMN.review, 0, .75]
+export const archiveAnchor: Position = [COLUMN.review, 0, ROW.front + .35]
+// Two people hand something over in the aisle in front of the table
+export const MEETING_POS: Position = [COLUMN.run, 0, 2.35]
 
 // Zone 4 · Exterior Balcony (Rest & Decompression)
 export const balconySeat: Position = [11.35, 0, -1.32]

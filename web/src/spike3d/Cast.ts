@@ -18,7 +18,7 @@ export const cast = {
     hairColor: '#231f27',
     skin: '#d2a288',
     base: 'adulta',
-    desk: [-2.35, -.55],
+    desk: [-3.8, -.9],
     side: -1,
     glasses: true,
   },
@@ -34,7 +34,7 @@ export const cast = {
     hairColor: '#623b35',
     skin: '#c48c70',
     base: 'adulta',
-    desk: [-2.35, -.55],
+    desk: [-3.8, -.2],
     side: 1,
   },
   pickle: {
@@ -49,7 +49,7 @@ export const cast = {
     hairColor: '#3c2c2a',
     skin: '#a16b52',
     base: 'adulta',
-    desk: [-.47, -.55],
+    desk: [-1.5, -.9],
     side: -1,
   },
   agy: {
@@ -64,7 +64,7 @@ export const cast = {
     hairColor: '#4c3430',
     skin: '#d7a58a',
     base: 'adulto',
-    desk: [-.47, -.55],
+    desk: [-1.5, -.2],
     side: 1,
   },
   haiku: {
@@ -79,7 +79,7 @@ export const cast = {
     hairColor: '#453242',
     skin: '#bf896c',
     base: 'adulto',
-    desk: [1.41, -.55],
+    desk: [.8, -.9],
     side: -1,
   },
   codex: {
@@ -94,7 +94,7 @@ export const cast = {
     hairColor: '#2d292a',
     skin: '#a97860',
     base: 'adulto',
-    desk: [1.41, -.55],
+    desk: [.8, -.2],
     side: 1,
   },
   person: {
@@ -109,7 +109,7 @@ export const cast = {
     hairColor: '#777981',
     skin: '#ba8e76',
     base: 'adulto',
-    desk: [3.65, 2.75],
+    desk: [5.6, .75],
     side: 1,
   },
 } as const

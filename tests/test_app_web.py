@@ -1,6 +1,7 @@
 import json
 import subprocess
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -343,6 +344,41 @@ def test_run_now_sends_one_task_and_leaves_the_rest_pending(project, http):
     assert code == 409 and "busy" in out["error"] and api.task(a)["state"] == "pending"
     project._busy.clear()
     assert http(f"/api/task/{a}/run", {}, h) == (202, {"started": True, "id": a})
+
+
+def wait_until(check, seconds=10):
+    end = time.time() + seconds
+    while time.time() < end:
+        if check():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_run_tasks_runs_every_one_in_turn_and_nothing_else(project, http):
+    api = Api(project)
+    mine = [api.add({"text": f"run {i}", "queue": "upper"})["id"] for i in range(3)] + [api.add({"text": "other", "queue": "echo"})["id"]]
+    left = api.add({"text": "not asked", "queue": "upper"})["id"]
+    who = api.add({"text": "for a person", "queue": "person"})["id"]
+    assert api.run_tasks({"ids": mine}, wait=True) == {"accepted": mine}
+    assert [api.task(i)["state"] for i in mine] == ["to_review"] * 4 and api.task(left)["state"] == "pending" and api.state()["running_tasks"] == []
+    h = {"X-Harness": "1"}
+    assert http("/api/tasks/run", {"ids": [left]})[0] == 403                                     # the same guard as every write
+    for bad in ({}, {"ids": []}, {"ids": ["1"]}, {"ids": [True]}, {"ids": list(range(21))}, {"ids": [left, who]}, {"ids": [mine[0]]}):
+        assert http("/api/tasks/run", bad, h)[0] == 409, bad
+    assert http("/api/tasks/run", {"ids": [999]}, h)[0] == 404
+    assert api.task(left)["state"] == "pending"                                                  # one bad number and nothing starts
+
+
+def test_run_tasks_waits_for_its_agent_to_be_free(project):
+    api = Api(project)
+    a = api.add({"text": "wait", "queue": "upper"})["id"]
+    project._busy.add("upper")
+    api.run_tasks({"ids": [a]})
+    time.sleep(0.5)
+    assert api.task(a)["state"] == "pending"
+    project._busy.discard("upper")
+    assert wait_until(lambda: api.task(a)["state"] == "to_review")
 
 
 def test_reorder_endpoint_keeps_a_task_inside_its_queue(project, http):

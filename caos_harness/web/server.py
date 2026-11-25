@@ -1698,6 +1698,47 @@ class Api:
             th.join()
         return {"started": True, "id": tid}
 
+    def run_tasks(self, body: dict, wait: bool = False) -> dict:
+        """Runs these pending tasks and nothing else. Different agents work at the same time; the tasks of one agent go one after the
+        other, so five runs of the same agent are asked for once and not five times by hand."""
+        raw = body.get("ids")
+        if not isinstance(raw, list) or not raw or len(raw) > 20 or not all(isinstance(i, int) and not isinstance(i, bool) for i in raw):
+            raise app.ConfigError("ids must be a list of 1 to 20 task numbers")
+        lanes: dict[str, list[int]] = {}
+        for tid in dict.fromkeys(raw):
+            r = self.p.board.get(tid)
+            if not r:
+                raise NotFound(f"no task {tid}")
+            if r["status"] != "pending" or r["queue"] == app.PERSON or r["queue"] not in self.p.agents:
+                raise app.ConfigError(f"task {tid} cannot be run: it is not pending for an agent of this project")
+            lanes.setdefault(r["queue"], []).append(tid)
+
+        def lane(ids: list[int]) -> None:
+            for tid in ids:
+                # A person may have run or discarded it meanwhile, and `run now` refuses while its agent is busy: wait for the agent, not for the person
+                while True:
+                    r = self.p.board.get(tid)
+                    if not r or r["status"] != "pending" or tid in self.running_tasks:
+                        break
+                    with self.p._mu:
+                        busy = r["queue"] in self.p._busy
+                    if not busy:
+                        try:
+                            self.run_task(tid, wait=True)
+                        except app.ConfigError:   # another caller got the agent first: try again when it is free
+                            time.sleep(0.2)
+                            continue
+                        break
+                    time.sleep(0.2)
+
+        threads = [threading.Thread(target=lane, args=(ids,), daemon=True) for ids in lanes.values()]
+        for th in threads:
+            th.start()
+        if wait:
+            for th in threads:
+                th.join()
+        return {"accepted": [i for ids in lanes.values() for i in ids]}
+
     def discard(self, tid: int) -> dict:
         if not self.p.board.discard(tid):
             raise app.ConfigError("only a pending task can be discarded")
@@ -2084,6 +2125,8 @@ def make_handler(api: Api, token: str | None = None, desktop_mode: bool = False)
                     return self.send_json(200, api.skill_save(body))
                 if path == "/api/landed/undo":
                     return self.send_json(200, api.landed_undo(body))
+                if path == "/api/tasks/run":
+                    return self.send_json(202, api.run_tasks(body))
                 if path == "/api/cycle/run":
                     return self.send_json(200, api.cycle_run(body))
                 if path == "/api/skills/propose":

@@ -515,7 +515,7 @@ def test_office_orchestration_tracks_active_runs_and_minimizes_subtask_data(live
             ("opencode", "part 1"), ("agy", "part 2"),
         ]
         for subtask in run["subtasks"]:
-            assert set(subtask) == {"id", "agent", "title", "state", "task_id"}
+            assert set(subtask) == {"id", "agent", "title", "state", "task_id", "depends_on", "mode"}   # still no prompt, no output and no path
             assert subtask["state"] in {"queued", "running"}
             assert type(subtask["task_id"]) is int
     finally:

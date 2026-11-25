@@ -9,12 +9,12 @@ import {
   balconyLampPos,
   balconyNorth,
   balconySouth,
+  consoleCenter,
   eastWall,
   frontCut,
   localAnchor,
   mutationAnchor,
   northWall,
-  planAnchor,
   scopeAnchor,
   westWall,
 } from './LabLayout'
@@ -41,20 +41,20 @@ export interface SpotPose {
 
 /** Verified unobstructed standing spots facing each of the 8 laboratory stations. */
 export const MACHINE_SPOTS: Record<MachineSpotId, SpotPose> = {
-  mutation: { position: [-8.15, 0, 5.40], yaw: -2.216 },
-  local_room: { position: [-8.60, 0, 2.05], yaw: -2.75 },
-  oscilloscope: { position: [-3.10, 0, 5.15], yaw: 2.75 },
-  archive: { position: [-8.70, 0, -3.80], yaw: 3.0 },
-  reactor: { position: [-2.70, 0, -2.85], yaw: 2.8 },
-  ab_table: { position: [-5.60, 0, .05], yaw: 3.14 },
-  wall: { position: [3.40, 0, -2.10], yaw: 2.46 },
-  plan_board: { position: [5.70, 0, 2.30], yaw: 2.36 },
+  mutation: { position: [mutationAnchor[0] + .4, 0, mutationAnchor[2] + 1.95], yaw: Math.PI },
+  local_room: { position: [localAnchor[0] + 1.0, 0, localAnchor[2] - 1.45], yaw: 0 },
+  oscilloscope: { position: [scopeAnchor[0] + .9, 0, scopeAnchor[2] - 1.30], yaw: 0 },
+  archive: { position: [archiveAnchor[0] - .6, 0, archiveAnchor[2] - 1.35], yaw: 0 },
+  reactor: { position: [COMPUTE_CORE_POS[0] - 2.2, 0, COMPUTE_CORE_POS[2] + 1.65], yaw: Math.PI },
+  ab_table: { position: [ANALYSIS_TABLE_POS[0], 0, ANALYSIS_TABLE_POS[2] + 1.30], yaw: Math.PI },
+  wall: { position: [DATA_WALL_POS[0] - 1.1, 0, DATA_WALL_POS[2] - .15], yaw: Math.PI },
+  plan_board: { position: [consoleCenter[0] - 4.25, 0, consoleCenter[2]], yaw: Math.PI / 2 },
 }
 
-/** Open conversation pair near the meeting area (clear of desks, chairs, and the balcony door path). */
+/** Open conversation pair in the aisle between the Test and Run columns. */
 export const CHAT_PAIR_SPOTS: readonly [SpotPose, SpotPose] = [
-  { position: [.35, 0, 2.05], yaw: Math.PI / 2 },
-  { position: [1.30, 0, 2.05], yaw: -Math.PI / 2 },
+  { position: [-6.35, 0, 2.30], yaw: Math.PI / 2 },
+  { position: [-5.45, 0, 2.30], yaw: -Math.PI / 2 },
 ]
 
 interface BoxObstacle {
@@ -91,23 +91,21 @@ const circle = (x: number, z: number, r: number, pad = 0.22): CircleObstacle => 
 
 /** Individual obstacle footprints (never merged GLTF group AABBs). */
 export const OBSTACLES: readonly Obstacle[] = [
-  // Zone 3 · West/North equipment
-  circle(mutationAnchor[0], mutationAnchor[2], 1.35, 0.12),
-  box(localAnchor[0] - 1.70, localAnchor[0] + 1.70, localAnchor[2] - 1.10, localAnchor[2] + 1.10, 0.12),
-  box(scopeAnchor[0] - 2.30, scopeAnchor[0] + 2.30, scopeAnchor[2] - 0.80, scopeAnchor[2] + 0.80, 0.12),
-  box(archiveAnchor[0] - 1.50, archiveAnchor[0] + 1.50, archiveAnchor[2] - 0.80, archiveAnchor[2] + 0.50, 0.12),
-  box(COMPUTE_CORE_POS[0] - 3.90, COMPUTE_CORE_POS[0] + 4.30, COMPUTE_CORE_POS[2] - 1.10, COMPUTE_CORE_POS[2] + 1.10, 0.10),
-  box(COMPUTE_CORE_POS[0] - 0.70, COMPUTE_CORE_POS[0] + 1.20, COMPUTE_CORE_POS[2] + 0.70, COMPUTE_CORE_POS[2] + 1.60, 0.06),
-  box(ANALYSIS_TABLE_POS[0] - 1.45, ANALYSIS_TABLE_POS[0] + 1.45, ANALYSIS_TABLE_POS[2] - 0.75, ANALYSIS_TABLE_POS[2] + 0.75, 0.10),
+  // Test
+  circle(mutationAnchor[0], mutationAnchor[2], 1.45, 0.12),
+  box(ANALYSIS_TABLE_POS[0] - 1.60, ANALYSIS_TABLE_POS[0] + 1.60, ANALYSIS_TABLE_POS[2] - 0.80, ANALYSIS_TABLE_POS[2] + 0.80, 0.10),
+  box(scopeAnchor[0] - 2.35, scopeAnchor[0] + 2.35, scopeAnchor[2] - 0.75, scopeAnchor[2] + 0.75, 0.12),
 
-  // Zone 2 · Central console + its 6 chair footprints (keeps idle/attention spots at z=-1.87 and z=+0.77 clear)
-  box(-3.26, 2.34, -1.56, 0.56, 0.14),
+  // Run · lock, the table with its six chairs, local models
+  box(COMPUTE_CORE_POS[0] - 4.50, COMPUTE_CORE_POS[0] + 4.50, COMPUTE_CORE_POS[2] - 1.10, COMPUTE_CORE_POS[2] + 1.10, 0.10),
+  box(consoleCenter[0] - 3.65, consoleCenter[0] + 3.65, consoleCenter[2] - 1.36, consoleCenter[2] + 1.36, 0.14),
+  box(localAnchor[0] - 1.75, localAnchor[0] + 1.75, localAnchor[2] - 0.85, localAnchor[2] + 0.85, 0.12),
 
-  // Zone 1 · Curved Wall + podium, Meeting table, Director desk, Plan Board
-  box(DATA_WALL_POS[0] - 2.20, DATA_WALL_POS[0] + 2.20, DATA_WALL_POS[2] - 2.30, DATA_WALL_POS[2] - 0.80, 0.14),
+  // Review · timeline, your desk and the delivery that floats over it, memory
+  box(DATA_WALL_POS[0] - 2.30, DATA_WALL_POS[0] + 2.30, DATA_WALL_POS[2] - 2.40, DATA_WALL_POS[2] - 0.80, 0.14),
   box(DIRECTOR_DESK_POS[0] - 1.35, DIRECTOR_DESK_POS[0] + 1.35, DIRECTOR_DESK_POS[2] - 0.10, DIRECTOR_DESK_POS[2] + 0.36, 0.08),
   circle(DIRECTOR_DESK_POS[0], DIRECTOR_DESK_POS[2] - 1.09, 0.70, 0.10),
-  box(planAnchor[0] - 1.65, planAnchor[0] + 1.65, planAnchor[2] - 0.85, planAnchor[2] + 0.85, 0.10),
+  box(archiveAnchor[0] - 1.70, archiveAnchor[0] + 1.70, archiveAnchor[2] - 0.85, archiveAnchor[2] + 0.85, 0.12),
 
   // Zone 4 · Balcony furniture (leaves sofa seating and rail spots clear)
   circle(11.95, -0.58, 0.35, 0.16),
@@ -191,7 +189,7 @@ function nearestWalkable(col: number, row: number): [number, number] {
 /** Dense ray check against real obstacle geometry so pulled segments never graze furniture or the east wall. */
 export function isSegmentClear(ax: number, az: number, bx: number, bz: number): boolean {
   const dist = Math.hypot(bx - ax, bz - az)
-  const steps = Math.max(2, Math.ceil(dist / 0.09))
+  const steps = Math.max(2, Math.ceil(dist / 0.03))
   for (let i = 0; i <= steps; i++) {
     const t = i / steps
     if (isPointBlocked(ax + (bx - ax) * t, az + (bz - az) * t)) return false

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, type OfficeLab, type RouterResponse, type SkillEvidence } from '../api'
+import { api, type OfficeLab, type RouterResponse, type SkillEvidence, type Task } from '../api'
 import { cast, queues, type Queue } from './Cast'
 import { agentName } from './labData'
 import { Hero, Interval } from './Panel'
@@ -17,7 +17,16 @@ export function safest(rows: readonly SkillEvidence[]): SkillEvidence | null {
 
 const TIER: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' }
 
-export function TrustConsole({ lab, onAgent, onCalibrate }: { lab: OfficeLab | null; onAgent: (queue: Queue) => void; onCalibrate: () => void }) {
+export function TrustConsole({ lab, tasks = [], onAgent, onAsk, onTray, onCalibrate }: {
+  lab: OfficeLab | null
+  /** Deliveries waiting for a decision: each one decided narrows an interval. */
+  tasks?: readonly Task[]
+  onAgent: (queue: Queue) => void
+  onAsk?: (agent: string) => void
+  onTray?: (id: number | null) => void
+  onCalibrate: () => void
+}) {
+  const [all, setAll] = useState(false)
   const [router, setRouter] = useState<RouterResponse | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -26,6 +35,9 @@ export function TrustConsole({ lab, onAgent, onCalibrate }: { lab: OfficeLab | n
     return () => { alive = false }
   }, [])
   const rows = lab?.trust ?? []
+  const known = rows.filter(r => r.decided > 0)
+  const listed = all || !known.length ? rows : known
+  const open = tasks.filter(t => t.state === 'to_review' || t.state === 'verify')
   const decided = rows.reduce((n, r) => n + r.decided, 0)
   const best = safest(rows)
   const seat = (r: SkillEvidence) => (queues.includes(r.agent as Queue) ? r.agent as Queue : null)
@@ -34,14 +46,15 @@ export function TrustConsole({ lab, onAgent, onCalibrate }: { lab: OfficeLab | n
       {best
         ? <Hero value={pct(best.lower)} of="% at worst" tone="ok" label={`${agentName(best.agent ?? '')} ${best.skill ? `as ${best.skill}` : 'as itself'}`} sub={`accepted at the first try, ${best.first_pass} of ${best.decided} decided`} />
         : <Hero value={lab ? decided : '—'} of=" decided" label={!lab ? 'Not read' : decided ? 'Not enough sample to choose yet' : 'Nothing decided yet'}
-            sub={lab && decided ? 'every interval is still wide: decide more deliveries or run a calibration' : undefined} />}
+            sub={lab && decided ? 'every interval is still wide: decide more deliveries or compare agents' : undefined} />}
       <div className="tech-sheet-actions">
-        {best && seat(best) && <button type="button" className="btn-accept" onClick={() => onAgent(seat(best)!)}>Give {agentName(best.agent ?? '')} a task</button>}
-        <button type="button" className={best ? undefined : 'btn-accept'} onClick={onCalibrate}>Run a calibration</button>
+        {best && seat(best) && <button type="button" className="btn-accept" onClick={() => (onAsk ? onAsk(seat(best)!) : onAgent(seat(best)!))}>Give {agentName(best.agent ?? '')} a task</button>}
+        {!best && open.length > 0 && onTray && <button type="button" className="btn-accept" onClick={() => onTray(open[0].id)}>Decide {open.length} waiting</button>}
+        <button type="button" className={best || open.length > 0 ? undefined : 'btn-accept'} onClick={onCalibrate}>Compare two agents</button>
       </div>
       {rows.length > 0 ? (
         <ul className="lab-trust" data-testid="trust-rows">
-          {rows.map(r => {
+          {listed.map(r => {
             const q = seat(r)
             const hue = q ? cast[q].accent : '#8fa5ba'
             return (
@@ -59,6 +72,7 @@ export function TrustConsole({ lab, onAgent, onCalibrate }: { lab: OfficeLab | n
           })}
         </ul>
       ) : <p className="lab-empty">{lab ? 'No delivery has been decided on this board.' : 'The ledger could not be read.'}</p>}
+      {known.length > 0 && rows.length > known.length && <button type="button" onClick={() => setAll(v => !v)}>{all ? 'Hide the ones with no sample' : `Show ${rows.length - known.length} with no sample`}</button>}
       <small className="lab-note">Bar: the 95% interval. Mark: what was measured. Each row is an agent working as one expert, counted from what you accepted or returned.</small>
       <details className="lab-more" data-testid="trust-router">
         <summary>Model router{router?.source === 'reference' ? ' · reference, not measured here' : ''}</summary>

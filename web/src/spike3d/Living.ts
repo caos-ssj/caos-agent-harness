@@ -99,6 +99,13 @@ export function livingKit(parent: T.Group, name: string, at: readonly [number, n
           gl_FragColor = vec4(col * (f * 1.6 + on * (.12 + .9 * e * e * e * (1. - f))), 1.);
         }`)
     },
+    /** The same base for every piece: a low dark slab with one line of light around it. */
+    plinth(w: number, d: number, material: T.Material, z = 0) {
+      kit.add(mergeBakedGeometries([part(new RoundedBoxGeometry(w, .05, d, 3, .02), [0, .026, z])]), material, true)
+      const line = (lw: number, ld: number, x: number, dz: number) => part(new T.BoxGeometry(lw, .006, ld), [x, .054, z + dz])
+      shine(mergeBakedGeometries([line(w - .10, .010, 0, d / 2 - .05), line(w - .10, .010, 0, .05 - d / 2), line(.010, d - .10, w / 2 - .05, 0), line(.010, d - .10, .05 - w / 2, 0)]),
+        own.keep(new T.MeshBasicMaterial({ color: new T.Color(CYAN).multiplyScalar(.95), toneMapped: false })), 1)
+    },
     /** A projection rising from an emitter. */
     beam(bottom: number, top: number, height: number, at: [number, number, number], color: string, power: number) {
       const mesh = shine(new T.CylinderGeometry(top, bottom, height, 40, 1, true), light({ col: { value: new T.Color(color) }, k: { value: power } }, VIEW, `
@@ -144,7 +151,7 @@ export function livingKit(parent: T.Group, name: string, at: readonly [number, n
           void main() {
             vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.);
             float w = max(dims.x, -mv.z * dims.y);
-            vFade = dims.z > 0. ? smoothstep(dims.z, dims.z * .8, -mv.z) : 1.;
+            vFade = (dims.z > 0. ? smoothstep(dims.z, dims.z * .8, -mv.z) : 1.) * smoothstep(1.4, 2.4, -mv.z);   // never across the face of whoever looks
             mv.xy += vec2(corner.x * w, corner.y * w * ratio); gl_Position = projectionMatrix * mv;
           }`,
         fragmentShader: `
