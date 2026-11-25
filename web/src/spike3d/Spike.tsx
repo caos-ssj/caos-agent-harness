@@ -457,9 +457,9 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     }
   }, [initial.vista, initial.quality])
 
-  // The side panel never covers the subject: the camera recenters in the free part of the stage
+  // Neither the panel nor the rail of people covers the subject: the camera recenters between the two
   useEffect(() => {
-    scene.current?.setInset(panel ? (panelRef.current?.offsetWidth ?? 460) + 16 : 0)
+    scene.current?.setInset(panel ? (panelRef.current?.offsetWidth ?? 460) + 16 - (window.innerWidth > 900 ? 160 : 0) : 0)
   }, [panel !== null, wide])
 
   const firstPanel = useRef(true)
