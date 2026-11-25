@@ -208,9 +208,10 @@ export function createCalibration(parent: T.Group, at: readonly [number, number,
       kit.clock.value = reducedMotion ? 8 : elapsed
       const trial = trials(tasks)[0] ?? null
       SIDES.forEach(({ color }, side) => {
-        const runs = trial ? (side ? trial.b : trial.a).slice(0, RUNS) : []
+        const runs = trial ? (side ? trial.b : trial.a).slice(-RUNS) : []
         const accepted = runs.filter(t => t.state === 'ok').length
         const delivered = runs.filter(t => t.delivered).length
+        const judged = runs.filter(t => t.state === 'ok' || t.state === 'redo' || t.state === 'superseded').length
         for (let i = 0; i < RUNS; i++) {
           const k = side * RUNS + i, st = runStage(runs[i])
           const ease = reducedMotion ? 1 : .06
@@ -221,17 +222,17 @@ export function createCalibration(parent: T.Group, at: readonly [number, number,
         orbs[side].scale.setScalar(runs.length ? .55 + .6 * (accepted || delivered * .5) / Math.max(1, runs.length) : .35)
         busy.value.setComponent(side, runs.length ? Math.min(1, .25 + delivered / Math.max(1, runs.length)) : 0)
         const who = runs[0]
-        labels.set(side, `${trial?.prompt}|${accepted}|${delivered}|${runs.length}|${who?.agent ?? who?.queue}|${who?.skill}`, (c, w, h) => {
+        labels.set(side, `${trial?.prompt}|${accepted}|${judged}|${delivered}|${runs.length}|${who?.agent ?? who?.queue}|${who?.skill}`, (c, w, h) => {
           plate(c, w, h, color)
           c.fillStyle = color
           c.font = sans(600, 92)
-          c.fillText(!runs.length ? '—' : accepted ? `${accepted} of ${runs.length}` : `${delivered} of ${runs.length}`, w / 2, 100)
+          c.fillText(!runs.length ? '—' : judged ? `${accepted} of ${judged}` : `${delivered} of ${runs.length}`, w / 2, 100)
           c.fillStyle = '#F2F8FF'
           c.font = sans(600, 50)
           c.fillText(who ? `${agentName(who.agent ?? who.queue)}${who.skill ? ` · ${who.skill}` : ''}` : `side ${side ? 'B' : 'A'}`, w / 2, 170, w - 40)
           c.fillStyle = '#B4C8DA'
           c.font = sans(500, 44)
-          c.fillText(!runs.length ? 'no trial yet' : accepted ? 'accepted' : delivered ? 'delivered' : 'running or queued', w / 2, 228, w - 40)
+          c.fillText(!runs.length ? 'no trial yet' : judged ? `accepted${runs.length > judged ? `, ${runs.length - judged} open` : ''}` : delivered ? 'delivered' : 'running or queued', w / 2, 228, w - 40)
         })
       })
       foot.set(0, trial?.prompt ?? 'none', (c, w, h) => {

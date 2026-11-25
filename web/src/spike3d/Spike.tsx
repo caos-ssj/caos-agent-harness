@@ -30,10 +30,14 @@ import { createRecorder, FORMATS, type Format } from './Recorder'
 import { SettingsMenu, type Ambience } from './SettingsMenu'
 import { delegationHistory, stalledTasks } from './labData'
 import type { OpenDelivery } from './LivingOffice'
-import { BrainConsole, EXPLAIN, EquipmentBar, Explainer, MutationConsole, OscilloscopeConsole, ReactorConsole, WallConsole, zoneOf } from './InstrumentConsole'
+import { BrainConsole, EXPLAIN, EquipmentBar, Explainer, MutationConsole, TimelineConsole, zoneOf } from './InstrumentConsole'
+import { LockConsole } from './LockConsole'
+import { Keys } from './Panel'
+import { TrustConsole } from './TrustConsole'
 import type { FramePerformance } from './Performance'
 import { activeSeats, api, extraAgents, readerSeat, simulateSeats } from './seats'
 import './spike.css'
+import './panel.css'
 
 export { choosePose } from './Cast'
 
@@ -54,20 +58,20 @@ const INSTRUMENT_PRESET_MAP: Record<LabInstrumentId, CameraPreset> = {
 }
 
 const INSTRUMENT_NAME: Record<LabInstrumentId, string> = {
-  mutacion: 'Mutation chamber',
-  'mesa-holografica': 'A/B table',
-  supercomputador: 'Reactor',
-  local: 'Local room',
-  archivo: 'Trace archive',
-  osciloscopio: 'Oscilloscope',
-  'muro-curvo': 'Command wall',
+  mutacion: 'Integrity',
+  'mesa-holografica': 'Calibration',
+  supercomputador: 'Lock',
+  local: 'Local models',
+  archivo: 'Memory',
+  osciloscopio: 'Trust',
+  'muro-curvo': 'Timeline',
   cerebro: 'Brain',
 }
 
 const FIXED_CHIPS: Record<'review' | 'tray' | 'whiteboard', { name: string; use: string }> = {
   review: { name: 'Decision screen', use: 'What waits for your review' },
-  tray: { name: 'Delivery inbox', use: 'Deliveries to open' },
-  whiteboard: { name: 'Plan board', use: 'Build and launch a plan' },
+  tray: { name: 'Office', use: 'Deliveries to open' },
+  whiteboard: { name: 'Orchestration', use: 'Build and launch a plan' },
 }
 
 function chipFor(item: Exclude<CameraPick, null>) {
@@ -171,8 +175,8 @@ const panelTitle: Record<Panel, string> = {
   delivery: 'Delivery',
   trace: 'Trace',
   review: 'To review',
-  tray: 'Delivery inbox',
-  whiteboard: 'Plan board',
+  tray: 'Office',
+  whiteboard: 'Orchestration',
   instrument: 'Machine console',
   stalled: 'Tasks with no response',
 }
@@ -1162,7 +1166,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
               <dt>GPU p50 / p95</dt><dd>{performanceSample.gpuP50.toFixed(1)} / {performanceSample.gpuP95.toFixed(1)} ms</dd>
             </>}
             <dt>Draw calls / triangles</dt>
-            <dd>{performanceSample.calls} / {performanceSample.triangles.toLocaleString('en-US')}</dd>
+            <dd>{performanceSample.calls} / {performanceSample.triangles.toLocaleString('en-US')}{performanceSample.shadowCalls ? ` · shadows ${performanceSample.shadowCalls}` : ''}</dd>
             <dt>FPS / scale</dt><dd>{performanceSample.fps} / {performanceSample.pixelRatio.toFixed(2)}×</dd>
             {performanceSample.software && <><dt>Renderer</dt><dd>Software</dd></>}
           </dl> : <p>{reducedMotion ? 'Continuous measuring is paused by reduced motion.' : 'Recogiendo fotogramas…'}</p>}
@@ -1279,9 +1283,12 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                 {activeInstrument === 'mutacion' && (
                   <MutationConsole lab={lab} busy={mutVerifying} stamp={mutVerifyStamp} onReload={() => void runLiveMutationVerification()} />
                 )}
-                {activeInstrument === 'osciloscopio' && <OscilloscopeConsole events={roomEvents} />}
+                {activeInstrument === 'osciloscopio' && (
+                  <TrustConsole lab={lab} onAgent={queue => { setAgent(queue); setPanel('agent') }} onCalibrate={() => openInstrument('mesa-holografica')} />
+                )}
                 {activeInstrument === 'supercomputador' && (
-                  <ReactorConsole tasks={tasks} running={byRunning} onPulse={() => scene.current?.triggerChangeLanded()} />
+                  <LockConsole tasks={tasks} running={byRunning} queued={data ? tasks.filter(t => t.status === 'pending').length : null} overview={overview} blocked={writeBlock}
+                    onChanged={async () => { await Promise.all([refreshBoard(), api.getRunOverview().then(setOverview)]) }} />
                 )}
                 {activeInstrument === 'cerebro' && (
                   <BrainConsole
@@ -1295,7 +1302,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
                   />
                 )}
                 {activeInstrument === 'muro-curvo' && (
-                  <WallConsole week={simMode && !shownEvents.length ? null : week} events={roomEvents} people={effectivePeople} runs={shownRuns ?? []} review={data?.summary?.needs_you ?? null} />
+                  <TimelineConsole week={simMode && !shownEvents.length ? null : week} events={roomEvents} review={data?.summary?.needs_you ?? null} onTray={() => openTray()} />
                 )}
                 {activeInstrument === 'local' && (
                   <LocalConsole providers={providers} servers={localServers} simulated={simMode || simLocalMode}
@@ -1373,6 +1380,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
           )}
 
           {message && <p role="status">{message}</p>}
+          <Keys><kbd>Esc</kbd> close{panel === 'tray' ? <> <kbd>J</kbd><kbd>K</kbd> move <kbd>A</kbd> accept <kbd>R</kbd> return <kbd>V</kbd> proof <kbd>X</kbd> no longer applies <kbd>Enter</kbd> confirm</> : null}</Keys>
         </aside>
         )}
       </div>

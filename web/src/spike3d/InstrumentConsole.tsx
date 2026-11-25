@@ -1,12 +1,13 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { api, type ActivityEvent, type LabMutationGroup, type LabMutationItem, type OfficeLab, type OfficeOrchestration, type RouterResponse, type Task } from '../api'
+import { useState, type ReactNode } from 'react'
+import { type ActivityEvent, type LabMutationGroup, type LabMutationItem, type OfficeLab, type OfficeOrchestration, type Task } from '../api'
 import { activeSeats } from './seats'
 import { BRAIN_REGIONS } from './Brain'
 import type { LabInstrumentId } from './Camera'
 import { cast, poses as poseLabel, queues, type FigureState, type Queue } from './Cast'
-import { CHANNELS, CHANNEL_COLOR, CHANNEL_LABEL, EVENT_LABEL, agentName, channelOf, faultName, faultStatus, mutationScore, delegations, eventsPerDay, isWorking, type AgentLink, type BusChannel } from './labData'
+import { CHANNELS, CHANNEL_COLOR, CHANNEL_LABEL, EVENT_LABEL, agentName, channelOf, faultName, faultStatus, delegations, eventsPerDay, isWorking, type AgentLink, type BusChannel } from './labData'
 import { INSTRUMENTS, SECTOR_COLOR } from './LabZones'
 import { useKept } from './kept'
+import { Hero } from './Panel'
 
 /** What it is, what goes in, what comes out. One sentence each, no jargon. */
 export const EXPLAIN: Record<LabInstrumentId, { what: string; takes: string; gives: string }> = {
@@ -21,24 +22,24 @@ export const EXPLAIN: Record<LabInstrumentId, { what: string; takes: string; giv
     gives: 'Their answers with the real time taken.',
   },
   osciloscopio: {
-    what: 'The pulse of the lab: what happened and on which channel.',
-    takes: 'The events of the board.',
-    gives: 'A timeline per channel you can filter.',
+    what: 'Who you can delegate to, and how sure that is.',
+    takes: 'Every delivery you accepted or returned.',
+    gives: 'Acceptance at the first try per agent and expert, with its interval.',
   },
   archivo: {
-    what: 'The memory of everything researched.',
+    what: 'Everything the agents delivered, searchable.',
     takes: 'The deliveries on the board and your questions.',
-    gives: 'A search over what each agent answered.',
+    gives: 'What each agent answered, to read again or compare.',
   },
   supercomputador: {
-    what: 'Decides which model can handle each task and shows the queue.',
-    takes: 'Tasks and the measured precision of each system.',
-    gives: 'The route: local model, larger model or human review.',
+    what: 'Nothing lands without a blind review and passing tests.',
+    takes: 'The changes agents made in their own worktrees.',
+    gives: 'A checked change on its own branch, that you can undo.',
   },
   'mesa-holografica': {
-    what: 'Puts two agents on the same problem.',
-    takes: 'One hypothesis and two agents.',
-    gives: 'Both deliveries side by side, with time and differences.',
+    what: 'The same task for two agents, several times, judged blind.',
+    takes: 'One task, two agents and how many runs each.',
+    gives: 'Accepted runs per side, and both texts with their differences.',
   },
   cerebro: {
     what: 'The map of who is thinking now. Each region is an agent.',
@@ -46,9 +47,9 @@ export const EXPLAIN: Record<LabInstrumentId, { what: string; takes: string; giv
     gives: 'Who works, who waits and which agents are linked.',
   },
   'muro-curvo': {
-    what: 'The state of the team on three screens.',
-    takes: 'Events, delegations and desks.',
-    gives: 'Recent activity, team network and weekly rhythm.',
+    what: 'What happened in the lab, and when.',
+    takes: 'The events of the board.',
+    gives: 'A lane per channel you can filter, and the week day by day.',
   },
 }
 
@@ -95,10 +96,10 @@ export function MutationConsole({ lab, busy, stamp, onReload }: {
   const escaped = items.filter(i => i.status !== 'detectada')
   return (
     <div className="spike-rd-module" data-testid="mutation-inspector">
-      <div className="lab-bignum">
-        <strong>{mutationScore(lab)}</strong>
-        <span>faults caught{!lab ? <small>report not read</small> : lab.mutation.total > 0 ? <small>from {lab.mutation.source}</small> : <small>no report in this project</small>}</span>
-      </div>
+      {escaped.length
+        ? <Hero value={escaped.length} tone="bad" label={escaped.length === 1 ? 'planted fault got through' : 'planted faults got through'} sub={`${lab!.mutation.caught} of ${lab!.mutation.total} caught · ${lab!.mutation.source}`} />
+        : <Hero value={lab && lab.mutation.total ? lab.mutation.caught : '—'} of={lab && lab.mutation.total ? ` / ${lab.mutation.total}` : undefined} tone={items.length ? 'ok' : undefined}
+            label="planted faults caught" sub={!lab ? 'report not read' : lab.mutation.total > 0 ? lab.mutation.source : 'no report in this project'} />}
       {escaped.length > 0 && (
         <ul className="lab-escaped" data-testid="mutation-escaped">
           {escaped.map(item => (
@@ -150,9 +151,9 @@ export function MutationConsole({ lab, busy, stamp, onReload }: {
   )
 }
 
-// --- Oscilloscope ------------------------------------------------------------------------
+// --- Timeline ----------------------------------------------------------------------------
 
-export function OscilloscopeConsole({ events }: { events: readonly ActivityEvent[] }) {
+function Lanes({ events }: { events: readonly ActivityEvent[] }) {
   const [channel, setChannel] = useKept<'ALL' | BusChannel>('osc:canal', 'ALL')
   const sorted = [...events].sort((a, b) => a.ts - b.ts)
   const first = sorted[0]?.ts ?? 0
@@ -205,76 +206,6 @@ export function OscilloscopeConsole({ events }: { events: readonly ActivityEvent
   )
 }
 
-// --- Reactor -----------------------------------------------------------------------------
-
-const TIER: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' }
-
-export function ReactorConsole({ tasks, running, onPulse }: {
-  tasks: readonly Task[]
-  running: ReadonlySet<number>
-  onPulse: () => void
-}) {
-  const [router, setRouter] = useState<RouterResponse | null>(null)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    let alive = true
-    api.getRouter().then(r => { if (alive) setRouter(r) }, () => { if (alive) setFailed(true) })
-    return () => { alive = false }
-  }, [])
-  const measured = (router?.profiles ?? []).filter(p => p.precision_lo !== null && p.precision_lo !== undefined)
-  const best = [...measured].sort((a, b) => (b.precision_lo ?? 0) - (a.precision_lo ?? 0))[0]
-  const lo = best?.precision_lo ?? null
-  const R = 46
-  const turn = 2 * Math.PI * R
-  const loads = [...new Set(tasks.map(t => t.queue))].map(queue => ({
-    queue,
-    run: tasks.filter(t => t.queue === queue && running.has(t.id)).length,
-    wait: tasks.filter(t => t.queue === queue && t.status === 'pending').length,
-  })).filter(l => l.run + l.wait > 0)
-  const top = Math.max(1, ...loads.map(l => l.run + l.wait))
-  return (
-    <div className="spike-rd-module" data-testid="reactor-console">
-      <div className="lab-gauge">
-        <svg viewBox="0 0 120 120" role="img" aria-label={lo === null ? 'No measured precision' : `Precision lower bound ${(lo * 100).toFixed(1)} percent`}>
-          <circle cx="60" cy="60" r={R} fill="none" stroke="#232a36" strokeWidth="9" />
-          {lo !== null && <circle cx="60" cy="60" r={R} fill="none" stroke="#5ce1e6" strokeWidth="9" strokeLinecap="round"
-            strokeDasharray={`${turn * lo} ${turn}`} transform="rotate(-90 60 60)" />}
-          <text x="60" y="62" textAnchor="middle" className="lab-gauge-num">{lo === null ? '—' : `${(lo * 100).toFixed(1)}%`}</text>
-          <text x="60" y="78" textAnchor="middle" className="lab-gauge-sub">lower bound</text>
-        </svg>
-        <div>
-          {router?.source === 'reference' && <small className="lab-reference">Reference baseline · not measured in this project</small>}
-          <strong>{best ? best.system : failed ? 'Router did not answer' : router ? 'Not measured' : 'Reading…'}</strong>
-          <p>{best
-            ? `Lower bound of the best system's precision (95% interval). It answers ${(best.coverage * 100).toFixed(0)}% of cases; ${best.n ?? '—'} measured on ${best.measured}.`
-            : 'Nobody has measured model precision in this project.'}</p>
-        </div>
-      </div>
-      {router && router.tiers.length > 0 && (
-        <ul className="lab-tiers">
-          {router.tiers.map(t => (
-            <li key={t.tier} data-action={t.action}>
-              <b>{TIER[t.tier] ?? t.tier}</b>
-              <span className="lab-bar"><i style={{ width: `${t.needs * 100}%` }} /></span>
-              <small>needs {(t.needs * 100).toFixed(0)} % → {t.action === 'route' ? t.system : 'human review'}</small>
-            </li>
-          ))}
-        </ul>
-      )}
-      <h4>Queue per agent</h4>
-      {loads.length ? loads.map(l => (
-        <div className="tech-bar-row" key={l.queue}>
-          <span>{agentName(l.queue)}</span>
-          <div className="tech-bar-track"><div className="tech-bar-fill is-load" style={{ width: `${((l.run + l.wait) / top) * 100}%` }} /></div>
-          <small>{l.run} running · {l.wait} queued</small>
-        </div>
-      )) : <Empty>Nothing running or queued.</Empty>}
-      <button type="button" data-testid="reactor-sync-btn" onClick={onPulse}>See the landing pulse in the room</button>
-      <small className="lab-note">The pulse is only visual: it lands no change.</small>
-    </div>
-  )
-}
-
 // --- Brain -------------------------------------------------------------------------------
 
 const REGION_PATH: Record<Queue, { d: string; x: number; y: number }> = {
@@ -313,10 +244,7 @@ export function BrainConsole({ people, runs, links: history, stalled, onAgent, o
   }
   return (
     <div className="spike-rd-module" data-testid="brain-console">
-      <div className="lab-bignum">
-        <strong>{working.length}<i>/{activeSeats().length}</i></strong>
-        <span>agents working<small>{links.length ? `${links.filter(l => l.state === 'running').length} of ${links.length} delegations running` : 'nobody is delegating now'}</small></span>
-      </div>
+      <Hero value={working.length} of={` / ${activeSeats().length}`} label="agents working" sub={links.length ? `${links.filter(l => l.state === 'running').length} of ${links.length} delegations running` : 'nobody is delegating now'} />
       <svg className="lab-brain" viewBox="24 14 316 240" data-testid="brain-node-map" role="group" aria-label="Brain regions by agent">
         <path d="M146 200C158 214 164 232 160 248L184 248C186 228 182 212 176 202Z" className="lab-stem" />
         {activeSeats().map(q => {
@@ -372,54 +300,28 @@ export function BrainConsole({ people, runs, links: history, stalled, onAgent, o
   )
 }
 
-// --- Curved wall -------------------------------------------------------------------------
+type Screen = 'actividad' | 'ritmo'
 
-type Screen = 'actividad' | 'red' | 'ritmo'
-
-export function WallConsole({ events, week, people, runs, review }: {
+export function TimelineConsole({ events, week, review, onTray }: {
   events: readonly ActivityEvent[]
   /** Every moment of the last days, when the engine counts them; the listed events stop at sixty. */
   week?: readonly number[] | null
-  people: Record<Queue, FigureState>
-  runs: readonly OfficeOrchestration[]
   review: number | null
+  onTray: () => void
 }) {
-  const [screen, setScreen] = useKept<Screen>('muro:pantalla', 'actividad')
+  const [screen, setScreen] = useKept<Screen>('muro:vista', 'actividad')
   const perDay = eventsPerDay(week ? week.map(ts => ({ ts })) : events, Date.now() / 1000)
   const top = Math.max(1, ...perDay)
-  const links = delegations(runs)
   return (
-    <div className="spike-rd-module" data-testid="curved-wall-console">
-      <div className="lab-bignum"><strong>{review ?? '—'}</strong><span>to decide<small>deliveries waiting for your review</small></span></div>
+    <div className="spike-rd-module" data-testid="timeline-console">
+      <Hero value={review ?? '—'} label={review === 1 ? 'delivery waits for you' : 'deliveries wait for you'} tone={review ? 'needs' : undefined} sub={`${perDay[6]} ${perDay[6] === 1 ? 'event' : 'events'} today`} />
       <div className="tech-sheet-actions">
-        {([['actividad', 'Activity'], ['red', 'Network'], ['ritmo', 'Rhythm']] as const).map(([id, label]) => (
+        {review ? <button type="button" className="btn-accept" onClick={onTray}>Decide in the office</button> : null}
+        {([['actividad', 'Lanes'], ['ritmo', 'Week']] as const).map(([id, label]) => (
           <button key={id} type="button" aria-pressed={screen === id} onClick={() => setScreen(id)}>{label}</button>
         ))}
       </div>
-      {screen === 'actividad' && (events.length ? (
-        <ul className="spike-rd-list">
-          {[...events].sort((a, b) => b.ts - a.ts).slice(0, 8).map((ev, i) => (
-            <li key={i}>
-              <span className="spike-mono-id" style={{ color: CHANNEL_COLOR[channelOf(ev)] }}>{agentName(ev.agent)} · {EVENT_LABEL[ev.kind]} #{ev.task_id}</span>
-              <strong>{ev.text || ev.note}</strong>
-            </li>
-          ))}
-        </ul>
-      ) : <Empty>No events.</Empty>)}
-      {screen === 'red' && (
-        <>
-          <ul className="lab-people">
-            {activeSeats().map(q => (
-              <li key={q} data-pose={people[q].pose} style={{ ['--hue' as string]: cast[q].accent }}>
-                <b>{cast[q].name}</b><small>{poseLabel[people[q].pose]}</small>
-              </li>
-            ))}
-          </ul>
-          {links.length
-            ? <ul className="spike-rd-list">{links.map((l, i) => <li key={i}><strong>{agentName(l.from)} → {agentName(l.to)}</strong><p>{l.title}</p></li>)}</ul>
-            : <Empty>Nobody is delegating now.</Empty>}
-        </>
-      )}
+      {screen === 'actividad' && <Lanes events={events} />}
       {screen === 'ritmo' && (
         <svg className="lab-scope" viewBox="0 0 360 150" role="img" aria-label={`Events per day: ${perDay.join(', ')}`}>
           {perDay.map((n, i) => {
@@ -434,7 +336,7 @@ export function WallConsole({ events, week, people, runs, review }: {
           })}
         </svg>
       )}
-      {screen === 'ritmo' && <small className="lab-note">The board exposes its last {events.length} events; earlier days may be missing.</small>}
+      {screen === 'ritmo' && !week && <small className="lab-note">The board exposes its last {events.length} events; earlier days may be missing.</small>}
     </div>
   )
 }
@@ -468,17 +370,17 @@ export function EquipmentBar({ active, review, onPick, onPlan, onTray }: {
             {zone.items.map(id => {
               if (id === 'whiteboard') return (
                 <button key={id} type="button" data-vista="pizarra" aria-pressed={active === id} title="Build and launch a plan"
-                  style={{ ['--sector' as string]: SECTOR_COLOR.mando }} onClick={onPlan}><i aria-hidden="true" />ORCHESTRATION</button>
+                  style={{ ['--sector' as string]: SECTOR_COLOR.mando }} onClick={onPlan}><i aria-hidden="true" />Orchestration</button>
               )
               if (id === 'tray') return (
                 <button key={id} type="button" data-vista="bandeja" aria-pressed={active === id} title="Decide pending deliveries"
-                  style={{ ['--sector' as string]: SECTOR_COLOR.mando }} onClick={onTray}><i aria-hidden="true" />OFFICE{review ? <b>{review}</b> : null}</button>
+                  style={{ ['--sector' as string]: SECTOR_COLOR.mando }} onClick={onTray}><i aria-hidden="true" />Office{review ? <b>{review}</b> : null}</button>
               )
               const item = INSTRUMENTS.find(x => x.id === id)!
               return (
                 <button key={id} type="button" aria-pressed={active === id} title={item.use}
                   style={{ ['--sector' as string]: SECTOR_COLOR[item.sector] }} onClick={() => onPick(id)}>
-                  <i aria-hidden="true" />{item.name}
+                  <i aria-hidden="true" />{item.name[0] + item.name.slice(1).toLowerCase()}
                 </button>
               )
             })}

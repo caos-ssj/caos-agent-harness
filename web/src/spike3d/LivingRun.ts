@@ -19,6 +19,9 @@ const STRATA = 12
 export interface LockReading { queued: number | null; running: number; waiting: number; landed: number; blocked: { key: string; reason: string }[] }
 
 /** Every figure comes from the board and the landing branch; null = nobody has read them. */
+/** Not stopped by anything: landed, ready to land, or with nothing to land. The rest of the statuses of cycle.py are a stop. */
+const PASSED: ReadonlySet<string> = new Set(['landed', 'ready', 'empty'])
+
 export function lockReading(tasks: readonly Task[], runningIds: ReadonlySet<number>, queued: number | null, overview: RunOverview | null): LockReading {
   const last = new Map<string, NonNullable<RunOverview['cycles']>[number]>()
   for (const c of [...(overview?.cycles ?? [])].sort((a, b) => a.at - b.at)) last.set(c.key, c)
@@ -27,7 +30,7 @@ export function lockReading(tasks: readonly Task[], runningIds: ReadonlySet<numb
     running: tasks.filter(t => runningIds.has(t.id)).length,
     waiting: overview?.waiting.length ?? 0,
     landed: overview?.landed.entries.length ?? 0,
-    blocked: [...last.values()].filter(c => c.status !== 'landed' && c.status !== 'verified' && c.status !== 'running').slice(-2).map(c => ({ key: c.key, reason: c.reason })),
+    blocked: [...last.values()].filter(c => !PASSED.has(c.status)).slice(-2).map(c => ({ key: c.key, reason: c.reason })),
   }
 }
 

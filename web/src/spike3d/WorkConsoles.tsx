@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import type { Agent, ModelDetail, ProvidersResponse, SkillInfo, Task, TaskDetail, WorkspaceDiffResponse } from '../api'
 import { api, readerSeat, seatOptions } from './seats'
 import { cast, type Queue } from './Cast'
-import { age, agentName, compareText, digest, isReadOnly, matches, taskTitle, tookSeconds, type Match } from './labData'
+import { age, agentName, compareText, digest, isReadOnly, taskTitle, tookSeconds, trials, type Trial } from './labData'
 import type { LocalServerState } from './localState'
 import { useKept } from './kept'
 import { ExpertSelect, readOnlyNote } from './ExpertSelect'
@@ -208,7 +208,6 @@ export function TrayConsole({ tasks, blocked, initialId, onDecided }: {
           </footer>
         </article>
       )}
-      <small className="lab-note lab-tray-help">J and K move · A, R, V or X choose · Enter confirms</small>
     </div>
   )
 }
@@ -279,19 +278,24 @@ export function MatchConsole({ tasks, agents, roster = [], skills = [], stalled,
   const [expert, setExpert] = useKept('ab:experto', '')
   const skill = skills.some(s => s.name === expert) ? { skill: expert } : {}
   const asked = readOnly ? readOnlyNote(roster, [a, b], agentName) : null
+  const [runs, setRuns] = useKept('ab:rondas', 1)
   const [armed, setArmed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
-  const [open, setOpen] = useState<number | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
+  const [round, setRound] = useState(0)
   const details = useDetails()
-  const found = useMemo(() => matches(tasks), [tasks])
-  const current: Match | null = found.find(m => m.a.id === open) ?? found[0] ?? null
+  const found = useMemo(() => trials(tasks), [tasks])
+  const trial: Trial | null = found.find(t => t.prompt === open) ?? found[0] ?? null
+  const rounds = trial ? Math.max(trial.a.length, trial.b.length) : 0
+  const pick = Math.min(round, Math.max(0, rounds - 1))
+  const current = trial ? { a: trial.a[pick] ?? null, b: trial.b[pick] ?? null } : null
   const same = !a || !b || a === b
 
   useEffect(() => {
     if (!current) return
-    for (const side of [current.a, current.b]) if (side.delivered) void details.load(side.id).catch(() => undefined)
-  }, [current?.a.id, current?.a.delivered, current?.b.delivered])
+    for (const side of [current.a, current.b]) if (side?.delivered) void details.load(side.id).catch(() => undefined)
+  }, [current?.a?.id, current?.b?.id, current?.a?.delivered, current?.b?.delivered])
 
   async function launch(event: FormEvent) {
     event.preventDefault()
@@ -301,30 +305,49 @@ export function MatchConsole({ tasks, agents, roster = [], skills = [], stalled,
     setArmed(false)
     setBusy(true)
     setSaid(null)
-    let first: number | null = null
+    const made: { id: number; started: boolean }[] = []
     try {
-      const left = await api.addTask({ text: `[A/B MATCH · SIDE A] ${text}`, queue: a, research: readOnly, ...skill })
-      first = left.id
-      const right = await api.addTask({ text: `[A/B MATCH · SIDE B] ${text}`, queue: b, research: readOnly, ...skill })
-      const started = await Promise.allSettled([api.runTask(left.id), api.runTask(right.id)])
-      const failed = [left, right].filter((_, i) => started[i].status === 'rejected')
-      setOpen(left.id)
-      setSaid(failed.length
-        ? { ok: false, text: `Tasks #${left.id} and #${right.id} created, but ${failed.map(t => `#${t.id}`).join(' and ')} did not start: still queued.` }
-        : { ok: true, text: `#${left.id} and #${right.id} started. Results appear here as they arrive.` })
+      for (let i = 0; i < runs; i++) {
+        for (const [side, queue] of [['A', a], ['B', b]] as const) {
+          const task = await api.addTask({ text: `[A/B MATCH · SIDE ${side}] ${text}`, queue, research: readOnly, ...skill })
+          const started = await api.runTask(task.id).then(() => true, () => false)
+          made.push({ id: task.id, started })
+        }
+      }
+      setOpen(text)
+      setRound(0)
+      const idle = made.filter(t => !t.started)
+      const ids = made.map(t => `#${t.id}`).join(', ')
+      setSaid(idle.length
+        ? { ok: false, text: `${ids} created, but ${idle.map(t => `#${t.id}`).join(', ')} did not start: still queued.` }
+        : { ok: true, text: `${ids} started. Results appear here as they arrive.` })
     } catch {
-      setSaid({ ok: false, text: first === null ? 'No task was created. Check the local engine.' : `Only #${first} was created; side B failed. It is queued with no rival.` })
+      setSaid({ ok: false, text: made.length ? `The engine stopped answering after ${made.map(t => `#${t.id}`).join(', ')}. Those runs exist; the rest were not created.` : 'No task was created. Check the local engine.' })
     } finally {
       await onLaunched([a, b]).catch(() => undefined)
       setBusy(false)
     }
   }
 
-  const da = current ? details.get(current.a.id) : null
-  const db = current ? details.get(current.b.id) : null
+  const da = current?.a ? details.get(current.a.id) : null
+  const db = current?.b ? details.get(current.b.id) : null
+  const tally = (list: readonly Task[]) => ({ ok: list.filter(t => t.state === 'ok').length, decided: list.filter(t => t.state === 'ok' || t.state === 'redo' || t.state === 'superseded').length, all: list.length })
+  const toDecide = trial ? [...trial.a, ...trial.b].find(t => t.state === 'to_review') : undefined
   const compared = da?.result && db?.result ? compareText(da.result, db.result) : null
   return (
     <div className="spike-rd-module" data-testid="ab-experiment-module">
+      {trial && <div className="lab-versus">
+        {([['A', trial.a], ['B', trial.b]] as const).map(([side, list]) => {
+          const t = tally(list)
+          return (
+            <div key={side} style={{ ['--hue' as string]: cast[list[0].queue as Queue]?.accent ?? '#EBD3BB' }}>
+              <strong>{t.decided ? t.ok : '—'}<i> of {t.decided || t.all}</i></strong>
+              <span>{agentName(list[0].queue)}{list[0].skill ? ` as ${list[0].skill}` : ''}<small>{t.decided ? 'accepted' : 'nothing decided'}{t.all > t.decided ? ` · ${t.all - t.decided} open` : ''}</small></span>
+              <p aria-hidden="true">{list.map(x => <i key={x.id} data-state={x.state === 'ok' ? 'ok' : x.state === 'redo' || x.state === 'superseded' ? 'redo' : 'open'} />)}</p>
+            </div>
+          )
+        })}
+      </div>}
       <form onSubmit={e => void launch(e)} data-testid="ab-experiment-form">
         {options.length < 2 && <p className="lab-empty" role="status">A match needs two agents; this project has {options.length}. Add another one to harness.toml.</p>}
         <label>The same task for both
@@ -342,35 +365,42 @@ export function MatchConsole({ tasks, agents, roster = [], skills = [], stalled,
             </select>
           </label>
         </div>
+        <fieldset className="lab-steps" data-testid="ab-runs">
+          <legend>Runs per side</legend>
+          {[1, 2, 3, 4, 5].map(n => <button key={n} type="button" aria-pressed={runs === n} onClick={() => { setArmed(false); setRuns(n) }}>{n}</button>)}
+        </fieldset>
         <label className="tech-check"><input type="checkbox" checked={readOnly} onChange={e => setReadOnly(e.target.checked)} /> Read-only: they touch no files</label>
         {asked && <small className="lab-note">{asked}</small>}
         <ExpertSelect skills={skills} value={expert} onChange={setExpert} label="Both work as" />
         <div className="lab-actions">
           {same && <p role="status" data-ok={false}>Pick two different agents.</p>}
           {said && <p role="status" data-ok={said.ok}>{said.text}</p>}
-          {armed && <p>This creates and starts two real tasks: {agentName(a)} and {agentName(b)}, {readOnly ? (asked ? 'asked not to write' : 'read-only') : 'with write access'}. It spends quota.</p>}
+          {armed && <p>This creates and starts {runs * 2} real tasks, {runs} for {agentName(a)} and {runs} for {agentName(b)}, {readOnly ? (asked ? 'asked not to write' : 'read-only') : 'with write access'}. It spends quota.</p>}
           <button type="submit" className="btn-accept" data-testid="ab-launch-btn" disabled={busy || same || Boolean(blocked) || !prompt.trim()}>
-            {busy ? 'Creating…' : armed ? 'Confirm' : 'Launch both…'}
+            {busy ? 'Creating…' : armed ? `Confirm ${runs * 2} tasks` : 'Run the calibration…'}
           </button>
           {armed && <button type="button" onClick={() => setArmed(false)}>Cancel</button>}
           {blocked && <small className="lab-note">{blocked}</small>}
         </div>
       </form>
-      {found.length === 0 ? <p className="lab-empty">No matches on this board yet.</p> : (
+      {!trial || !current ? <p className="lab-empty">No calibration on this board yet.</p> : (
         <div className="lab-match" data-testid="ab-results">
           {found.length > 1 && (
-            <select value={current!.a.id} onChange={e => setOpen(Number(e.target.value))} aria-label="Match">
-              {found.map(m => <option key={m.a.id} value={m.a.id}>#{m.a.id} vs #{m.b.id} · {m.prompt.slice(0, 48)}</option>)}
+            <select value={trial.prompt} onChange={e => { setOpen(e.target.value); setRound(0) }} aria-label="Calibration">
+              {found.map(m => <option key={m.prompt} value={m.prompt}>{m.prompt.slice(0, 60)}</option>)}
             </select>
+          )}
+          {rounds > 1 && (
+            <div className="tech-sheet-actions" role="group" aria-label="Run">
+              {Array.from({ length: rounds }, (_, i) => <button key={i} type="button" aria-pressed={pick === i} onClick={() => setRound(i)}>Run {i + 1}</button>)}
+            </div>
           )}
           {compared && <p className="lab-digest">They share {(compared.shared * 100).toFixed(0)} % of the lines. What only one of them says is highlighted.</p>}
           <div className="lab-sides">
-            <Side label="A" task={current!.a} detail={da} stalled={stalled.has(current!.a.id)} shared={compared?.a ?? null} />
-            <Side label="B" task={current!.b} detail={db} stalled={stalled.has(current!.b.id)} shared={compared?.b ?? null} />
+            {current.a && <Side label="A" task={current.a} detail={da} stalled={stalled.has(current.a.id)} shared={compared?.a ?? null} />}
+            {current.b && <Side label="B" task={current.b} detail={db} stalled={stalled.has(current.b.id)} shared={compared?.b ?? null} />}
           </div>
-          {(current!.a.state === 'to_review' || current!.b.state === 'to_review') && (
-            <button type="button" onClick={() => onTray(current!.a.state === 'to_review' ? current!.a.id : current!.b.id)}>Decide in the inbox</button>
-          )}
+          {toDecide && <button type="button" onClick={() => onTray(toDecide.id)}>Decide in the office</button>}
         </div>
       )}
     </div>
@@ -477,7 +507,7 @@ export function ArchiveConsole({ tasks, agents, roster = [], blocked, onAsked, o
             {open === t.id && (
               <>
                 <pre>{details.get(t.id)?.result || 'Reading…'}</pre>
-                <button type="button" onClick={() => onCompare(taskTitle(t.text, 400))}>Take to the A/B table</button>
+                <button type="button" onClick={() => onCompare(taskTitle(t.text, 400))}>Take to Calibration</button>
               </>
             )}
           </li>

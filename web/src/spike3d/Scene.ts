@@ -233,6 +233,17 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.shadowMap.autoUpdate = false
+  // three resets its counters after the shadow pass; with the composer they are reset once per frame, so the shadow calls are counted apart
+  const shadowCost = { calls: 0, triangles: 0 }
+  const drawShadows = renderer.shadowMap.render.bind(renderer.shadowMap)
+  renderer.shadowMap.render = (...args) => {
+    const { calls, triangles } = renderer.info.render
+    drawShadows(...args)
+    // Without the composer three already dropped them
+    const counted = !renderer.info.autoReset
+    shadowCost.calls = counted ? renderer.info.render.calls - calls : 0
+    shadowCost.triangles = counted ? renderer.info.render.triangles - triangles : 0
+  }
   renderer.shadowMap.needsUpdate = true
   host.appendChild(renderer.domElement)
   // The GPU can drop the context (driver reset, sleep): say it instead of leaving a black canvas
@@ -1377,7 +1388,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
         const window = timings.summarize()
         if (window) callbacks.onPerformance({
           ...window, fps: lastMeasuredFps, software: isSoftware,
-          calls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
+          calls: renderer.info.render.calls - shadowCost.calls, triangles: renderer.info.render.triangles - shadowCost.triangles, shadowCalls: shadowCost.calls,
           pixelRatio: renderer.getPixelRatio(), pilot: pilot?.costs(),
         })
       }
@@ -1393,8 +1404,9 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       ;(window as unknown as Record<string, unknown>).__caosPerf = {
         fps: lastMeasuredFps,
         quality: qualityCtrl.status(),
-        drawCalls: renderer.info.render.calls,
-        triangles: renderer.info.render.triangles,
+        drawCalls: renderer.info.render.calls - shadowCost.calls,
+        shadowCalls: shadowCost.calls,
+        triangles: renderer.info.render.triangles - shadowCost.triangles,
         geometries: renderer.info.memory.geometries,
         textures: renderer.info.memory.textures,
         pixelRatio: renderer.getPixelRatio(),

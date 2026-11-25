@@ -164,7 +164,11 @@ export function trials(tasks: readonly Task[]): Trial[] {
     trial.last = task.id
     by.set(prompt, trial)
   }
-  return [...by.values()].filter(t => t.a.length && t.b.length).sort((x, y) => y.last - x.last)
+  // One trial is one pair: runs of the same prompt by other agents belong to another comparison
+  return [...by.values()].filter(t => t.a.length && t.b.length).sort((x, y) => y.last - x.last).map(t => {
+    const same = (list: Task[]) => list.filter(x => x.queue === list[list.length - 1].queue && (x.skill ?? '') === (list[list.length - 1].skill ?? ''))
+    return { prompt: t.prompt, a: same(t.a), b: same(t.b) }
+  })
 }
 
 /** Seconds from dispatch to delivery, or null while there is no delivery. */

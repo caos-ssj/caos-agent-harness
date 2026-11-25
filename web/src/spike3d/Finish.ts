@@ -325,6 +325,8 @@ export function makeReflections(parent: T.Group, glow: T.Texture, includeBrain: 
     const prevLines = renderer.info.render.lines
     const prevPoints = renderer.info.render.points
     origReflectorBefore.call(this, renderer, scene, camera, geometry, material, group)
+    // With the composer nothing was reset in between: adding them back would count the frame twice
+    if (!renderer.info.autoReset) return
     renderer.info.render.calls += prevCalls
     renderer.info.render.triangles += prevTris
     renderer.info.render.lines += prevLines

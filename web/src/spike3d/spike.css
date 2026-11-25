@@ -4,7 +4,7 @@
   height: 100vh;
   background: #060607;
   color: #edeae5;
-  font-family: 'EB Garamond', Georgia, serif;
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
   overflow: hidden;
   position: relative;
   display: flex;
@@ -160,7 +160,7 @@
 
 .spike-header > .spike-meta > button,
 .lab-settings > button {
-  font-family: 'EB Garamond', Georgia, serif;
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
   font-size: 13.5px;
   padding: 4px 10px;
   white-space: nowrap;
@@ -172,7 +172,7 @@
 }
 
 .spike-meta a {
-  font-family: 'EB Garamond', Georgia, serif;
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
   font-size: 13.5px;
   color: #dcd8d2;
   text-decoration: none;
@@ -198,7 +198,7 @@
 }
 
 .spike-vistas button {
-  font-family: 'EB Garamond', Georgia, serif;
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
   font-size: 13px;
   padding: 2px 7px;
   color: #93938f;
@@ -391,7 +391,7 @@
 }
 
 .sims-head strong {
-  font-family: 'EB Garamond', Georgia, serif;
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
   font-size: 13px;
   font-weight: 600;
 }
@@ -1349,7 +1349,6 @@
 .lab-tray-detail pre, .lab-archive pre { max-height: 340px; overflow: auto; }
 .spike-panel[data-wide='true'] .lab-tray { grid-template-columns: minmax(200px, 34%) 1fr; }
 .spike-panel[data-wide='true'] .lab-tray-list ul { max-height: 58vh; }
-.spike-panel[data-wide='true'] .lab-tray-help { grid-column: 1 / -1; }
 .lab-match { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid #232834; }
 .lab-sides { display: grid; gap: 8px; }
 .spike-panel[data-wide='true'] .lab-sides { grid-template-columns: 1fr 1fr; }

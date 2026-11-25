@@ -16,6 +16,7 @@ export type FramePerformance = {
   frames: number
   fps: number
   calls: number
+  shadowCalls: number
   triangles: number
   pixelRatio: number
   software: boolean

@@ -103,9 +103,9 @@ const PRESETS: Record<
   tuberia: { target: new T.Vector3(ANALYSIS_TABLE_POS[0] + 1.4, 1.02, -0.05), yaw: 0.36, pitch: 0.38, zoom: 1.88 },
   mutacion: { target: new T.Vector3(mutationAnchor[0], 1.75, mutationAnchor[2]), yaw: .62, pitch: .14, zoom: 4.0 },
   'mesa-holografica': { target: new T.Vector3(ANALYSIS_TABLE_POS[0], 1.25, ANALYSIS_TABLE_POS[2]), yaw: .04, pitch: .18, zoom: 5.2 },
-  supercomputador: { target: new T.Vector3(COMPUTE_CORE_POS[0] - .3, 1.45, COMPUTE_CORE_POS[2]), yaw: -.06, pitch: .30, zoom: 4.2 },
+  supercomputador: { target: new T.Vector3(COMPUTE_CORE_POS[0] - .3, 1.45, COMPUTE_CORE_POS[2]), yaw: -.02, pitch: .30, zoom: 4.2 },
   osciloscopio: { target: new T.Vector3(scopeAnchor[0], 1.30, scopeAnchor[2]), yaw: .24, pitch: .16, zoom: 4.1 },
-  'muro-curvo': { target: new T.Vector3(DATA_WALL_POS[0], 1.34, DATA_WALL_POS[2] - 1.0), yaw: .02, pitch: .14, zoom: 4.2 },
+  'muro-curvo': { target: new T.Vector3(DATA_WALL_POS[0], 1.40, DATA_WALL_POS[2] - 1.0), yaw: .0, pitch: .10, zoom: 5.2 },
   interaccion: { target: new T.Vector3(MEETING_POS[0], 1.02, MEETING_POS[2]), yaw: 0.32, pitch: .30, zoom: 3.9 },
 }
 
