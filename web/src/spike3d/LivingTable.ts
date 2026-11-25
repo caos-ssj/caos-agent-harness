@@ -199,7 +199,9 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
         const first = mine.filter(t => t.status === 'pending').sort((p, q2) => (p.position ?? p.id) - (q2.position ?? q2.id))[0]
         const what = now ?? first ?? null
         const line = needs ? 'needs you' : now ? (now.skill ? `working as ${now.skill}` : 'working') : next ? `${next} in its queue` : 'free'
-        plates.set(i, here ? `${cast[q].name}|${what?.id}|${what?.title}|${line}` : '', here ? (c, w, h) => {
+        // The key holds the very words that are drawn: when the public view hides them, the plate is drawn again
+        const words = what ? titleOf(what, 30) : ''
+        plates.set(i, here ? `${cast[q].name}|${words}|${line}` : '', here ? (c, w, h) => {
           plate(c, w, h, needs ? NEEDS : cast[q].accent, .90)
           c.textAlign = 'left'
           c.fillStyle = '#F2F8FF'
@@ -208,7 +210,7 @@ export function createLongTable(parent: T.Group, shared: MachineMaterials) {
           c.fillStyle = needs ? NEEDS : now ? CYAN : '#B4C8DA'
           c.font = sans(500, 40)
           c.fillText(line, 28, 128, w - 50)
-          if (what) { c.fillStyle = '#DCE8F3'; c.fillText(titleOf(what, 30), 28, 192, w - 50) }
+          if (words) { c.fillStyle = '#DCE8F3'; c.fillText(words, 28, 192, w - 50) }
         } : null)
       })
       seams.instanceColor!.needsUpdate = true

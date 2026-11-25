@@ -848,7 +848,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   markRef.current = {
     title: 'CAOS LAB · 3D',
     caption: tour ? { name: STOPS[tour.at].name, what: STOPS[tour.at].what, gets: STOPS[tour.at].gets, color: ZONE_COLOR[STOPS[tour.at].zone] ?? '#E4EEF7' } : undefined,
-    note: simMode || simLocalMode ? 'SIMULATED DATA' : offline || !data ? 'NO LIVE DATA' : `LIVE BOARD · ${data.tasks.length} TASKS · TEXT HIDDEN`,
+    note: simMode || simLocalMode ? (data?.tasks.length ? 'SIMULATED ACTIVITY · COUNTS OF A REAL BOARD' : 'SIMULATED DATA') : offline || !data ? 'NO LIVE DATA' : `LIVE BOARD · ${data.tasks.length} TASKS · TEXT HIDDEN`,
   }
   function enterPublic() {
     closePanel()
