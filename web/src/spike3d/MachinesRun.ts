@@ -7,14 +7,28 @@ import { machineKit } from './Machines'
 
 // --- Plan: holographic tree --------------------------------------------------------------
 
-export interface TreeNode { id: string; title: string; agent: string; state: string; level: number; parents: string[]; /** What was tried before, in words. */ tried?: string }
+export interface TreeNode { id: string; title: string; agent: string; state: string; level: number; parents: string[]; /** What was tried before, in words. */ tried?: string; /** What the project's own check said of it. */ proof?: { ok: boolean | null; text: string } }
+
+const CHECKED: Record<string, { ok: boolean | null; text: string }> = {
+  verified: { ok: true, text: 'passed the check of the project' }, verify_failed: { ok: false, text: 'did not pass the check of the project' },
+  red_before: { ok: null, text: 'the project was failing before it' }, empty: { ok: null, text: 'changed no file' }, conflict: { ok: null, text: 'clashes with what is saved: not checked' },
+}
+/** In words: what the check said and, when several tried it, how many passed. */
+export function proofOf(check: string | null | undefined, race: readonly { agent: string; passed: boolean; lines: number | null; won: boolean }[] | undefined): TreeNode['proof'] {
+  const won = race?.find(r => r.won)
+  if (race?.length) {
+    const passed = race.filter(r => r.passed).length
+    return { ok: won ? true : null, text: won ? `${race.length} tried it, ${passed} passed: ${agentName(won.agent)} changed the least` : `${race.length} try it at once` }
+  }
+  return check ? CHECKED[check] ?? { ok: null, text: 'not checked' } : undefined
+}
 
 /** Level = longest chain of things it waits for, in the plan that runs or in the draft. */
 export function treeNodes(runs: readonly OfficeOrchestration[], draft: OrchestrationPlan | null): TreeNode[] {
   const run = runs[0]
   const list = run
-    ? run.subtasks.map(s => ({ id: s.id, title: s.title, agent: s.agent, state: (s.state === 'delivered' && s.empty ? 'empty' : s.state) as string, deps: s.depends_on ?? [], tried: s.tried?.length ? `${s.tried.length === 1 ? 'one attempt' : `${s.tried.length} attempts`} before: ${[...new Set(s.tried.map(t => agentName(t.agent)))].join(', ')}` : undefined }))
-    : (draft?.subtasks ?? []).map(s => ({ id: s.id, title: s.title, agent: s.agent, state: 'draft', deps: s.depends_on, tried: undefined as string | undefined }))
+    ? run.subtasks.map(s => ({ id: s.id, title: s.title, agent: s.agent, state: (s.state === 'delivered' && s.empty ? 'empty' : s.state) as string, deps: s.depends_on ?? [], proof: proofOf(s.check, s.race), tried: s.tried?.length ? `${s.tried.length === 1 ? 'one attempt' : `${s.tried.length} attempts`} before: ${[...new Set(s.tried.map(t => agentName(t.agent)))].join(', ')}` : undefined }))
+    : (draft?.subtasks ?? []).map(s => ({ id: s.id, title: s.title, agent: s.agent, state: 'draft', deps: s.depends_on, tried: undefined as string | undefined, proof: undefined as TreeNode['proof'] }))
   const byId = new Map(list.map(s => [s.id, s]))
   const depth = new Map<string, number>()
   const level = (id: string, seen: ReadonlySet<string> = new Set()): number => {

@@ -157,7 +157,7 @@ describe('OrchestrationLive progress, live steps & waiting reasons', () => {
     })
     vi.spyOn(api, 'getRunOverview').mockResolvedValue(liveOverview)
 
-    const baseSub = { skill: null, depends_on: [], tried: [], brief: '', scout_ms: null, scout_cached: false, result: '', error: '', note: '', worktree: null, diff: '', duration_ms: null, scout: false, task: 'hacer', criteria: 'ok' }
+    const baseSub = { skill: null, depends_on: [], tried: [], check: null, race: [], brief: '', scout_ms: null, scout_cached: false, result: '', error: '', note: '', worktree: null, diff: '', duration_ms: null, scout: false, task: 'hacer', criteria: 'ok' }
     const orch: OrchestrationState = {
       orchestrator: 'agy',
       orchestrator_model: 'gemini-4-hydrogen-high',

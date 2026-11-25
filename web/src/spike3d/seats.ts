@@ -122,11 +122,11 @@ const renamePlan = (p: OrchestrationPlan, f: (n: string) => string): Orchestrati
   recommended_orchestrator: p.recommended_orchestrator ? f(p.recommended_orchestrator) : p.recommended_orchestrator,
   pool: p.pool.map(f),
   scout: p.scout ? f(p.scout) : p.scout,
-  subtasks: p.subtasks.map(s => ({ ...s, agent: f(s.agent) })),
+  subtasks: p.subtasks.map(s => ({ ...s, agent: f(s.agent), ...(s.rivals ? { rivals: s.rivals.map(f) } : {}) })),
 })
 
 const seatRun = (run: OfficeOrchestration): OfficeOrchestration => ({
-  ...run, orchestrator: toSeat(run.orchestrator), subtasks: run.subtasks.map(s => ({ ...s, agent: toSeat(s.agent), ...(s.tried ? { tried: s.tried.map(t => ({ ...t, agent: toSeat(t.agent) })) } : {}) })),
+  ...run, orchestrator: toSeat(run.orchestrator), subtasks: run.subtasks.map(s => ({ ...s, agent: toSeat(s.agent), ...(s.tried ? { tried: s.tried.map(t => ({ ...t, agent: toSeat(t.agent) })) } : {}), ...(s.race ? { race: s.race.map(r => ({ ...r, agent: toSeat(r.agent) })) } : {}) })),
 })
 
 const seatEvent = (ev: ActivityEvent): ActivityEvent => ({ ...ev, agent: toSeat(ev.agent) })

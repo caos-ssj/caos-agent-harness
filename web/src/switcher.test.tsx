@@ -136,13 +136,16 @@ describe('2D/3D switcher and Sala Local UI integration', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders 2D view by default when ?prueba3d=1 is absent', async () => {
+  it('opens the lab by default, and the office when the address names one of its pages', async () => {
     installApiMocks()
     render(<Root />)
-    const btn3d = await screen.findByTestId('switch-to-3d')
-    expect(btn3d).toBeInTheDocument()
+    expect(await screen.findByTestId('switch-to-2d')).toBeInTheDocument()
+    expect(sceneMod.createScene).toHaveBeenCalledTimes(1)
+    cleanup()
+    window.history.replaceState(null, '', '/#office')
+    render(<Root />)
+    expect(await screen.findByTestId('switch-to-3d')).toBeInTheDocument()
     expect(document.querySelector('.spike')).toBeNull()
-    expect(sceneMod.createScene).not.toHaveBeenCalled()
   })
 
   it('renders 3D directly with ?prueba3d=1&calidad=media&sim=1&vista=noche', async () => {
@@ -160,6 +163,7 @@ describe('2D/3D switcher and Sala Local UI integration', () => {
 
   it('switches cleanly 2D -> 3D -> 2D in-app and calls Scene.dispose()', async () => {
     installApiMocks()
+    window.history.replaceState(null, '', '/#office')
     render(<Root />)
     const btn3d = await screen.findByTestId('switch-to-3d')
     fireEvent.click(btn3d)
@@ -178,6 +182,7 @@ describe('2D/3D switcher and Sala Local UI integration', () => {
 
   it('prevents Tauri auto-launch loop on in-app switch while keeping Abrir en navegador working', async () => {
     installApiMocks()
+    window.history.replaceState(null, '', '/#office')
     const token = 'b'.repeat(64)
     const opened: string[] = []
     const invoke = vi.fn(async (cmd: string, args?: { url?: string }) => {

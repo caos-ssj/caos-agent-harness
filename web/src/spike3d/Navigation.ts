@@ -1,3 +1,4 @@
+import { BOARDS } from './LivingBoards'
 import type { Position } from './Cast'
 import {
   ANALYSIS_TABLE_POS,
@@ -13,9 +14,11 @@ import {
   consoleCenter,
   eastWall,
   frontCut,
+  knownAnchor,
   localAnchor,
   mutationAnchor,
   northWall,
+  portsAnchor,
   scopeAnchor,
   westWall,
 } from './LabLayout'
@@ -42,12 +45,12 @@ export interface SpotPose {
 
 /** Verified unobstructed standing spots facing each of the 8 laboratory stations. */
 export const MACHINE_SPOTS: Record<MachineSpotId, SpotPose> = {
-  mutation: { position: [mutationAnchor[0] + .4, 0, mutationAnchor[2] + 1.95], yaw: Math.PI },
-  local_room: { position: [localAnchor[0] + 1.0, 0, localAnchor[2] - 1.45], yaw: 0 },
-  oscilloscope: { position: [scopeAnchor[0] + .9, 0, scopeAnchor[2] - 1.30], yaw: 0 },
-  archive: { position: [archiveAnchor[0] - .6, 0, archiveAnchor[2] - 1.35], yaw: 0 },
+  mutation: { position: [mutationAnchor[0] + .4, 0, mutationAnchor[2] + 2.30], yaw: Math.PI },
+  local_room: { position: [localAnchor[0] + 1.0, 0, localAnchor[2] - 1.78], yaw: 0 },
+  oscilloscope: { position: [scopeAnchor[0] + .9, 0, scopeAnchor[2] - 1.55], yaw: 0 },
+  archive: { position: [archiveAnchor[0] - .6, 0, archiveAnchor[2] - 1.60], yaw: 0 },
   reactor: { position: [COMPUTE_CORE_POS[0] - 2.2, 0, COMPUTE_CORE_POS[2] + 1.65], yaw: Math.PI },
-  ab_table: { position: [ANALYSIS_TABLE_POS[0], 0, ANALYSIS_TABLE_POS[2] + 1.30], yaw: Math.PI },
+  ab_table: { position: [ANALYSIS_TABLE_POS[0], 0, ANALYSIS_TABLE_POS[2] + 1.70], yaw: Math.PI },
   wall: { position: [DATA_WALL_POS[0] - 1.1, 0, DATA_WALL_POS[2] - .15], yaw: Math.PI },
   plan_board: { position: [consoleCenter[0] - 5.25, 0, consoleCenter[2]], yaw: Math.PI / 2 },
 }
@@ -93,21 +96,24 @@ const circle = (x: number, z: number, r: number, pad = 0.22): CircleObstacle => 
 /** Individual obstacle footprints (never merged GLTF group AABBs). */
 export const OBSTACLES: readonly Obstacle[] = [
   // Test
-  circle(mutationAnchor[0], mutationAnchor[2], 1.45, 0.12),
-  box(ANALYSIS_TABLE_POS[0] - 1.60, ANALYSIS_TABLE_POS[0] + 1.60, ANALYSIS_TABLE_POS[2] - 0.80, ANALYSIS_TABLE_POS[2] + 0.80, 0.10),
-  box(scopeAnchor[0] - 2.35, scopeAnchor[0] + 2.35, scopeAnchor[2] - 0.75, scopeAnchor[2] + 0.75, 0.12),
+  circle(mutationAnchor[0], mutationAnchor[2], 1.77, 0.12),
+  ...BOARDS.map(b => box(b.at[0] - 1.0, b.at[0] + 1.0, b.at[2] - .55, b.at[2] + .55, 0.10)),
+  circle(knownAnchor[0], knownAnchor[2], 1.18, 0.12),
+  circle(portsAnchor[0], portsAnchor[2], 1.28, 0.12),
+  box(ANALYSIS_TABLE_POS[0] - 2.25, ANALYSIS_TABLE_POS[0] + 2.25, ANALYSIS_TABLE_POS[2] - 1.05, ANALYSIS_TABLE_POS[2] + 1.05, 0.10),
+  box(scopeAnchor[0] - 2.87, scopeAnchor[0] + 2.87, scopeAnchor[2] - 0.92, scopeAnchor[2] + 0.92, 0.12),
 
   // Run · lock, the table with its six chairs, local models
   box(COMPUTE_CORE_POS[0] - 4.50, COMPUTE_CORE_POS[0] + 4.50, COMPUTE_CORE_POS[2] - 1.10, COMPUTE_CORE_POS[2] + 1.10, 0.10),
   box(consoleCenter[0] - 4.60, consoleCenter[0] + 4.60, consoleCenter[2] - 1.36, consoleCenter[2] + 1.36, 0.14),
-  box(localAnchor[0] - 1.75, localAnchor[0] + 1.75, localAnchor[2] - 0.85, localAnchor[2] + 0.85, 0.12),
+  box(localAnchor[0] - 2.22, localAnchor[0] + 2.22, localAnchor[2] - 1.06, localAnchor[2] + 1.06, 0.12),
 
   // Review · timeline, your desk and the delivery that floats over it, memory
   circle(brainReserve[0], brainReserve[2], 0.42, 0.10),
   box(DATA_WALL_POS[0] - 2.30, DATA_WALL_POS[0] + 2.30, DATA_WALL_POS[2] - 2.40, DATA_WALL_POS[2] - 0.80, 0.14),
   box(DIRECTOR_DESK_POS[0] - 1.35, DIRECTOR_DESK_POS[0] + 1.35, DIRECTOR_DESK_POS[2] - 0.10, DIRECTOR_DESK_POS[2] + 0.36, 0.08),
   circle(DIRECTOR_DESK_POS[0], DIRECTOR_DESK_POS[2] - 1.09, 0.70, 0.10),
-  box(archiveAnchor[0] - 1.70, archiveAnchor[0] + 1.70, archiveAnchor[2] - 0.85, archiveAnchor[2] + 0.85, 0.12),
+  box(archiveAnchor[0] - 2.05, archiveAnchor[0] + 2.05, archiveAnchor[2] - 1.02, archiveAnchor[2] + 1.02, 0.12),
 
   // Zone 4 · Balcony furniture (leaves sofa seating and rail spots clear)
   circle(11.95, -0.58, 0.35, 0.16),

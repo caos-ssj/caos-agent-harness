@@ -69,7 +69,10 @@ export function fromTemplate(id: string, goal: string, options: readonly string[
   }))
 }
 
-export function PlanConsole({ runs = [], finished = [], route: given, handlers, onCancel, onResult, plan, onPlan, agents, skills = [], blocked, busy, message, onPropose, onLaunch, spent = null, canSuggest = false }: {
+export function PlanConsole({ runs = [], finished = [], route: given, handlers, onCancel, onResult, plan, onPlan, agents, skills = [], blocked, busy, message, onPropose, onLaunch, spent = null, canSuggest = false, canRace = false, canCheck = false, families }: {
+  families?: Readonly<Record<string, string>>
+  canRace?: boolean
+  canCheck?: boolean
   spent?: LiveState['plans'][number] | null
   canSuggest?: boolean
   /** Plans running now, and the ones that ended and wait for a decision. */
@@ -102,12 +105,15 @@ export function PlanConsole({ runs = [], finished = [], route: given, handlers, 
   const edit = (patch: Partial<OrchestrationPlan>) => { setArmed(false); onPlan({ ...plan, ...patch, source: 'edited' }) }
   const editSub = (id: string, patch: Partial<OrchestrationSubtask>) =>
     edit({ subtasks: plan.subtasks.map(s => (s.id === id ? { ...s, ...patch } : s)) })
+  /** Who can be given the same part at once: an agent that writes files. Local models and plain APIs do not. */
+  const coder = (seat: string) => !families || !['api', 'local'].includes(families[seat] ?? '')
   const writers = plan.subtasks.filter(s => s.mode === 'isolated')
   const here = given ?? routeOf(runs, finished, null, [], false)
   const live = here.kind === 'running' || here.kind === 'finished'
   const draft = routeOf([], [], plan, [], false)
-  const calls = plan.subtasks.length + 1
-  const cap = plan.cap ?? { calls: Math.min(80, 2 * plan.subtasks.length + 1), minutes: 60 }
+  const rivals = plan.subtasks.reduce((n, s) => n + (s.mode === 'isolated' ? s.rivals?.length ?? 0 : 0), 0)
+  const calls = plan.subtasks.length + rivals + 1
+  const cap = plan.cap ?? { calls: Math.min(80, 2 * plan.subtasks.length + rivals + 1), minutes: 60 }
   const [offers, setOffers] = useState<Record<string, AgentSuggestion[]>>({})
   const asked = plan.subtasks.map(s => `${s.mode}|${s.skill ?? ''}`)
   useEffect(() => {
@@ -190,17 +196,28 @@ export function PlanConsole({ runs = [], finished = [], route: given, handlers, 
               </fieldset>
             )}
             <div className="spike-subtask-meta">
-              <select value={sub.agent} onChange={e => editSub(sub.id, { agent: e.target.value })} aria-label={`Agent of subtask ${i + 1}`}>
+              <select value={sub.agent} onChange={e => editSub(sub.id, { agent: e.target.value, ...(sub.rivals ? { rivals: sub.rivals.filter(r => r !== e.target.value) } : {}) })} aria-label={`Agent of subtask ${i + 1}`}>
                 {!options.includes(sub.agent) && <option value={sub.agent}>{agentName(sub.agent)} (not here)</option>}
                 {options.map(q => <option key={q} value={q}>{agentName(q)}</option>)}
               </select>
-              <select value={sub.mode} onChange={e => editSub(sub.id, { mode: e.target.value as OrchestrationSubtask['mode'] })} aria-label={`Mode of subtask ${i + 1}`}>
+              <select value={sub.mode} onChange={e => editSub(sub.id, { mode: e.target.value as OrchestrationSubtask['mode'], ...(sub.rivals ? { rivals: [] } : {}) })} aria-label={`Mode of subtask ${i + 1}`}>
                 <option value="readonly">Only reads</option>
                 <option value="isolated">Writes in its own copy</option>
               </select>
               {(() => { const o = offerFor(sub); return o ? <small className="lab-offer" data-testid="part-offer">{o.seat === sub.agent ? `${agentName(o.seat)} is the one this lab would pick: ${o.why}.` : <>This lab would pick {agentName(o.seat)}: {o.why}. <button type="button" onClick={() => editSub(sub.id, { agent: o.seat })}>Use {agentName(o.seat)}</button></>}</small> : null })()}
               <button type="button" onClick={() => edit({ subtasks: withoutSubtask(plan.subtasks, sub.id) })} aria-label={`Remove subtask ${i + 1}`}>Remove</button>
             </div>
+            {canRace && sub.mode === 'isolated' && (
+              <fieldset className="lab-waits" data-testid="part-rivals">
+                <legend>Also try it with</legend>
+                {options.filter(o => o !== sub.agent && coder(o)).map(o => {
+                  const on = sub.rivals?.includes(o) ?? false
+                  return <label key={o} className="tech-check"><input type="checkbox" checked={on} disabled={!on && (sub.rivals?.length ?? 0) >= 2}
+                    onChange={e => editSub(sub.id, { rivals: e.target.checked ? [...(sub.rivals ?? []), o] : (sub.rivals ?? []).filter(r => r !== o) })} /> {agentName(o)}</label>
+                })}
+                <small>Each works in its own copy, without knowing of the others. Of those that pass the check, the one that changes least is kept. Every one is a call.</small>
+              </fieldset>
+            )}
           </details>
         ))}
         <div className="tech-sheet-actions">
@@ -213,6 +230,7 @@ export function PlanConsole({ runs = [], finished = [], route: given, handlers, 
             <label>Calls at most<input type="number" min={1} max={80} value={cap.calls} aria-label="Calls at most" onChange={e => edit({ cap: { ...cap, calls: Math.max(1, Math.min(80, Math.round(Number(e.target.value) || 1))) } })} /></label>
             <label>Minutes at most<input type="number" min={1} max={480} value={cap.minutes} aria-label="Minutes at most" onChange={e => edit({ cap: { ...cap, minutes: Math.max(1, Math.min(480, Math.round(Number(e.target.value) || 1))) } })} /></label>
             <label className="tech-check"><input type="checkbox" checked={plan.again !== false} onChange={e => edit({ again: e.target.checked })} /> If a part fails, try again and then give it to another agent</label>
+            {canCheck && <label className="tech-check"><input type="checkbox" checked={plan.check !== false} onChange={e => edit({ check: e.target.checked })} /> Run the check of the project on every change, and give it back to its author if it fails</label>}
           </fieldset>
         )}
         <div className="lab-actions">
@@ -223,7 +241,7 @@ export function PlanConsole({ runs = [], finished = [], route: given, handlers, 
           {armed && !problems.length && !blocked ? (
             <>
               <div data-testid="plan-summary" className="lab-summary">
-                <p>This creates {plan.subtasks.length} real {plan.subtasks.length === 1 ? 'task' : 'tasks'} led by {cast[plan.orchestrator as Queue]?.name ?? plan.orchestrator} and makes {calls} calls: one per part and one to join them{plan.again !== false ? `, and more if a part fails, never above ${cap.calls}` : ''}. It spends quota and stops after {cap.minutes} minutes.</p>
+                <p>This creates {plan.subtasks.length} real {plan.subtasks.length === 1 ? 'task' : 'tasks'} led by {cast[plan.orchestrator as Queue]?.name ?? plan.orchestrator} and makes {calls} calls: one per part{rivals ? `, ${rivals} more for the parts that several try` : ''} and one to join them{plan.again !== false ? `, and more if a part fails, never above ${cap.calls}` : ''}. It spends quota and stops after {cap.minutes} minutes.</p>
                 <p>Agents: {[...new Set(plan.subtasks.map(s => s.agent))].map(agentName).join(', ')}.</p>
                 <p>{writers.length ? `${writers.map(s => `${agentName(s.agent)} (${s.title})`).join(', ')} may write, in their own copy.` : 'Nobody may write.'}</p>
               </div>

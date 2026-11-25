@@ -29,7 +29,10 @@ export const scopeAnchor: Position = [COLUMN.test, 0, ROW.front - .1]
 // Review · the timeline behind, your office beside the table, memory in front
 export const DATA_WALL_POS: Position = [COLUMN.review, 0, ROW.back + 1.1]
 export const DIRECTOR_DESK_POS: Position = [COLUMN.review, 0, .75]
-export const archiveAnchor: Position = [COLUMN.review, 0, ROW.front + .35]
+export const archiveAnchor: Position = [COLUMN.review, 0, ROW.front + .05]
+// The team: what is known and what it is plugged into, between the columns, along the glass
+export const knownAnchor: Position = [1.95, 0, ROW.back - .1]
+export const portsAnchor: Position = [-12.1, 0, ROW.back - .1]
 // Two people hand something over in the aisle in front of the table
 export const MEETING_POS: Position = [COLUMN.run, 0, 2.95]
 

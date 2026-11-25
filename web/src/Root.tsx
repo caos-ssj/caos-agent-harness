@@ -14,18 +14,20 @@ const SPIKE_PARAMS = [
   'ficha',
   'calidad',
   'embebido',
+  'plano',
 ] as const
 
-const readPrueba3d = () =>
-  typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('prueba3d') === '1'
+const asks3d = () => new URLSearchParams(window.location.search).get('prueba3d') === '1'
+/** The program opens in the lab. An address that names a page of the office opens that page. */
+const readLab = () => typeof window !== 'undefined' && (asks3d() || !/^#[a-z]/i.test(window.location.hash) || window.location.hash.startsWith('#sesion-laboratorio'))
 
 export const Root: React.FC = () => {
-  const [show3D, setShow3D] = useState<boolean>(readPrueba3d)
-  const [inApp3D, setInApp3D] = useState<boolean>(false)
+  const [show3D, setShow3D] = useState<boolean>(readLab)
+  const [inApp3D, setInApp3D] = useState<boolean>(() => typeof window !== 'undefined' && !asks3d())
 
   useEffect(() => {
     const onPopState = () => {
-      const next = readPrueba3d()
+      const next = readLab()
       setShow3D(next)
       if (!next) setInApp3D(false)
     }

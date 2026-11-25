@@ -4,7 +4,7 @@ import {
   watchEvents,
   type ActivityEvent,
   type LiveState,
-  type Toolbelt,
+  type Toolbelt, type ProjectNotes, type ToolInfo,
   type OfficeLab,
   type OfficeOrchestration,
   type OrchestrationPlan,
@@ -20,6 +20,8 @@ import { resolveLocalServers, type LocalServerState } from './localState'
 import { detectHandoffPairs, participantsFor, type HandoffPair } from './Meeting'
 import { localClock, phaseLabel, type DayPhase } from './Period'
 import type { QualityLevel, QualityStatus } from './Quality'
+import { FlatLab, type Reading } from './FlatLab'
+import { canDraw, rememberView, startsFlat } from './flat'
 import { createScene } from './Scene'
 import { ArchiveConsole, LocalConsole, MatchConsole, TrayConsole } from './WorkConsoles'
 import { AgentCard } from './AgentCard'
@@ -29,7 +31,7 @@ import { PublicControls } from './PublicControls'
 import { GuideTour, STOPS } from './GuideTour'
 import { liveLine } from './LiveWork'
 import { MemoryConsole } from './MemoryConsole'
-import { AgentsConsole, ConnectionsConsole, ExpertsConsole } from './TeamConsole'
+import { AgentsConsole, ConnectionsConsole, portsOf, ExpertsConsole } from './TeamConsole'
 import { publicEvents, publicRuns, publicTasks } from './publicView'
 import { createRecorder, FORMATS, type Format } from './Recorder'
 import { SettingsMenu, type Ambience } from './SettingsMenu'
@@ -69,10 +71,11 @@ const INSTRUMENT_PRESET_MAP: Record<LabInstrumentId, CameraPreset> = {
   cerebro: 'cerebro',
 }
 
+const TEAM_PRESET: Record<TeamId, CameraPreset> = { agents: 'cerebro', experts: 'cerebro', memory: 'memoria', connections: 'conexiones' }
 const ZONE_COLOR: Record<string, string> = { test: '#6EE7B7', run: '#5CE1E6', review: '#A78BFA', team: '#F0A9C0' }
 
 function chipFor(item: Exclude<CameraPick, null>) {
-  if (isLabInstrumentId(item) || item === 'review' || item === 'tray' || item === 'whiteboard') {
+  if (isLabInstrumentId(item) || item === 'review' || item === 'tray' || item === 'whiteboard' || item === 'memory' || item === 'connections') {
     const tool: ToolId = item === 'review' ? 'tray' : item
     return { ...TOOL[tool], color: ZONE_COLOR[zoneOf(tool) ?? ''] ?? '#5CE1E6', action: 'Click to open' }
   }
@@ -97,7 +100,7 @@ export interface SpikeProps {
 const VALID_VISTAS = new Set<CameraPreset>([
   'live', 'noche', 'dia', 'amanecer', 'atardecer', 'laboratorio', 'planta', 'cerebro', 'racks', 'ciudad', 'balcon', 'bandeja', 'pizarra',
   'archivo', 'local', 'efecto-encargo', 'efecto-aterrizaje', 'tuberia', 'mutacion', 'interaccion', 'rotulo',
-  'mesa-holografica', 'supercomputador', 'osciloscopio', 'muro-curvo',
+  'mesa-holografica', 'supercomputador', 'osciloscopio', 'muro-curvo', 'memoria', 'conexiones',
 ])
 
 const SIM_ROSTER: Record<Queue, Pose> = {
@@ -319,6 +322,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   const [message, setMessage] = useState('')
   const [live, setLive] = useState<LiveState | null>(null)
   const [belt, setBelt] = useState<Toolbelt | null>(null)
+  const [notes, setNotes] = useState<ProjectNotes | null>(null)
+  const [tools, setTools] = useState<readonly ToolInfo[]>([])
   const [teamTool, setTeamTool] = useState<TeamId>('agents')
   const [tour, setTour] = useState<{ at: number; playing: boolean; recording?: boolean } | null>(null)
   const [browserError, setBrowserError] = useState(false)
@@ -338,7 +343,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   function openTool(id: ToolId) {
     if (id === 'whiteboard') openPanel('whiteboard', 'pizarra')
     else if (id === 'tray') openTray()
-    else if (isTeam(id)) { setTeamTool(id); setWide(false); openPanel('team', 'cerebro') }
+    else if (isTeam(id)) { setTeamTool(id); setWide(false); openPanel('team', TEAM_PRESET[id]) }
     else openInstrument(id)
   }
   function openInstrument(id: LabInstrumentId) {
@@ -360,7 +365,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   function goStop(at: number) {
     const id = STOPS[at].id
     if (id === 'open' || id === 'close') scene.current?.overview()
-    else scene.current?.focusPreset(id === 'whiteboard' ? 'pizarra' : id === 'tray' ? 'bandeja' : isTeam(id) ? 'cerebro' : INSTRUMENT_PRESET_MAP[id])
+    else scene.current?.focusPreset(id === 'whiteboard' ? 'pizarra' : id === 'tray' ? 'bandeja' : isTeam(id) ? TEAM_PRESET[id] : INSTRUMENT_PRESET_MAP[id])
     setTour(prev => ({ playing: true, ...prev, at }))
   }
   function startGuide(record = false) {
@@ -431,6 +436,20 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   const [performanceSample, setPerformanceSample] = useState<FramePerformance | null>(null)
   const [fps, setFps] = useState<number | null>(null)
   const [renderError, setRenderError] = useState(false)
+  const [flat, setFlat] = useState(() => startsFlat(location.search))
+  const choseFlat = useRef(flat)
+  function switchView(next: boolean) {
+    choseFlat.current = next
+    rememberView(next)
+    const url = new URL(location.href)
+    if (next) url.searchParams.set('plano', '1')
+    else { url.searchParams.delete('plano'); url.searchParams.set('prueba3d', '1') }
+    history.replaceState(history.state, '', url)
+    setRenderError(false)
+    setNode(null)
+    setHovered(null)
+    setFlat(next)
+  }
   /** Sources that did not answer in the last reading: their consoles are not empty, they are unread. */
   const [unread, setUnread] = useState<string[]>([])
   const reload = useRef<() => unknown>(() => undefined)
@@ -461,7 +480,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
   }, [])
 
   useEffect(() => {
-    if (!host.current) return
+    if (!host.current || flat) return
     try {
       const created = createScene(host.current, {
         onContextLost: () => setRenderError(true),
@@ -484,6 +503,10 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
         onInstrument: inst => {
           if (publicRef.current) return
           openInstrument(inst)
+        },
+        onTeam: id => {
+          if (publicRef.current) return
+          openTool(id)
         },
         onHover: (item, x, y) => {
           if (hoverChip.current) placeChip(hoverChip.current, x, y)
@@ -508,12 +531,13 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       }
     } catch {
       setRenderError(true)
+      setFlat(true)
     }
     return () => {
       scene.current?.dispose()
       scene.current = null
     }
-  }, [initial.vista, initial.quality])
+  }, [initial.vista, initial.quality, flat])
 
   // Neither the panel nor the rail of people covers the subject: the camera recenters between the two
   useEffect(() => {
@@ -778,6 +802,16 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     return () => { alive = false }
   }, [topId, publicView])
 
+  const liveOf = (queue: Queue) => live?.agents[toAgent(queue)]
+  const liveWords = useMemo(() => {
+    const out: Record<string, string> = {}
+    if (!publicView) for (const q of seats) { const line = liveLine(live?.agents[toAgent(q)]); if (line) out[q] = line }
+    return out
+  }, [live, publicView, seats.join()])
+  const canDrawHere = useMemo(() => !flat || canDraw(), [flat])
+  /** What the two machines of the team show: counts, and the names of what is plugged in. */
+  const known = useMemo(() => (simMode ? { kept: 9, offered: 2 } : notes ? { kept: notes.kept.length, offered: notes.offered.length } : null), [simMode, notes])
+  const ports = useMemo(() => (providers ? portsOf(providers, belt, tools) : null), [providers, belt, tools])
   useEffect(() => {
     const running = runningIds
     const phaseOverride: DayPhase | null = ambience === 'auto' ? null : ambience
@@ -820,8 +854,15 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       rainEnabled,
       links,
       offline,
+      live: liveWords,
+      known,
+      ports,
     })
   }, [
+    flat,
+    liveWords,
+    known,
+    ports,
     presence,
     data,
     runs,
@@ -989,17 +1030,32 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     const id = window.setInterval(read, 1500)
     return () => { on = false; window.clearInterval(id) }
   }, [anyWork, engine?.started])
+  // The two machines of the team read what they show when the engine answers, and again after their panel was used or a plan ended
   useEffect(() => {
-    if (panel === 'team' && teamTool === 'connections' && engine?.features.includes('toolbelt')) api.getToolbelt().then(setBelt, () => setBelt(null))
-  }, [panel, teamTool, engine?.started])
-  const liveOf = (queue: Queue) => live?.agents[toAgent(queue)]
-  const liveWords = useMemo(() => {
-    const out: Record<string, string> = {}
-    if (!publicView) for (const q of seats) { const line = liveLine(live?.agents[toAgent(q)]); if (line) out[q] = line }
-    return out
-  }, [live, publicView, seats.join()])
+    if (engine?.features.includes('toolbelt')) api.getToolbelt().then(setBelt, () => setBelt(null))
+    if (engine?.features.includes('notes')) api.getNotes().then(setNotes, () => setNotes(null))
+    if (engine) api.getTools().then(r => setTools(r.tools), () => setTools([]))
+  }, [panel === 'team', teamTool, finished.length, engine?.started])
   const tool: ToolId | null = panel === 'instrument' ? activeInstrument : panel === 'team' ? teamTool : panel === 'whiteboard' || panel === 'tray' ? panel : null
   useEffect(() => { setGuide(false) }, [tool])
+  const readings = useMemo<Partial<Record<ToolId, Reading>>>(() => {
+    const say = (value: string | null, needs = false): Reading => ({ value: value ?? 'not read', needs })
+    const verdicts = (lab?.trust ?? []).reduce((n, t) => n + t.decided, 0)
+    const waits = data?.summary?.needs_you ?? null
+    return {
+      osciloscopio: say(lab ? `${verdicts} verdicts` : null), 'mesa-holografica': say(data ? 'two agents, one task' : null),
+      mutacion: say(lab ? (lab.mutation.total ? `${lab.mutation.caught} of ${lab.mutation.total} faults caught` : 'no report here') : null),
+      whiteboard: say(runs ? (runs.length ? 'a plan is running' : finished.length ? 'a plan waits for you' : 'no plan running') : null, finished.length > 0 && !runs?.length),
+      cerebro: say(data ? `${runningIds.size} running, ${queuedCount} queued` : null),
+      supercomputador: say(overview ? `${overview.waiting.length} to check, ${overview.landed.entries.length} saved` : null),
+      local: say(providers ? `${(providers.ollama_hosts ?? []).filter(h => h.online).length} on` : null),
+      tray: say(waits === null ? null : waits ? `${waits} waiting for you` : 'nothing waits', Boolean(waits)),
+      'muro-curvo': say(`${roomEvents.length} events`), archivo: say(data ? `${tasks.filter(t => t.delivered).length} on file` : null),
+      agents: say(data ? `${data.agents.filter(a => a.installed).length} installed` : null), experts: say(data ? `${data.skills.length} ready` : null),
+      memory: say(known ? `${known.kept} kept, ${known.offered} proposed` : null, Boolean(known?.offered)),
+      connections: say(ports ? `${ports.filter(p => p.on).length} of ${ports.length} found` : null),
+    }
+  }, [lab, data, runs, finished, overview, providers, roomEvents, tasks, known, ports, runningIds, queuedCount])
   /** The plan on the table, as the room shows it. The draft is shown by its own editor. */
   const route = useMemo(() => routeOf(simMode ? [] : shownRuns ?? [], shownFinished, null, simMode ? [] : tasks, false), [simMode, shownRuns, shownFinished, tasks])
   const parts: PartHandlers = {
@@ -1087,6 +1143,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       data-tour={tour ? 'true' : 'false'}
       data-format={publicView ? format : 'wide'}
       data-quality={qualityStatus.level}
+      data-flat={flat}
       data-reduced-motion={reducedMotion ? 'true' : 'false'}
     >
       {!publicView && <header className="spike-header">
@@ -1120,8 +1177,9 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
               {Boolean(data.summary?.needs_you) && <button type="button" className="lab-pill" data-needs="true" onClick={() => openTray()}>{data.summary!.needs_you} to decide</button>}
             </>
           )}
-          <button type="button" className="lab-what" data-testid="guide-open" onClick={() => startGuide()} title="A tour of the lab, explained">What is this?</button>
-          <button type="button" onClick={() => { if (panel) closePanel(); else scene.current?.overview() }} title="Home or 0">Overview</button>
+          {!flat && <button type="button" className="lab-what" data-testid="guide-open" onClick={() => startGuide()} title="A tour of the lab, explained">What is this?</button>}
+          {!flat && <button type="button" onClick={() => { if (panel) closePanel(); else scene.current?.overview() }} title="Home or 0">Overview</button>}
+          <button type="button" data-testid="switch-view" aria-pressed={flat} onClick={() => { if (panel) closePanel(); switchView(!flat) }}>{flat ? '3D view' : '2D view'}</button>
           <SettingsMenu
             ambience={ambience} onAmbience={setAmbience}
             fps={fps} quality={qualityStatus} onQuality={changeQuality}
@@ -1153,6 +1211,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
           ref={host}
           aria-label="CAOS lab in perspective with the city, a balcony and seven desks"
         />
+        {flat && !publicView && <FlatLab readings={readings} active={tool} onPick={openTool} why={choseFlat.current && !renderError ? (canDrawHere ? null : 'This machine draws without a graphics card, so the lab opens flat. The 3D view is still there to try.') : 'The 3D view could not open here. Everything works the same without it.'} />}
         {/* GPU-composited cinematic vignette & fine grain (zero WebGL FBO overhead) */}
         <div className="spike-vignette" aria-hidden="true" />
         {hovered && !publicView && (() => {
@@ -1298,7 +1357,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
           </p>
         )}
 
-        {renderError && (
+        {renderError && !flat && (
           <p className="spike-caption" role="alert">
             Could not open the WebGL scene. Desks and their actions still work.
           </p>
@@ -1389,7 +1448,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
               : teamTool === 'experts'
                 ? <ExpertsConsole skills={data?.skills ?? []} onAsk={expert => askFor({ expert })} />
                 : teamTool === 'memory'
-                ? <MemoryConsole blocked={block('notes')} />
+                ? <MemoryConsole blocked={block('notes')} onNotes={setNotes} />
                 : <ConnectionsConsole providers={providers} belt={belt} onManage={() => window.location.assign(`${location.pathname}#providers`)} />
           )}
 
@@ -1409,7 +1468,8 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
           {panel === 'whiteboard' && (
             <PlanConsole runs={simMode ? [] : shownRuns ?? []} finished={shownFinished} route={route} handlers={parts} onCancel={async id => { await api.cancelRun(id); await reload.current() }} onResult={openTray}
               plan={draftPlan} onPlan={p => { setPlanSaid(null); setDraftPlan(p) }} agents={agentNames} skills={data?.skills ?? []} blocked={writeBlock} busy={planBusy} message={planSaid}
-              spent={live?.plans.find(p => p.id === route.id) ?? null} canSuggest={!simMode && Boolean(engine?.features.includes('suggest'))}
+              spent={live?.plans.find(p => p.id === route.id) ?? null} canSuggest={!simMode && Boolean(engine?.features.includes('suggest'))} canRace={Boolean(engine?.features.includes('race'))} canCheck={Boolean(engine?.features.includes('check'))}
+              families={Object.fromEntries((data?.agents ?? []).map(a => [a.name, a.family ?? '']))}
               onPropose={() => void proposePlan()} onLaunch={() => void launchWhiteboardPlan()} />
           )}
 

@@ -87,6 +87,8 @@ export type SceneState = {
   showLabels?: boolean
   publicView?: boolean
   live?: Readonly<Record<string, string>>
+  known?: { kept: number; offered: number } | null
+  ports?: readonly { name: string; on: boolean; kind: 'tool' | 'local' | 'server' }[] | null
   rainEnabled?: boolean
   links?: readonly AgentLink[]
 }
@@ -187,6 +189,7 @@ export interface SceneCallbacks {
   onTray: () => void
   onWhiteboard: (part: string | null, x: number, y: number) => void
   onInstrument?: (instrument: LabInstrumentId) => void
+  onTeam?: (id: 'memory' | 'connections') => void
   onHover?: (item: CameraPick, x: number, y: number) => void
   onFps: (fps: number) => void
   onPerformance: (sample: FramePerformance | null) => void
@@ -709,6 +712,9 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
         installations.archiveHitMesh,
         installations.oscilloscopeHitMesh,
         installations.curvedWallHitMesh,
+        installations.knownHitMesh,
+        installations.portsHitMesh,
+        ...installations.boardHits,
         ...(brain ? [brain.hitMesh] : []),
       ]
       const instHit = ray.intersectObjects(instrumentTargets, false).find(nearestDepthOk)
@@ -719,6 +725,9 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       if (instHit?.object === installations.archiveHitMesh) return 'archivo'
       if (instHit?.object === installations.oscilloscopeHitMesh) return 'osciloscopio'
       if (instHit?.object === installations.curvedWallHitMesh) return 'muro-curvo'
+      if (instHit?.object === installations.knownHitMesh) return 'memory'
+      if (instHit?.object === installations.portsHitMesh) return 'connections'
+      if (instHit && installations.boardHits.includes(instHit.object as T.Mesh)) return (['osciloscopio', 'cerebro', 'review'] as const)[installations.boardHits.indexOf(instHit.object as T.Mesh)]
       if (brain && instHit?.object === brain.hitMesh) return 'cerebro'
       return null
     },
@@ -726,6 +735,7 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       if (item === 'review') callbacks.onReview()
       else if (item === 'tray') callbacks.onTray()
       else if (item === 'whiteboard') callbacks.onWhiteboard(picked.part, picked.x, picked.y)
+      else if (item === 'memory' || item === 'connections') callbacks.onTeam?.(item)
       else if (isLabInstrumentId(item)) callbacks.onInstrument?.(item)
       else callbacks.onCharacter(item)
     },
@@ -1260,6 +1270,9 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       agents: latestState.agents ?? [],
       runningIds: latestState.runningTaskIds ?? emptyTaskIds,
       live: latestState.publicView ? undefined : latestState.live,
+      known: latestState.known,
+      ports: latestState.ports,
+      hidePorts: latestState.publicView === true,
       screenDetail: camera.position.distanceToSquared(room.tvAnchor.position) < 13.2 ** 2,
       events: latestState.activityEvents ?? [],
       week: latestState.week ?? null,

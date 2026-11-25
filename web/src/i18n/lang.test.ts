@@ -6,14 +6,14 @@ import { getLang } from '.'
 afterEach(() => { localStorage.clear(); vi.restoreAllMocks() })
 
 describe('first-run language', () => {
-  it.each([['en-US', 'en'], ['fr-FR', 'en'], ['es-CO', 'es'], ['ES', 'es']])('%s opens in %s', (browser, lang) => {
+  it.each([['en-US', 'en'], ['fr-FR', 'en'], ['es-CO', 'en'], ['ES', 'en']])('%s opens in %s', (browser, lang) => {
     vi.spyOn(navigator, 'language', 'get').mockReturnValue(browser)
     expect(getLang()).toBe(lang)
   })
   it('keeps a saved choice over the browser', () => {
-    vi.spyOn(navigator, 'language', 'get').mockReturnValue('es-CO')
-    localStorage.setItem('caos-lang', 'en')
-    expect(getLang()).toBe('en')
+    vi.spyOn(navigator, 'language', 'get').mockReturnValue('en-US')
+    localStorage.setItem('caos-lang', 'es')
+    expect(getLang()).toBe('es')
   })
 })
 

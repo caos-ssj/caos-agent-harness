@@ -78,7 +78,7 @@ describe('public view in the page', () => {
 
 describe('language', () => {
   it('the lab speaks English: no accented text outside names, comments and data keys', () => {
-    const allowed = /^(Lía|Orión|LÍA|día|acompaña|ejecución del harness)$/
+    const allowed = /^(Español|Lía|Orión|LÍA|día|acompaña|ejecución del harness)$/
     const found: string[] = []
     const sources = import.meta.glob('./*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
     const files = Object.entries(sources).filter(([f]) => !/\.test\./.test(f))

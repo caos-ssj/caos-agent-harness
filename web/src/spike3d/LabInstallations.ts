@@ -16,6 +16,9 @@ import { createLock, lockReading } from './LivingRun'
 import { createLongTable, createRoute } from './LivingTable'
 import { routeOf } from './route'
 import { createFloor } from './LivingFloor'
+import { createBoards } from './LivingBoards'
+import { createKnown, createPorts, type KnownReading, type Port } from './LivingTeam'
+import { knownAnchor, portsAnchor } from './LabLayout'
 import { createCalibration, createIntegrity, createTrust } from './LivingTest'
 import { createWallRibbon } from './MachinesReview'
 import { createFlights } from './MachinesRun'
@@ -640,6 +643,17 @@ function createWallTV(props: T.Group, anchor: RoomRig['tvAnchor'], minimal: bool
   }
 }
 
+/** What each zone says under its name: the one line somebody would ask from the door. */
+function zoneReading(i: LabInstallationsUpdate): [string, string, string] {
+  const decided = (i.lab?.trust ?? []).reduce((n, t) => n + t.decided, 0)
+  const on = i.localServers.filter(s => s.online).length
+  return [
+    i.lab === null ? 'not read' : `${mutationScore(i.lab)} faults caught · ${decided} verdicts`,
+    i.tv.running === null ? 'not read' : `${i.tv.running} running · ${i.tv.pending ?? 0} queued · ${on} local`,
+    i.tv.review === null ? 'not read' : `${i.tv.review} waiting for you · ${i.traceCount ?? 0} on file`,
+  ]
+}
+
 export interface LabInstallationsUpdate {
   elapsed: number
   phase: DayPhase
@@ -648,6 +662,9 @@ export interface LabInstallationsUpdate {
   tasks: Task[]
   agents: readonly Agent[]
   runningIds: ReadonlySet<number>
+  known?: KnownReading | null
+  ports?: readonly Port[] | null
+  hidePorts?: boolean
   /** Seat -> what its agent reports now. Empty in the public view. */
   live?: Readonly<Record<string, string>>
   events: ActivityEvent[]
@@ -687,6 +704,10 @@ export interface LabInstallationsRig {
   supercomputerHitMesh: T.Mesh
   analysisTableHitMesh: T.Mesh
   curvedWallHitMesh: T.Mesh
+  knownHitMesh: T.Mesh
+  portsHitMesh: T.Mesh
+  /** Test, Run, Review. */
+  boardHits: T.Mesh[]
   attachDisplays(displays: Record<Queue, Display>): void
   triggerTaskCreated(queue: string): void
   triggerChangeLanded(): void
@@ -715,6 +736,9 @@ export function createLabInstallations(
   const wall = createWallRibbon(props, DATA_WALL_POS, sharedMats)
   const table = createLongTable(props, sharedMats)
   const floor = createFloor(props, sharedMats)
+  const known = createKnown(props, knownAnchor, sharedMats)
+  const boards = createBoards(props, sharedMats)
+  const ports = createPorts(props, portsAnchor, sharedMats)
   const steam = createBalconySteam(props, room.balconyTablePos, glowMap)
   // The hanging screen repeated the wall and the office: it stays built, out of sight, for the summary view
   const tvGroup = new T.Group()
@@ -737,6 +761,9 @@ export function createLabInstallations(
     supercomputerHitMesh: lock.hitMesh,
     analysisTableHitMesh: calibration.hitMesh,
     curvedWallHitMesh: wall.hitMesh,
+    knownHitMesh: known.hitMesh,
+    portsHitMesh: ports.hitMesh,
+    boardHits: boards.hits,
     attachDisplays(displays: Record<Queue, Display>) {
       livingDisplays?.dispose()
       livingDisplays = createLivingDisplays(displays)
@@ -764,7 +791,10 @@ export function createLabInstallations(
       calibration.update(input.elapsed, input.tasks, input.examples, input.reducedMotion)
       wall.update(input.elapsed, { events: input.events, review: input.tv.review, reducedMotion: input.reducedMotion }, input.quality.tvUpdateSec)
       table.update(input.elapsed, input.poses, activeSeats(), input.tasks, input.runningIds, input.reducedMotion, input.live)
-      floor.update(input.elapsed, input.runningIds.size, input.tv.review ?? 0, input.reducedMotion)
+      boards.update({ lab: input.lab, tasks: input.tasks, runningIds: input.runningIds, inbox: input.inbox, queued: input.tv.pending, agents: input.agents, hide: input.hidePorts === true })
+      known.update(input.known ?? null, input.elapsed, input.reducedMotion)
+      ports.update(input.ports ?? null, input.hidePorts === true, input.elapsed, input.reducedMotion)
+      floor.update(input.elapsed, input.runningIds.size, input.tv.review ?? 0, zoneReading(input), input.reducedMotion)
       steam.update(input.elapsed, input.reducedMotion)
       tv.update(input.elapsed, input.tv, input.reducedMotion, input.quality.tvUpdateSec, input.screenDetail)
       livingDisplays?.update(
@@ -776,7 +806,7 @@ export function createLabInstallations(
       )
     },
     dispose() {
-      for (const machine of [flights, landingPulse, integrity, trust, office, orchestration, memory, dies, lock, calibration, wall, table, floor]) machine.dispose()
+      for (const machine of [flights, landingPulse, integrity, trust, office, orchestration, memory, dies, lock, calibration, wall, table, floor, known, ports, boards]) machine.dispose()
       steam.dispose()
       tv.dispose()
       livingDisplays?.dispose()

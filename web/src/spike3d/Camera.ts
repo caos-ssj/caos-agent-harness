@@ -16,8 +16,7 @@ import {
   scopeAnchor,
   mutationAnchor,
   northWall,
-  westWall,
-} from './LabLayout'
+  westWall, knownAnchor, portsAnchor } from './LabLayout'
 
 export type LabInstrumentId =
   | 'mutacion'
@@ -29,7 +28,7 @@ export type LabInstrumentId =
   | 'muro-curvo'
   | 'cerebro'
 
-export type Pick = 'review' | 'tray' | 'whiteboard' | LabInstrumentId | Queue | null
+export type Pick = 'review' | 'tray' | 'whiteboard' | 'memory' | 'connections' | LabInstrumentId | Queue | null
 
 const INSTRUMENT_IDS = new Set<string>([
   'mutacion',
@@ -47,6 +46,8 @@ export function isLabInstrumentId(v: unknown): v is LabInstrumentId {
 }
 export type CameraPreset =
   | 'live'
+  | 'memoria'
+  | 'conexiones'
   | 'noche'
   | 'dia'
   | 'amanecer'
@@ -106,6 +107,8 @@ const PRESETS: Record<
   supercomputador: { target: new T.Vector3(COMPUTE_CORE_POS[0] - .2, 1.35, COMPUTE_CORE_POS[2]), yaw: -.50, pitch: .26, zoom: 3.4 },
   osciloscopio: { target: new T.Vector3(scopeAnchor[0], 1.15, scopeAnchor[2]), yaw: 0, pitch: .44, zoom: 4.0 },
   'muro-curvo': { target: new T.Vector3(DATA_WALL_POS[0], 1.40, DATA_WALL_POS[2] - 1.0), yaw: .0, pitch: .40, zoom: 5.2 },
+  memoria: { target: new T.Vector3(knownAnchor[0], 2.0, knownAnchor[2]), yaw: -.16, pitch: .20, zoom: 4.0 },
+  conexiones: { target: new T.Vector3(portsAnchor[0], 2.2, portsAnchor[2]), yaw: .12, pitch: .18, zoom: 3.8 },
   interaccion: { target: new T.Vector3(MEETING_POS[0], 1.02, MEETING_POS[2]), yaw: 0.32, pitch: .30, zoom: 3.9 },
 }
 
@@ -405,7 +408,7 @@ export function controlCamera(
       cancelClick()
       return
     }
-    if (hit === 'review' || hit === 'tray' || hit === 'whiteboard' || isLabInstrumentId(hit)) {
+    if (hit === 'review' || hit === 'tray' || hit === 'whiteboard' || hit === 'memory' || hit === 'connections' || isLabInstrumentId(hit)) {
       cancelClick()
       onClick(hit)
       return
@@ -416,7 +419,7 @@ export function controlCamera(
 
   function doubleClick(e: MouseEvent) {
     const hit = pick(e.clientX, e.clientY)
-    if (!hit || hit === 'review' || hit === 'tray' || hit === 'whiteboard' || isLabInstrumentId(hit)) return
+    if (!hit || hit === 'review' || hit === 'tray' || hit === 'whiteboard' || hit === 'memory' || hit === 'connections' || isLabInstrumentId(hit)) return
     e.preventDefault()
     cancelClick()
     focus(hit)

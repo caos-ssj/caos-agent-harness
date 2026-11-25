@@ -3,6 +3,7 @@ import { api, type Agent, type OfficeLab, type ProvidersResponse, type SkillInfo
 import { cast, poses, queues, type FigureState, type Queue } from './Cast'
 import { agentName } from './labData'
 import { Hero, Now, Proof, Says } from './Panel'
+import type { Port } from './LivingTeam'
 import { seatOptions, toAgent } from './seats'
 
 const COST: Record<string, string> = { free: 'free', cheap: 'low cost', paid: 'paid quota' }
@@ -123,6 +124,17 @@ const Wires = ({ title, rows, none }: { title: string; rows: readonly Wire[]; no
 const READY = new Set(['online', 'ready'])
 const WORD: Record<string, string> = { online: 'connected', ready: 'ready', key_present: 'key set', missing_key: 'no key', invalid_key: 'key refused', offline: 'off', optional: 'not installed', configured: 'configured' }
 
+/** The same reading for the machine of the room: the same things, counted the same way. */
+export function portsOf(providers: ProvidersResponse, belt: Toolbelt | null, tools: readonly ToolInfo[] = []): Port[] {
+  return [
+    ...(providers.clis ?? []).map(c => ({ name: c.label, on: c.installed, kind: 'tool' as const })),
+    ...(providers.ollama_hosts ?? []).map(h => ({ name: h.label, on: Boolean(h.online), kind: 'local' as const })),
+    ...providers.providers.filter(p => p.type !== 'local').map(p => ({ name: p.name, on: p.status === 'online' || p.status === 'key_present', kind: 'server' as const })),
+    ...(belt?.servers ?? []).map(x => ({ name: x.name, on: true, kind: 'server' as const })),
+    ...tools.map(t => ({ name: t.name, on: READY.has(t.status) && t.kind !== 'team', kind: 'tool' as const })),
+  ]
+}
+
 /** Only what was read from this machine: never a key, and nothing is called to find out. */
 export function ConnectionsConsole({ providers, belt = null, onManage }: { providers: ProvidersResponse | null; belt?: Toolbelt | null; onManage: () => void }) {
   const [tools, setTools] = useState<readonly ToolInfo[] | null>(null)
@@ -135,10 +147,10 @@ export function ConnectionsConsole({ providers, belt = null, onManage }: { provi
   const local: Wire[] = (providers?.ollama_hosts ?? []).map(h => ({ name: h.label, state: h.online ? `${h.models?.length ?? 0} models` : 'off', on: Boolean(h.online), about: h.online ? 'private, on your machine' : 'turn it on in Ask local models' }))
   const keys: Wire[] = (providers?.providers ?? []).filter(p => p.type !== 'local').map(p => ({ name: p.name, state: p.status === 'ready' ? 'set up, not tested' : WORD[p.status] ?? p.status, on: p.status === 'online' || p.status === 'key_present', about: p.description }))
   const own: Wire[] = (tools ?? []).map(t => ({ name: t.name, state: t.status === 'online' || t.status === 'ready' ? (t.kind === 'team' ? 'installed, sign-in not tested' : 'available') : WORD[t.status] ?? t.status, on: READY.has(t.status) && t.kind !== 'team', about: t.summary }))
-  const all = [...clis, ...local, ...keys, ...own]
+  const ports = providers ? portsOf(providers, belt, tools ?? []) : []
   return (
     <div className="lab-frame" data-testid="connections-console">
-      <Says><Hero value={all.filter(w => w.on).length} of={` / ${all.length}`} label="found on this machine" sub="found says nothing about quota or sign-in" /></Says>
+      <Says><Hero value={ports.filter(w => w.on).length} of={` / ${ports.length}`} label="found on this machine" sub="found says nothing about quota or sign-in" /></Says>
       <Now title="What is plugged in">
         <Wires title="Agent tools" rows={clis} none={providers ? 'No agent tool was found.' : 'Reading…'} />
         <Wires title="Local models" rows={local} none="No Ollama host is set up." />

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import type { ActivityEvent, OfficeLab, Task } from '../api'
 import { CHANNELS, CHANNEL_COLOR, EVENT_LABEL, agentName, channelOf, titleOf } from './labData'
-import { BLUE, CYAN, EDGE, MINT, NEEDS, RED, SANS, VIOLET, code, STATION, STATION_PX, station, livingKit, noise, plate, reseed, ringShape, sans } from './Living'
+import { BLUE, CYAN, EDGE, MINT, NEEDS, RED, SANS, VIOLET, code, STATION, STATION_PX, station, livingKit, noise, plate, reseed, ringShape, sans, LARGE } from './Living'
 import { TOOL } from './names'
 import { mono, part, type MachineMaterials } from './Machines'
 import { mergeBakedGeometries } from './Batch'
@@ -231,6 +231,7 @@ const REVIEW: Record<string, string> = { ok: MINT, redo: RED, verify: BLUE, supe
 /** One slate per delivery kept, newest first, flowing along a bent wall. Colour = what was decided about it. */
 export function createMemory(parent: T.Group, anchor: T.Vector3, shared: MachineMaterials) {
   const kit = livingKit(parent, 'caos-trace-archive', [anchor.x, 0, anchor.z])
+  kit.group.scale.setScalar(LARGE)
   // Three steps, so the oldest row is read over the newest
   kit.body([0, 1, 2].map(i => ({ size: [3.0, .06 + i * .34, .10] as [number, number, number], at: [0, .05 + (.06 + i * .34) / 2, .34 - i * .40] as [number, number, number], radius: .02 })), shared.obsidianMat)
   const material = kit.light({}, `
@@ -289,6 +290,7 @@ interface LocalState { name: string; online: boolean; working: number; pending: 
 /** One glass case per local model, with its block of cells inside. The line around the bench is closed: what is asked here does not leave. */
 export function createDies(parent: T.Group, anchor: T.Vector3, shared: MachineMaterials) {
   const kit = livingKit(parent, 'caos-local-room', anchor.toArray())
+  kit.group.scale.setScalar(1.34)
   const at = (i: number) => (i - 1) * .98, W = .66, TOP = .43, Z = -.10
   kit.body([
     { size: [3.06, .30, .90], at: [0, .24, Z], radius: .05 }, { size: [2.80, .10, .70], at: [0, .07, Z], radius: .02 },

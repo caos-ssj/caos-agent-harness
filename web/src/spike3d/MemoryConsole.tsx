@@ -3,7 +3,7 @@ import { api, type ProjectNote, type ProjectNotes } from '../api'
 import { Hero, Now, Proof, Says } from './Panel'
 
 /** What the next plan will know. Nothing an agent proposed gets there before a person keeps it. */
-export function MemoryConsole({ blocked }: { blocked: string | null }) {
+export function MemoryConsole({ blocked, onNotes }: { blocked: string | null; onNotes?: (n: ProjectNotes) => void }) {
   const [notes, setNotes] = useState<ProjectNotes | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const [text, setText] = useState('')
@@ -13,6 +13,7 @@ export function MemoryConsole({ blocked }: { blocked: string | null }) {
     api.getNotes().then(n => { if (on) setNotes(n) }, e => { if (on) why(e) })
     return () => { on = false }
   }, [])
+  useEffect(() => { if (notes) onNotes?.(notes) }, [notes])
   const decide = (n: ProjectNote, keep: boolean) => { setFailed(null); void api.decideNote(n.id, keep).then(setNotes, why) }
   const row = (n: ProjectNote, keep: boolean) => (
     <li key={n.id}>

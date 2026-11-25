@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CameraPreset } from './Camera'
+import { getLang, setLang } from '../i18n'
 import { chime, setSound, soundOn } from './Sound'
 import type { QualityLevel, QualityStatus } from './Quality'
 import type { DayPhase } from './Period'
@@ -64,6 +65,10 @@ export function SettingsMenu(p: {
       <button type="button" data-testid="settings-toggle" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(v => !v)}>Settings</button>
       {open && (
         <div className="lab-settings-pop" data-testid="settings-menu">
+          <Row label="Language">
+            <button type="button" data-lang="en" aria-pressed={getLang() === 'en'} onClick={() => getLang() !== 'en' && setLang('en')}>English</button>
+            <button type="button" data-lang="es" aria-pressed={getLang() === 'es'} onClick={() => getLang() !== 'es' && setLang('es')}>Español</button>
+          </Row>
           <Row label="Light">
             {AMBIENCE.map(([id, label]) => <button key={id} type="button" data-ambience={id} aria-pressed={p.ambience === id} onClick={() => p.onAmbience(id)}>{label}</button>)}
           </Row>

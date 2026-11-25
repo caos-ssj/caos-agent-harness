@@ -72,6 +72,7 @@ export function RouteView({ route, h }: { route: Route; h?: PartHandlers }) {
                 <strong>{n.title || 'untitled'}</strong>
                 <small><i>{agentName(n.agent)}</i> · {(n.state === 'running' && h?.now?.(n.agent)) || stateWord(n.state)}</small>
                 {n.tried ? <small className="lab-tried">{n.tried}</small> : null}
+                {n.proof ? <small className="lab-proof" data-ok={String(n.proof.ok)}>{n.proof.text}</small> : null}
               </button>
               {h && open === n.id && <PartActions route={route} node={n} h={h} />}
             </div>

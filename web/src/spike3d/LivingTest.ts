@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { OfficeLab, SkillEvidence, Task } from '../api'
 import { cast, type Queue } from './Cast'
 import { agentName, tally, trials, type Trial } from './labData'
-import { CYAN, DIM, EDGE, MINT, RED, VIOLET, bell, code, STATION, STATION_PX, station, livingKit, noise, plate, reseed, ringShape, sans } from './Living'
+import { CYAN, DIM, EDGE, MINT, RED, VIOLET, bell, code, STATION, STATION_PX, station, livingKit, noise, plate, reseed, ringShape, sans, LARGE } from './Living'
 import { TOOL } from './names'
 import type { MachineMaterials } from './Machines'
 
@@ -22,6 +22,7 @@ const EXAMPLE_ROWS: SkillEvidence[] = ([['claude', '', 22, .91, .72, .97], ['ope
 export function createTrust(parent: T.Group, anchor: T.Vector3, yaw: number, shared: MachineMaterials) {
   reseed(21)
   const kit = livingKit(parent, 'caos-oscilloscope-bench', anchor.toArray(), yaw)
+  kit.group.scale.setScalar(LARGE)
   kit.body([
     { size: [4.5, .06, .9], at: [0, .44, 0] }, { size: [3.5, .30, .34], at: [0, .24, 0], radius: .06 }, 
   ], shared.obsidianMat)
@@ -147,6 +148,7 @@ const EXAMPLE_TRIAL: Trial = (() => {
 export function createCalibration(parent: T.Group, at: readonly [number, number, number], shared: MachineMaterials) {
   reseed(31)
   const kit = livingKit(parent, 'caos-ab-arena', at)
+  kit.group.scale.setScalar(1.48)
   kit.body([
     { size: [1.5, .06, .8], at: [0, .42, 0] }, { size: [.7, .34, .34], at: [0, .23, 0], radius: .06 },
   ], shared.obsidianMat)
@@ -283,6 +285,7 @@ const SPARKS = 14
 export function createIntegrity(parent: T.Group, anchor: T.Vector3, yaw: number, shared: MachineMaterials) {
   reseed(41)
   const kit = livingKit(parent, 'caos-mutation-chamber', anchor.toArray(), yaw)
+  kit.group.scale.setScalar(LARGE)
   const C = 1.72
   kit.body([{ size: [.62, .14, .62], at: [0, .12, 0], radius: .05 }, { size: [1.2, .04, 1.2], at: [0, .07, 0] }], shared.obsidianMat)
   kit.edges([{ geometry: ringShape(.24, .007), color: EDGE, at: [0, .20, 0] }])
