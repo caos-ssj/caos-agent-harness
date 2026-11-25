@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type RunOverview, type Task } from '../api'
+import { api, type CycleRecord, type RunOverview, type Task } from '../api'
 import { agentName } from './labData'
 import { lockReading } from './LivingRun'
 import { Hero, Now, Proof, Says } from './Panel'
@@ -12,6 +12,8 @@ export const CYCLE: Record<string, { text: string; tone: 'ok' | 'bad' | 'wait' }
   refused: { text: 'refused', tone: 'bad' }, drifted: { text: 'the branch moved while it was checked', tone: 'bad' }, rolled_back: { text: 'rolled back', tone: 'bad' },
 }
 const said = (status: string) => CYCLE[status] ?? { text: status.replace(/_/g, ' '), tone: 'bad' as const }
+/** What the reviewer found, in its own words, before the stored summary. */
+const why = (c: CycleRecord) => c.review?.findings?.[0]?.problem ?? c.reason
 const short = (sha: string) => sha.slice(0, 8)
 const when = (ts: number) => new Intl.DateTimeFormat('en-US', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ts * 1000)
 
@@ -58,7 +60,7 @@ export function LockConsole({ tasks, running, queued, overview, blocked, onChang
   useEffect(() => { if (blocked) setArmed(null) }, [blocked])
   const check = (key: string, land = false) => act(async () => {
     const c = await api.runCycle(key, authorOf(key), land)
-    return { ok: said(c.status).tone === 'ok', text: `${key}: ${said(c.status).text}${c.reason ? `. ${c.reason}` : ''}` }
+    return { ok: said(c.status).tone === 'ok', text: `${key}: ${said(c.status).text}${why(c) ? `. ${why(c)}` : ''}` }
   })
   const undo = (commit: string) => act(async () => {
     const u = await api.undoLanded(commit)
@@ -156,8 +158,8 @@ export function LockConsole({ tasks, running, queued, overview, blocked, onChang
             {cycles.slice(0, 8).map(c => (
               <li key={c.id} data-bad={said(c.status).tone === 'bad'}>
                 <span className="spike-mono-id">{when(c.at)} · {c.key} · {agentName(c.author)}, read by {agentName(c.review.verifier)}</span>
-                <strong>{said(c.status).text}</strong>
-                {c.reason && <p>{c.reason}</p>}
+                <strong>{said(c.status).text}{c.landing?.verify && c.landing.verify.exit !== 0 ? ', and the tests fail' : ''}</strong>
+                {(c.review.findings ?? []).length ? c.review.findings.map(f => <p key={f.file + f.problem}><b>{f.file}</b> {f.problem}</p>) : c.reason && <p>{c.reason}</p>}
               </li>
             ))}
           </ul>

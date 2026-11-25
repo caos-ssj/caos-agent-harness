@@ -219,9 +219,9 @@ export function createRoute(parent: T.Group) {
     uniform float clock; varying vec3 vH; varying float vG; varying vec2 vUv;
     void main() { float p = pow(fract(vUv.x * 1.4 - clock * .55), 8.); gl_FragColor = vec4(vH * (.42 + vG * (.35 + 2.4 * p)), 1.); }`), 5)
   streams.visible = false
-  const cards = kit.labels(Array.from({ length: MAX_NODES }, () => ({ at: [0, -9, 0] as [number, number, number], width: 1.16, ratio: .40, min: .060 })), 560)
-  const ends = kit.labels([GOAL_X, RESULT_X].map(x => ({ at: [x, LINE_Y, 0] as [number, number, number], width: 1.5, ratio: .56, min: .078 })), 704)
-  const head = kit.labels([{ at: [0, 3.86, 0], width: 1.5, ratio: .30, min: .052, cut: .34, far: 15 }], 896)
+  const cards = kit.labels(Array.from({ length: MAX_NODES }, () => ({ at: [0, -9, 0] as [number, number, number], width: 1.16, ratio: .40, min: .060, shy: 6 })), 560)
+  const ends = kit.labels([GOAL_X, RESULT_X].map(x => ({ at: [x, LINE_Y, 0] as [number, number, number], width: 1.5, ratio: .56, min: .078, shy: 6 })), 704)
+  const head = kit.labels([{ at: [0, 3.86, 0], width: 1.5, ratio: .30, min: .052, cut: .34, far: 15, shy: 6 }], 896)
   const hitMesh = kit.hit('caos-plan-whiteboard-hit', [8.6, 2.6, .6], [0, LINE_Y, 0])
   const globeHit = kit.hit('caos-plan-globe-hit', [.95, .95, .95], [0, GLOBE.y, 0])
   let signature: string | null = null

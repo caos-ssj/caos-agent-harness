@@ -327,3 +327,5 @@
 .spike .lab-pill[data-needs='true'] { background: rgba(167, 139, 250, .16); border-color: rgba(167, 139, 250, .55); color: #d9ccff; }
 .spike .lab-equipment-bar button b { background: #a78bfa; color: #120a2e; }
 .lab-hero[data-tone='needs'] strong { color: #cfc1ff; }
+
+.spike .spike-panel .spike-panel-tools { padding: 4px 0 8px 10px; background: linear-gradient(90deg, transparent, rgba(7, 11, 18, .97) 18px); border-radius: 0 0 0 10px; }
