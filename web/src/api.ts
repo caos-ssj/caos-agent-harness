@@ -61,6 +61,8 @@ export interface Task {
   research?: boolean
   /** A short name a person gave it; null = the one taken from its text. */
   title?: string | null
+  /** It came back with nothing to read. */
+  empty?: boolean
 }
 
 export interface TraceEvent {
@@ -577,7 +579,7 @@ export interface OfficeOrchestration {
   goal?: string
   parent_id?: number | null
   /** depends_on and mode arrive from engines that report them. */
-  subtasks: (Pick<SubtaskRun, "id" | "title" | "agent" | "state" | "task_id"> & { depends_on?: string[]; mode?: string })[]
+  subtasks: (Pick<SubtaskRun, "id" | "title" | "agent" | "state" | "task_id"> & { depends_on?: string[]; mode?: string; empty?: boolean })[]
 }
 
 export interface OrchestrationState {

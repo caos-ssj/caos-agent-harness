@@ -20,7 +20,7 @@ from caos_harness.web.server import Api, NotFound, make_handler
 def project(tmp_path):
     app.init(tmp_path)
     with open(tmp_path / "harness.toml", "a") as f:
-        f.write('\n[agents.lead]\ncommand = ["cat"]\n[agents.slow]\ncommand = ["sh", "-c", "sleep 30"]\n[agents.quick]\ncommand = ["cat"]\n[agents.bad]\ncommand = ["sh", "-c", "exit 3"]\n')
+        f.write('\n[agents.lead]\ncommand = ["cat"]\n[agents.slow]\ncommand = ["sh", "-c", "sleep 30"]\n[agents.quick]\ncommand = ["cat"]\n[agents.mute]\ncommand = ["true"]\n[agents.bad]\ncommand = ["sh", "-c", "exit 3"]\n')
     return app.load(tmp_path / "harness.toml")
 
 
@@ -93,7 +93,7 @@ def test_a_finished_plan_stays_in_sight_until_its_result_is_decided(project):
     run.status = "completed"
     out = api.office_orchestration()
     assert out["runs"] == [] and out["finished"][0]["goal"] == "a goal" and out["finished"][0]["subtasks"][1]["depends_on"] == ["s1"]
-    assert set(out["finished"][0]["subtasks"][0]) == {"id", "agent", "title", "state", "task_id", "depends_on", "mode"}
+    assert set(out["finished"][0]["subtasks"][0]) == {"id", "agent", "title", "state", "task_id", "depends_on", "mode", "empty"}
     project.board.review(run.parent_id, "ok")
     assert api.office_orchestration()["finished"] == []
 
@@ -224,3 +224,14 @@ def test_every_new_write_has_the_same_guard(project):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_a_delivery_with_nothing_in_it_is_told_apart(project):
+    api = Api(project)
+    run, th, _ = start(project, [sub("s1", "mute"), sub("s2", "quick")])
+    api.runs[run.id] = run
+    th.join(15)
+    run.status = "completed"
+    assert [s["empty"] for s in api.office_orchestration()["finished"][0]["subtasks"]] == [True, False]
+    by = {t["text"].split(" (")[0]: t["empty"] for t in api.state()["tasks"]}
+    assert by["do s1"] is True and by["do s2"] is False

@@ -132,6 +132,11 @@ describe('route', () => {
     expect(routeOf([], [run({ id: 'old' })], draft, [], true)).toMatchObject({ kind: 'finished', id: 'old', busy: 0 })
     expect(routeOf([], [], draft, [], true)).toMatchObject({ kind: 'draft', goal: 'd' })
   })
+  it('a part that came back with nothing is not counted as ready', () => {
+    const r = routeOf([], [run({ subtasks: [{ ...part('s1', 'delivered'), empty: true }, part('s2', 'delivered')] })], null, [], false)
+    expect(r).toMatchObject({ done: 1, failed: 1 })
+    expect(r.nodes[0].state).toBe('empty')
+  })
   it('with nothing it shows an example that says so, and nothing at all where examples are not wanted', () => {
     expect(routeOf([], [], null, [], true)).toMatchObject({ kind: 'example', resultTask: null })
     expect(routeOf([], [], null, [], true).nodes.every(n => n.state === 'example')).toBe(true)

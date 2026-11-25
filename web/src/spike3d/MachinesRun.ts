@@ -12,7 +12,7 @@ export interface TreeNode { id: string; title: string; agent: string; state: str
 export function treeNodes(runs: readonly OfficeOrchestration[], draft: OrchestrationPlan | null): TreeNode[] {
   const run = runs[0]
   const list = run
-    ? run.subtasks.map(s => ({ id: s.id, title: s.title, agent: s.agent, state: s.state as string, deps: s.depends_on ?? [] }))
+    ? run.subtasks.map(s => ({ id: s.id, title: s.title, agent: s.agent, state: (s.state === 'delivered' && s.empty ? 'empty' : s.state) as string, deps: s.depends_on ?? [] }))
     : (draft?.subtasks ?? []).map(s => ({ id: s.id, title: s.title, agent: s.agent, state: 'draft', deps: s.depends_on }))
   const byId = new Map(list.map(s => [s.id, s]))
   const depth = new Map<string, number>()

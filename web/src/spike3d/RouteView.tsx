@@ -21,7 +21,7 @@ export function PartActions({ route, node, h }: { route: Route; node: TreeNode; 
   const [said, setSaid] = useState<string | null>(null)
   const task = h.taskOf(node.id)
   const open = route.kind === 'running'
-  const waits = node.parents.map(p => route.nodes.find(n => n.id === p)).filter((n): n is TreeNode => Boolean(n) && n!.state !== 'delivered')
+  const waits = node.parents.map(p => route.nodes.find(n => n.id === p)).filter((n): n is TreeNode => Boolean(n) && n!.state !== 'delivered' && n!.state !== 'empty')
   const act = async (run: () => Promise<unknown>) => {
     setBusy(true)
     setSaid(null)
@@ -31,7 +31,7 @@ export function PartActions({ route, node, h }: { route: Route; node: TreeNode; 
   return (
     <div className="lab-part-actions">
       <p className="lab-part-why">{node.state === 'queued' ? (waits.length ? `waits for ${waits.map(w => w.title).join(' and ')}` : `waits for ${agentName(node.agent)} to be free`)
-        : node.state === 'running' ? 'being done now' : node.state === 'delivered' ? 'ready' : node.state === 'failed' ? 'it did not arrive' : node.state === 'cancelled' ? 'stopped, or ruled out by one that was' : stateWord(node.state)}</p>
+        : node.state === 'running' ? 'being done now' : node.state === 'delivered' ? 'ready' : node.state === 'empty' ? 'it answered with nothing: look at what it changed' : node.state === 'failed' ? 'it did not arrive' : node.state === 'cancelled' ? 'stopped, or ruled out by one that was' : stateWord(node.state)}</p>
       <div className="tech-sheet-actions">
         {task !== null && <button type="button" className="btn-accept" onClick={() => h.onTask(task)}>{node.state === 'delivered' ? 'Read it' : 'Open'}</button>}
         {again && <button type="button" disabled={busy || Boolean(h.blocked)} onClick={() => void act(() => h.onAgain(node.id))}>Give again</button>}

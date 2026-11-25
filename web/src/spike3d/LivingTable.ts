@@ -186,7 +186,7 @@ function joinStrips(list: T.BufferGeometry[]): T.BufferGeometry {
 // --- The route: goal, steps, result --------------------------------------------------------
 
 const MAX_NODES = 16
-const STATE: Record<string, string> = { delivered: MINT, running: CYAN, failed: RED, cancelled: '#8A6A74', draft: BLUE, example: '#6F8AA3', queued: '#7E98B4' }
+const STATE: Record<string, string> = { delivered: MINT, running: CYAN, failed: RED, empty: '#FF9B8F', cancelled: '#8A6A74', draft: BLUE, example: '#6F8AA3', queued: '#7E98B4' }
 const GLOBE = { r: .46, y: 1.22 }
 const LINE_Y = 2.46
 const GOAL_X = -3.55, RESULT_X = 3.55
@@ -330,7 +330,7 @@ export function createRoute(parent: T.Group) {
         block(0, ghost ? 'EXAMPLE · GOAL' : 'GOAL', CYAN, unread ? 'not read' : route.goal || 'Write what you want', unread || !all ? '' : `led by ${agentName(route.leader)}`, ghost || !all)
         block(1, ghost ? 'EXAMPLE · RESULT' : 'RESULT', route.kind === 'finished' ? '#A78BFA' : MINT,
           unread ? '—' : ghost ? 'One answer to decide' : route.kind === 'finished' ? (route.done ? 'Ready: decide it' : 'No part arrived: close it') : route.kind === 'draft' ? 'Not launched yet' : route.kind === 'running' ? `${route.done} of ${all} ready` : 'Nothing yet',
-          ghost ? 'yours will be here' : route.failed ? `${route.failed} failed` : route.busy ? `${route.busy} working now` : '', ghost || !all)
+          ghost ? 'yours will be here' : route.failed ? `${route.failed} did not arrive` : route.busy ? `${route.busy} working now` : '', ghost || !all)
         head.set(0, sig, (c, w, h) => {
           plate(c, w, h, CYAN, .90)
           eyebrow(c, TOOL.whiteboard.name.toUpperCase(), w / 2, 66, CYAN, 36)

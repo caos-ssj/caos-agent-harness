@@ -115,7 +115,7 @@ export function PlanConsole({ runs = [], finished = [], route: given, handlers, 
         <Says>
           <div data-testid="plan-running">
             <Hero value={here.done} of={` / ${here.nodes.length}`} tone={here.failed || (here.kind === 'finished' && !here.done) ? 'bad' : here.kind === 'finished' ? 'ok' : undefined}
-              label={here.kind === 'finished' ? (here.done ? 'parts ready, the result waits for you' : 'parts arrived: close this plan') : 'parts ready'} sub={`led by ${agentName(here.leader)}${here.failed ? ` · ${here.failed} failed` : ''}`} />
+              label={here.kind === 'finished' ? (here.done ? 'parts ready, the result waits for you' : 'parts arrived: close this plan') : 'parts ready'} sub={`led by ${agentName(here.leader)}${here.failed ? ` · ${here.failed} did not arrive` : ''}`} />
           </div>
           <RouteView route={here} h={handlers} />
           <div className="tech-sheet-actions">

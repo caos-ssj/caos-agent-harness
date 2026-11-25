@@ -188,7 +188,7 @@ export function TrayConsole({ tasks, blocked, initialId, onSelect, onDecided }: 
           {list.map(t => (
             <li key={t.id}>
               <button type="button" data-picked={current?.id === t.id} aria-current={current?.id === t.id} onClick={() => setPicked(t.id)}>
-                <small>#{t.id} · {agentName(t.queue)}</small>
+                <small>#{t.id} · {agentName(t.queue)}{t.empty ? ' · came back empty' : ''}</small>
                 {titleOf(t, 64)}
               </button>
             </li>

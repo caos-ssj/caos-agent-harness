@@ -237,6 +237,7 @@ def task_row(r) -> dict:
         "id": r["id"],
         "text": r["text"],
         "title": r["title"] if "title" in r.keys() else None,
+        "empty": r["status"] == "sent" and r["result"] is not None and not r["result"].strip(),   # it came back with nothing to read
         "state": state,
         "status": r["status"],
         "queue": r["queue"],

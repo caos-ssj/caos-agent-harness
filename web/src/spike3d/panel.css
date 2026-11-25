@@ -303,7 +303,7 @@
 .lab-route-part small i { font-style: normal; color: var(--hue); font-weight: 600; }
 .lab-route-part[data-state='running'] { background: rgba(92, 225, 230, .16); }
 .lab-route-part[data-state='delivered'] { background: rgba(110, 231, 183, .14); }
-.lab-route-part[data-state='failed'] { background: rgba(255, 122, 133, .16); }
+.lab-route-part[data-state='failed'], .lab-route-part[data-state='empty'] { background: rgba(255, 122, 133, .16); }
 .lab-route-part[data-state='cancelled'] { opacity: .65; }
 .lab-part-actions { display: grid; gap: 8px; padding: 2px 12px 12px; }
 .spike .lab-part-why { margin: 0; font: 400 14px/1.4 var(--sans); color: var(--ink-2); }

@@ -27,7 +27,7 @@ export function finishedOnBoard(tasks: readonly Task[]): OfficeOrchestration | n
   if (!parts.length) return null
   return {
     id: `task-${parent.id}`, phase: 'synthesizing', orchestrator: parent.agent ?? parent.queue, goal: titleOf(parent, 90), parent_id: parent.id,
-    subtasks: parts.map(t => ({ id: `t${t.id}`, title: titleOf(t, 70), agent: t.agent ?? t.queue, task_id: t.id, state: t.delivered ? 'delivered' : t.status === 'discarded' ? 'cancelled' : t.status === 'sending' ? 'running' : 'queued' })),
+    subtasks: parts.map(t => ({ id: `t${t.id}`, title: titleOf(t, 70), agent: t.agent ?? t.queue, task_id: t.id, empty: t.empty, state: t.delivered ? 'delivered' : t.status === 'discarded' ? 'cancelled' : t.status === 'sending' ? 'running' : 'queued' })),
   }
 }
 
@@ -37,7 +37,7 @@ export function routeOf(runs: readonly OfficeOrchestration[], finished: readonly
   const plan = run ?? ended
   if (plan) {
     const nodes = treeNodes([plan], null)
-    return { kind: run ? 'running' : 'finished', id: plan.id, goal: plan.goal ?? '', leader: plan.orchestrator, nodes, done: count(nodes, 'delivered'), busy: run ? count(nodes, 'running') : 0, failed: count(nodes, 'failed'), resultTask: plan.parent_id ?? null }
+    return { kind: run ? 'running' : 'finished', id: plan.id, goal: plan.goal ?? '', leader: plan.orchestrator, nodes, done: count(nodes, 'delivered'), busy: run ? count(nodes, 'running') : 0, failed: count(nodes, 'failed') + count(nodes, 'empty'), resultTask: plan.parent_id ?? null }
   }
   if (draft && draft.subtasks.length) {
     const nodes = treeNodes([], draft)
@@ -72,5 +72,5 @@ export function routeSpots(nodes: readonly TreeNode[]): Map<string, [number, num
   return out
 }
 
-const WORD: Record<string, string> = { queued: 'waits', running: 'working', delivered: 'ready', failed: 'failed', cancelled: 'stopped', draft: 'draft', example: 'example' }
+const WORD: Record<string, string> = { queued: 'waits', running: 'working', delivered: 'ready', empty: 'came back empty', failed: 'failed', cancelled: 'stopped', draft: 'draft', example: 'example' }
 export const stateWord = (state: string) => WORD[state] ?? state
