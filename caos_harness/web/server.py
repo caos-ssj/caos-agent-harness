@@ -476,6 +476,7 @@ class Api:
         return {"runs": [view for run in runs if (view := run.office_view()) is not None]}
 
     def office_lab(self) -> dict:
+        from .. import skill_eval
         local_mutation = self.p.root / "reports" / "validation" / "mutation.md"
         counts = _repo_test_counts(self.p.root)
         return {   # only this project's own report and tests: an empty project shows nothing, never the harness's figures
@@ -484,6 +485,7 @@ class Api:
                 **counts,
                 "source": "tests/",
             },
+            "trust": [e.as_dict() for e in skill_eval.trust(self.p.board)],
         }
 
     def _sample_presence(self) -> None:

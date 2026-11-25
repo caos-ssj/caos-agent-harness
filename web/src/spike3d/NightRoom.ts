@@ -493,7 +493,7 @@ export function buildRoom(scene: T.Scene, props: T.Group, renderer: T.WebGLRende
         wall.color.set('#4c576b')
         sunPatches.visible = false
         sunPatchMat.opacity = 0
-        if (hero) hero.intensity = 20
+        if (hero) hero.intensity = 7
       }
       if (environment) {
         const env = environment.forPhase(time)

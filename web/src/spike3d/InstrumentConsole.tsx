@@ -468,11 +468,11 @@ export function EquipmentBar({ active, review, onPick, onPlan, onTray }: {
             {zone.items.map(id => {
               if (id === 'whiteboard') return (
                 <button key={id} type="button" data-vista="pizarra" aria-pressed={active === id} title="Build and launch a plan"
-                  style={{ ['--sector' as string]: SECTOR_COLOR.mando }} onClick={onPlan}><i aria-hidden="true" />PLAN</button>
+                  style={{ ['--sector' as string]: SECTOR_COLOR.mando }} onClick={onPlan}><i aria-hidden="true" />ORCHESTRATION</button>
               )
               if (id === 'tray') return (
                 <button key={id} type="button" data-vista="bandeja" aria-pressed={active === id} title="Decide pending deliveries"
-                  style={{ ['--sector' as string]: SECTOR_COLOR.mando }} onClick={onTray}><i aria-hidden="true" />INBOX{review ? <b>{review}</b> : null}</button>
+                  style={{ ['--sector' as string]: SECTOR_COLOR.mando }} onClick={onTray}><i aria-hidden="true" />OFFICE{review ? <b>{review}</b> : null}</button>
               )
               const item = INSTRUMENTS.find(x => x.id === id)!
               return (

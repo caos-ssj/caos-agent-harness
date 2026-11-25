@@ -75,7 +75,7 @@ export type CameraPreset =
 type View = { target: T.Vector3; yaw: number; pitch: number; zoom: number }
 type Flight = { from: View; to: View; startedAt: number }
 
-const home: View = { target: new T.Vector3(-1.75, 1.55, .10), yaw: .235, pitch: .30, zoom: 1.60 }
+const home: View = { target: new T.Vector3(-1.35, 1.50, .10), yaw: .20, pitch: .30, zoom: 1.54 }
 const distance = 24.3
 export const TOUR_LEG_MS = 2500
 export const TOUR_LEGS = 7
@@ -94,17 +94,17 @@ const PRESETS: Record<
   planta: { target: new T.Vector3(.95, 0, -.15), yaw: 0, pitch: Math.PI / 2 - .0001, zoom: .94 },
   ciudad: { target: new T.Vector3(1.2, 2.5, -13.5), yaw: 0.24, pitch: 0.14, zoom: 0.62 },
   balcon: { target: new T.Vector3(balconySeat[0] + .72, .96, -.45), yaw: .36, pitch: .24, zoom: 3.45 },
-  bandeja: { target: new T.Vector3(DIRECTOR_DESK_POS[0], 0.95, DIRECTOR_DESK_POS[2] + .40), yaw: -0.50, pitch: .46, zoom: 4.6 },
-  pizarra: { target: new T.Vector3(MEETING_POS[0], 1.15, MEETING_POS[2]), yaw: .62, pitch: .28, zoom: 5.0 },
-  archivo: { target: new T.Vector3(archiveAnchor[0], 1.17, archiveAnchor[2]), yaw: 0.46, pitch: .28, zoom: 4.4 },
-  local: { target: new T.Vector3(localAnchor[0], .82, localAnchor[2]), yaw: 0.22, pitch: .38, zoom: 4.9 },
+  bandeja: { target: new T.Vector3(DIRECTOR_DESK_POS[0], 1.50, DIRECTOR_DESK_POS[2] - .80), yaw: .30, pitch: .18, zoom: 3.7 },
+  pizarra: { target: new T.Vector3(MEETING_POS[0], 1.0, MEETING_POS[2] - .2), yaw: .22, pitch: .34, zoom: 4.2 },
+  archivo: { target: new T.Vector3(archiveAnchor[0], 1.25, archiveAnchor[2]), yaw: .06, pitch: .16, zoom: 4.9 },
+  local: { target: new T.Vector3(localAnchor[0], .60, localAnchor[2]), yaw: .80, pitch: .52, zoom: 5.0 },
   'efecto-encargo': { target: new T.Vector3(1.45, 0.98, 0.72), yaw: 0.30, pitch: 0.36, zoom: 1.98 },
   rotulo: { target: new T.Vector3(-1.5, 4.67, northWall), yaw: 0.16, pitch: .14, zoom: 4.2 },
   tuberia: { target: new T.Vector3(ANALYSIS_TABLE_POS[0] + 1.4, 1.02, -0.05), yaw: 0.36, pitch: 0.38, zoom: 1.88 },
-  mutacion: { target: new T.Vector3(mutationAnchor[0], 1.27, mutationAnchor[2]), yaw: .72, pitch: .24, zoom: 4.4 },
-  'mesa-holografica': { target: new T.Vector3(ANALYSIS_TABLE_POS[0], 1.15, ANALYSIS_TABLE_POS[2]), yaw: -.16, pitch: .30, zoom: 5.4 },
-  supercomputador: { target: new T.Vector3(COMPUTE_CORE_POS[0] - .10, 1.30, COMPUTE_CORE_POS[2]), yaw: .16, pitch: .30, zoom: 4.4 },
-  osciloscopio: { target: new T.Vector3(scopeAnchor[0], 1.02, scopeAnchor[2]), yaw: .24, pitch: .24, zoom: 5.4 },
+  mutacion: { target: new T.Vector3(mutationAnchor[0], 1.75, mutationAnchor[2]), yaw: .62, pitch: .14, zoom: 4.0 },
+  'mesa-holografica': { target: new T.Vector3(ANALYSIS_TABLE_POS[0], 1.25, ANALYSIS_TABLE_POS[2]), yaw: .04, pitch: .18, zoom: 5.2 },
+  supercomputador: { target: new T.Vector3(COMPUTE_CORE_POS[0] - .3, 1.45, COMPUTE_CORE_POS[2]), yaw: -.06, pitch: .30, zoom: 4.2 },
+  osciloscopio: { target: new T.Vector3(scopeAnchor[0], 1.30, scopeAnchor[2]), yaw: .24, pitch: .16, zoom: 4.1 },
   'muro-curvo': { target: new T.Vector3(DATA_WALL_POS[0], 1.34, DATA_WALL_POS[2] - 1.0), yaw: .02, pitch: .14, zoom: 4.2 },
   interaccion: { target: new T.Vector3(MEETING_POS[0], 1.02, MEETING_POS[2]), yaw: 0.32, pitch: .30, zoom: 3.9 },
 }

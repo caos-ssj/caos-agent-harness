@@ -1155,6 +1155,8 @@ export interface OfficeLab {
     vitest_count: number
     source: string
   }
+  /** Accepted at the first attempt, per agent and the expert it worked as ("" = as itself). */
+  trust?: SkillEvidence[]
 }
 
 export interface OfficePresenceItem { status: 'libre' | 'trabajando' | 'te_necesita' | 'sin_cuota' | 'sin_senal' | 'proceso' | 'indeterminado'; source: string | null; since: number | null; since_exact?: boolean; recorded?: boolean; sessions?: number; processes: number; quota_signal?: string; history: { at: number; status: string; room: string | null } | null }

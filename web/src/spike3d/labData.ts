@@ -150,6 +150,23 @@ export function matches(tasks: readonly Task[]): Match[] {
   return out.reverse()
 }
 
+export interface Trial { prompt: string; a: Task[]; b: Task[] }
+
+/** The same prompt on both sides, with every run of each. Newest first. */
+export function trials(tasks: readonly Task[]): Trial[] {
+  const by = new Map<string, Trial & { last: number }>()
+  for (const task of [...tasks].sort((x, y) => x.id - y.id)) {
+    const hit = SIDE.exec(task.text)
+    if (!hit) continue
+    const prompt = hit[2].trim()
+    const trial = by.get(prompt) ?? { prompt, a: [], b: [], last: 0 }
+    trial[hit[1] === 'A' ? 'a' : 'b'].push(task)
+    trial.last = task.id
+    by.set(prompt, trial)
+  }
+  return [...by.values()].filter(t => t.a.length && t.b.length).sort((x, y) => y.last - x.last)
+}
+
 /** Seconds from dispatch to delivery, or null while there is no delivery. */
 export function tookSeconds(sentAt: number | null, timeline: readonly { ts: number; kind: string; status: string }[] | undefined): number | null {
   if (!sentAt || !timeline) return null

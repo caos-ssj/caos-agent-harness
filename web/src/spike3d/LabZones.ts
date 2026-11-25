@@ -37,23 +37,26 @@ export interface InstrumentInfo {
 
 /** One source of truth for the permanent signs, the hover chip and (later) the equipment bar. */
 export const INSTRUMENTS: readonly InstrumentInfo[] = [
-  { id: 'mutacion', code: '01', name: 'MUTATION', use: 'Proves the tests can fail', sector: 'qa',
-    sign: [mutationAnchor[0], 2.78, mutationAnchor[2]] },
-  { id: 'local', code: '02', name: 'LOCAL ROOM', use: 'Models on this machine', sector: 'local',
-    sign: [localAnchor[0], 1.68, localAnchor[2]] },
-  { id: 'osciloscopio', code: '03', name: 'OSCILLOSCOPE', use: 'Pulse of the agents', sector: 'qa',
-    sign: [scopeAnchor[0], 2.02, scopeAnchor[2]] },
-  { id: 'archivo', code: '04', name: 'ARCHIVE', use: 'Traces of every task', sector: 'local',
+  { id: 'mutacion', code: '01', name: 'INTEGRITY', use: 'Proves the gates can fail', sector: 'qa',
+    sign: [mutationAnchor[0], 4.05, mutationAnchor[2]] },
+  { id: 'local', code: '02', name: 'LOCAL MODELS', use: 'Models on this machine', sector: 'local',
+    sign: [localAnchor[0], 1.75, localAnchor[2]] },
+  { id: 'osciloscopio', code: '03', name: 'TRUST', use: 'Who to delegate to', sector: 'qa',
+    sign: [scopeAnchor[0] + 1.9, 2.55, scopeAnchor[2]] },
+  { id: 'archivo', code: '04', name: 'MEMORY', use: 'What was already delivered', sector: 'local',
     sign: [archiveAnchor[0], 2.52, archiveAnchor[2] - .30] },
-  { id: 'supercomputador', code: '05', name: 'REACTOR', use: 'Run queue', sector: 'computo',
-    sign: [COMPUTE_CORE_POS[0] - .15, 2.98, COMPUTE_CORE_POS[2] + .15] },
-  { id: 'mesa-holografica', code: '06', name: 'A/B TABLE', use: 'Compares two agents', sector: 'computo',
-    sign: [ANALYSIS_TABLE_POS[0], 2.22, ANALYSIS_TABLE_POS[2]] },
+  { id: 'supercomputador', code: '05', name: 'LOCK', use: 'What it takes to land', sector: 'computo',
+    sign: [COMPUTE_CORE_POS[0] - .15, 3.35, COMPUTE_CORE_POS[2] + .15] },
+  { id: 'mesa-holografica', code: '06', name: 'CALIBRATION', use: 'Compares two agents blind', sector: 'computo',
+    sign: [ANALYSIS_TABLE_POS[0], 2.55, ANALYSIS_TABLE_POS[2]] },
   { id: 'cerebro', code: '07', name: 'BRAIN', use: 'Who delegates to whom', sector: 'mando',
     sign: [brainReserve[0] + .22, 2.75, brainReserve[2]] },
-  { id: 'muro-curvo', code: '08', name: 'WALL', use: 'State of the team', sector: 'mando',
+  { id: 'muro-curvo', code: '08', name: 'TIMELINE', use: 'What happened', sector: 'mando',
     sign: [DATA_WALL_POS[0], 2.60, DATA_WALL_POS[2] - 1.4] },
 ]
+
+/** Machines whose own label already says their name: a second sign would only cover them. */
+const SIGNED: ReadonlySet<LabInstrumentId> = new Set(['cerebro', 'supercomputador'])
 
 export interface ZoneReadings {
   lab: OfficeLab | null
@@ -201,7 +204,7 @@ export function createLabZones(parent: T.Group, glowMap: T.Texture) {
       void main() {
         vUv = uv;
         vec4 mv = viewMatrix * modelMatrix * vec4(position, 1.0);
-        float width = clamp(-mv.z * 0.088, 0.36, 2.05);
+        float width = clamp(-mv.z * 0.058, 0.30, 1.35);
         mv.xy += vec2(corner.x * width, corner.y * width * aspect);
         gl_Position = projectionMatrix * mv;
       }`,
@@ -231,6 +234,7 @@ export function createLabZones(parent: T.Group, glowMap: T.Texture) {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.textBaseline = 'alphabetic'
     INSTRUMENTS.forEach((item, i) => {
+      if (!SIGNED.has(item.id)) return
       const x = (i % COLS) * CELL_W
       const y = Math.floor(i / COLS) * CELL_H
       const color = SECTOR_COLOR[item.sector]
@@ -276,6 +280,7 @@ export function createLabZones(parent: T.Group, glowMap: T.Texture) {
       let best: LabInstrumentId | null = null
       let nearest = Infinity
       for (const item of INSTRUMENTS) {
+        if (!SIGNED.has(item.id)) continue
         const v = new T.Vector3(item.sign[0], item.sign[1] + .18, item.sign[2]).applyMatrix4(camera.matrixWorldInverse)
         const depth = -v.z
         if (depth <= camera.near || depth >= nearest) continue
@@ -303,7 +308,7 @@ export function createLabZones(parent: T.Group, glowMap: T.Texture) {
     },
     /** Restrain additive floor glow pools in daylight so bright surfaces never wash out. */
     phase(time: DayPhase) {
-      poolMat.opacity = time === 'día' ? .16 : time === 'noche' ? .38 : .28
+      poolMat.opacity = time === 'día' ? .10 : time === 'noche' ? .15 : .12
     },
     dispose() {
       disposed = true

@@ -157,6 +157,11 @@ const overrides: Partial<typeof raw> = {
     await seated()
     return { ...r, events: (r.events ?? []).map(seatEvent) }
   },
+  getOfficeLab: async () => {
+    const r = await raw.getOfficeLab()
+    await seated()
+    return r.trust ? { ...r, trust: r.trust.map(t => ({ ...t, agent: t.agent === null ? null : toSeat(t.agent) })) } : r
+  },
   getTask: async (...args: Parameters<typeof raw.getTask>) => seatTask(await raw.getTask(...args)),
   addTask: async data => {
     const out = await raw.addTask({ ...data, ...(data.queue ? { queue: toAgent(data.queue) } : {}) })

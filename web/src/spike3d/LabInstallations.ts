@@ -5,16 +5,18 @@ import type {
   OfficeLab,
   OfficeOrchestration,
   OrchestrationPlan,
+  RunOverview,
   Task,
 } from '../api'
 import { cast, poses as poseLabel, queues, type Pose, type Queue } from './Cast'
 import { activeSeats, toAgent } from './seats'
 import { ANALYSIS_TABLE_POS, COMPUTE_CORE_POS, DATA_WALL_POS, DIRECTOR_DESK_POS } from './LabLayout'
 import { scopeYaw } from './LabLayout'
-import { createLocalRoom, createReactor } from './Machines'
-import { createArchive, createInboxRing, createPulseDrum, createWallRibbon } from './MachinesReview'
-import { createCapsules, createFlights, createHungRacks, createPlanTree, createRiver, rackModules } from './MachinesRun'
-import { createArena, createGenome } from './MachinesTest'
+import { createDies, createMemory, createOffice, type OpenDelivery } from './LivingOffice'
+import { createLock, createLongTable, createOrchestration, lockReading } from './LivingRun'
+import { createCalibration, createIntegrity, createTrust } from './LivingTest'
+import { createWallRibbon } from './MachinesReview'
+import { createFlights } from './MachinesRun'
 import { addBox, type Display, type RoomRig } from './NightRoom'
 import { localClock, type DayPhase } from './Period'
 import type { CameraPreset } from './Camera'
@@ -657,6 +659,9 @@ export interface LabInstallationsUpdate {
   localServers: LocalServerState[]
   novaInArchive: boolean
   traceCount: number | null
+  inbox: readonly Task[]
+  openDelivery: OpenDelivery | null
+  overview: RunOverview | null
   simVista: CameraPreset | null
 }
 
@@ -688,32 +693,35 @@ export function createLabInstallations(
   const sharedMats = createSharedLabMaterials()
   const flights = createFlights(props, room.trayAnchor, room.localRoomAnchor)
   const landingPulse = createLandingPulse(props)
-  const genome = createGenome(props, room.mutationBayAnchor, sharedMats)
-  const oscilloscope = createPulseDrum(props, room.oscilloscopeAnchor, scopeYaw, sharedMats)
-  const inbox = createInboxRing(props, DIRECTOR_DESK_POS, sharedMats)
-  const tree = createPlanTree(props, room.whiteboardAnchor, sharedMats)
-  const archive = createArchive(props, room.traceArchiveAnchor, sharedMats)
-  const localRoom = createLocalRoom(props, room.localRoomAnchor, sharedMats)
-  const reactor = createReactor(props, new T.Vector3(...COMPUTE_CORE_POS), sharedMats)
-  const arena = createArena(props, ANALYSIS_TABLE_POS, sharedMats)
+  const integrity = createIntegrity(props, room.mutationBayAnchor, .62, sharedMats)
+  const trust = createTrust(props, room.oscilloscopeAnchor, scopeYaw, sharedMats)
+  const office = createOffice(props, DIRECTOR_DESK_POS, sharedMats)
+  const orchestration = createOrchestration(props, room.whiteboardAnchor, -.42, sharedMats)
+  const memory = createMemory(props, room.traceArchiveAnchor, sharedMats)
+  const dies = createDies(props, room.localRoomAnchor, sharedMats)
+  const lock = createLock(props, new T.Vector3(...COMPUTE_CORE_POS), sharedMats)
+  const calibration = createCalibration(props, ANALYSIS_TABLE_POS, sharedMats)
   const wall = createWallRibbon(props, DATA_WALL_POS, sharedMats)
-  const racks = createHungRacks(props, sharedMats)
-  const capsules = createCapsules(props, sharedMats)
-  const river = createRiver(props)
+  const table = createLongTable(props, sharedMats)
   const steam = createBalconySteam(props, room.balconyTablePos, glowMap)
-  const tv = createWallTV(props, room.tvAnchor, summaryScreens, sharedMats)
+  // The hanging screen repeated the wall and the office: it stays built, out of sight, for the summary view
+  const tvGroup = new T.Group()
+  tvGroup.visible = false
+  props.add(tvGroup)
+  const tv = createWallTV(tvGroup, room.tvAnchor, summaryScreens, sharedMats)
+  tv.screenMesh.raycast = () => undefined
   let livingDisplays = initialDisplays ? createLivingDisplays(initialDisplays) : null
 
   return {
     tvScreenMesh: tv.screenMesh,
-    trayHitMesh: inbox.hitMesh,
-    whiteboardHitMesh: tree.hitMesh,
-    mutationHitMesh: genome.hitMesh,
-    oscilloscopeHitMesh: oscilloscope.hitMesh,
-    archiveHitMesh: archive.hitMesh,
-    localRoomHitMesh: localRoom.hitMesh,
-    supercomputerHitMesh: reactor.hitMesh,
-    analysisTableHitMesh: arena.hitMesh,
+    trayHitMesh: office.hitMesh,
+    whiteboardHitMesh: orchestration.hitMesh,
+    mutationHitMesh: integrity.hitMesh,
+    oscilloscopeHitMesh: trust.hitMesh,
+    archiveHitMesh: memory.hitMesh,
+    localRoomHitMesh: dies.hitMesh,
+    supercomputerHitMesh: lock.hitMesh,
+    analysisTableHitMesh: calibration.hitMesh,
     curvedWallHitMesh: wall.hitMesh,
     attachDisplays(displays: Record<Queue, Display>) {
       livingDisplays?.dispose()
@@ -728,21 +736,20 @@ export function createLabInstallations(
     update(input: LabInstallationsUpdate) {
       flights.update(input.elapsed, input.tasks, input.runningIds, input.stalledIds, input.simVista, input.reducedMotion)
       landingPulse.update(input.elapsed, input.simVista, input.reducedMotion)
-      genome.update(input.elapsed, input.lab, input.reducedMotion)
-      oscilloscope.update(input.elapsed, input.events, input.poses, input.reducedMotion)
-      inbox.update(input.deliveryCount, input.tv.review, input.elapsed, input.reducedMotion)
-      tree.update(input.elapsed, input.runs, input.draftPlan, input.reducedMotion)
-      archive.update(input.tasks, input.traceCount, input.novaInArchive, input.elapsed, input.reducedMotion)
-      localRoom.update(input.localServers, input.elapsed, input.reducedMotion, input.simVista)
-      reactor.update(input.elapsed, input.tv.running, input.tv.pending, input.reducedMotion)
-      arena.update(input.elapsed, input.tasks, input.reducedMotion)
-      wall.update(input.elapsed, {
-        events: input.events, week: input.week, runs: input.runs, poses: input.poses, review: input.tv.review,
-        running: input.tv.running, queued: input.tv.pending, reducedMotion: input.reducedMotion,
-      }, input.quality.tvUpdateSec)
-      racks.update(input.elapsed, rackModules(input.agents, input.poses, input.tasks, input.stalledIds), input.reducedMotion)
-      capsules.update(input.elapsed, input.poses, activeSeats(), input.reducedMotion)
-      river.update(input.elapsed, input.tv.running, input.phase === 'día', input.reducedMotion)
+      integrity.update(input.elapsed, input.lab, input.reducedMotion)
+      trust.update(input.elapsed, input.lab, input.reducedMotion)
+      const run = input.runs[0]
+      office.update(input.elapsed, {
+        inbox: input.inbox, needsYou: input.tv.review, running: input.tv.running, queued: input.tv.pending, lab: input.lab, open: input.openDelivery,
+        plan: run ? { done: run.subtasks.filter(x => x.state === 'delivered').length, all: run.subtasks.length } : null,
+      }, input.reducedMotion)
+      orchestration.update(input.elapsed, input.runs, input.draftPlan, input.reducedMotion)
+      memory.update(input.tasks, input.traceCount, input.novaInArchive, input.elapsed, input.reducedMotion)
+      dies.update(input.localServers, input.elapsed, input.reducedMotion, input.simVista !== null && input.simVista !== 'live')
+      lock.update(input.elapsed, lockReading(input.tasks, input.runningIds, input.tv.pending, input.overview), input.overview === null, input.reducedMotion)
+      calibration.update(input.elapsed, input.tasks, input.reducedMotion)
+      wall.update(input.elapsed, { events: input.events, review: input.tv.review, reducedMotion: input.reducedMotion }, input.quality.tvUpdateSec)
+      table.update(input.elapsed, input.poses, activeSeats(), input.tasks, input.runningIds, input.reducedMotion)
       steam.update(input.elapsed, input.reducedMotion)
       tv.update(input.elapsed, input.tv, input.reducedMotion, input.quality.tvUpdateSec, input.screenDetail)
       livingDisplays?.update(
@@ -754,7 +761,7 @@ export function createLabInstallations(
       )
     },
     dispose() {
-      for (const machine of [flights, landingPulse, genome, oscilloscope, inbox, tree, archive, localRoom, reactor, arena, wall, racks, capsules, river]) machine.dispose()
+      for (const machine of [flights, landingPulse, integrity, trust, office, orchestration, memory, dies, lock, calibration, wall, table]) machine.dispose()
       steam.dispose()
       tv.dispose()
       livingDisplays?.dispose()

@@ -1,23 +1,46 @@
 import { describe, expect, it } from 'vitest'
-import type { Agent, OfficeOrchestration, OrchestrationPlan, Task } from '../api'
-import type { Pose, Queue } from './Cast'
-import { rackModules, treeNodes } from './MachinesRun'
-import { sideStage } from './MachinesTest'
+import type { OfficeOrchestration, OrchestrationPlan, RunOverview, Task } from '../api'
+import { lockReading } from './LivingRun'
+import { runStage, trustRows } from './LivingTest'
+import { trials } from './labData'
+import { treeNodes } from './MachinesRun'
 
 const task = (over: Partial<Task>) => ({ id: 1, text: '', state: 'pending', status: 'pending', queue: 'claude', delivered: false, review: null, ...over }) as Task
-const agent = (over: Partial<Agent>) => ({ name: 'claude', system: null, command: 'x', timeout: 1, pending: 0, working: 0, ...over }) as Agent
 const sub = (id: string, depends_on: string[] = []) => ({ id, title: id, agent: 'claude', mode: 'readonly', skill: null, depends_on, task: 't', criteria: '', scout: false })
 
-describe('A/B arena', () => {
-  it('draws the state of the board, never a score', () => {
-    expect(sideStage(null)).toEqual({ step: 0, label: '—' })
-    expect(sideStage(task({})).label).toBe('queued')
-    expect(sideStage(task({ status: 'sending', state: 'sending' })).label).toBe('running')
-    expect(sideStage(task({ status: 'sent', state: 'to_review', delivered: true })).label).toBe('delivered')
-    expect(sideStage(task({ status: 'sent', state: 'ok', delivered: true })).step).toBe(4)
+describe('calibration', () => {
+  it('draws the state of each run, never a score', () => {
+    expect(runStage(undefined)).toEqual({ reach: 0, off: false, live: false })
+    expect(runStage(task({})).reach).toBeLessThan(runStage(task({ status: 'sending', state: 'sending' })).reach)
+    expect(runStage(task({ status: 'sending', state: 'sending' })).live).toBe(true)
+    expect(runStage(task({ status: 'sent', state: 'to_review', delivered: true }))).toEqual({ reach: 1, off: false, live: false })
+    expect(runStage(task({ status: 'sent', state: 'ok', delivered: true })).off).toBe(false)
   })
-  it('a returned side stays below a delivered one', () => {
-    expect(sideStage(task({ status: 'sent', state: 'redo', delivered: true })).step).toBeLessThan(3)
+  it('a returned run breaks away', () => {
+    expect(runStage(task({ status: 'pending', state: 'redo', review: 'redo' })).off).toBe(true)
+  })
+  it('groups every run of a prompt and needs both sides', () => {
+    const side = (id: number, s: string, p = 'x') => task({ id, text: `[A/B MATCH · SIDE ${s}] ${p}` })
+    const out = trials([side(1, 'A'), side(2, 'A'), side(3, 'B'), side(4, 'A', 'alone'), side(6, 'A', 'y'), side(7, 'B', 'y')])
+    expect(out.map(t => [t.prompt, t.a.length, t.b.length])).toEqual([['y', 1, 1], ['x', 2, 1]])
+  })
+})
+
+describe('trust', () => {
+  it('shows nothing it has not read', () => { expect(trustRows(null)).toEqual([]) })
+})
+
+describe('lock', () => {
+  const cycle = (key: string, status: string, at: number) => ({ key, status, at, reason: 'why' })
+  const overview = (over: object) => ({ waiting: [], cycles: [], landed: { entries: [] }, ...over }) as unknown as RunOverview
+  it('only the last cycle of a change says if it is blocked', () => {
+    const r = lockReading([], new Set(), 0, overview({ cycles: [cycle('k1', 'rejected', 1), cycle('k1', 'landed', 2), cycle('k2', 'rejected', 3)] }))
+    expect(r.blocked.map(b => b.key)).toEqual(['k2'])
+  })
+  it('counts running work by what is really running', () => {
+    const sending = task({ id: 7, status: 'sending', state: 'sending' })
+    expect(lockReading([sending], new Set(), null, null)).toMatchObject({ running: 0, queued: null, waiting: 0, landed: 0 })
+    expect(lockReading([sending], new Set([7]), 1, null).running).toBe(1)
   })
 })
 
@@ -35,22 +58,5 @@ describe('plan tree', () => {
     const run = { id: 'r', phase: 'delegating', orchestrator: 'claude', subtasks: [{ id: 's1', title: 't', agent: 'codex', state: 'running', task_id: 1 }] } as OfficeOrchestration
     expect(treeNodes([run], draft)).toEqual([{ id: 's1', title: 't', agent: 'codex', state: 'running', level: 0, parents: [] }])
     expect(treeNodes([], null)).toEqual([])
-  })
-})
-
-describe('hung racks', () => {
-  const poses = { claude: 'attention' } as Record<Queue, Pose>
-  it('one module per agent model; local models stay in the local room', () => {
-    const modules = rackModules([agent({ model: 'm1', working: 1 }), agent({ name: 'qwen' }), agent({ name: 'codex', test: true })], poses)
-    expect(modules.map(m => m.model)).toEqual(['m1', 'plain command'])
-    expect(modules[0].needsYou).toBe(true)
-  })
-  it('does not count as work what nobody is running', () => {
-    const dead = [task({ id: 7, agent: 'claude', status: 'sending', state: 'sending' })]
-    expect(rackModules([agent({ working: 1 })], poses, dead, new Set([7]))[0].working).toBe(0)
-    expect(rackModules([agent({ working: 1 })], poses, dead, new Set())[0].working).toBe(1)
-  })
-  it('never shows more than six', () => {
-    expect(rackModules(Array.from({ length: 9 }, (_, i) => agent({ name: `a${i}` })), poses)).toHaveLength(6)
   })
 })

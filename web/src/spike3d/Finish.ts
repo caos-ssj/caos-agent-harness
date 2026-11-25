@@ -240,7 +240,7 @@ export function makeReflections(parent: T.Group, glow: T.Texture, includeBrain: 
   // 2. Central brain & champagne hero light floor reflections
   const signatureIdx = includeBrain ? pushMirror('signature', brainReserve[0], brainReserve[2] + .88, 1.35, 2.45, '#74d8f0', glow, 0, .30) : -1
   for (const z of [-1.85, .95]) pushMirror('rail', -2.20, z + .38, 7.8, 1.05, '#d4d8e0', glow, 0, .22)
-  pushMirror('highlight', consoleCenter[0] + .32, 1.36, 3.25, 2.55, '#ebd3bb', glow, 0, .30)
+  pushMirror('highlight', consoleCenter[0] + .32, 1.36, 3.25, 2.55, '#2c6f8f', glow, 0, .14)
 
   // 3. Equipment & installation floor reflections across all 4 zones
   const localDefaults = ['#5ce1e6', '#a78bfa', '#ebd3bb'] as const

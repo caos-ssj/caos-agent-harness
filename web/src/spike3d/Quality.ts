@@ -26,7 +26,7 @@ export const QUALITY_PROFILES: Record<QualityLevel, QualityProfile> = {
     shadowMapSize: 1024,
     shadowIntervalMoving: 16,
     shadowIntervalIdle: 90,
-    useWebGLPostFX: false, // Direct MSAA render + GPU-composited vignette/grain hits 60fps on Renoir & WebKitGTK
+    useWebGLPostFX: true, // HalfFloat MSAA + half-resolution bloom: the light of the instruments
     particlesScale: 1.0,
     rainScale: 1.0,
     reflections: true,
@@ -42,7 +42,7 @@ export const QUALITY_PROFILES: Record<QualityLevel, QualityProfile> = {
     shadowMapSize: 512,
     shadowIntervalMoving: 24,
     shadowIntervalIdle: 140,
-    useWebGLPostFX: false,
+    useWebGLPostFX: true,
     particlesScale: 0.55,
     rainScale: 0.5,
     reflections: true,

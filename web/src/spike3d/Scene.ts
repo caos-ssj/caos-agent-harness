@@ -48,7 +48,8 @@ import { makeReflections } from './Finish'
 import { createLabZones } from './LabZones'
 import type { AgentLink } from './labData'
 import { measureFrames, measureGpu, type FramePerformance } from './Performance'
-import type { ActivityEvent, Agent, OfficeLab, OfficeOrchestration, OrchestrationPlan, Task } from '../api'
+import type { ActivityEvent, Agent, OfficeLab, OfficeOrchestration, OrchestrationPlan, RunOverview, Task } from '../api'
+import type { OpenDelivery } from './LivingOffice'
 import type { HandoffPair } from './Meeting'
 
 export type { Pose } from './Cast'
@@ -76,6 +77,9 @@ export type SceneState = {
   deliveryCount?: number
   localServers?: LocalServerState[]
   traceCount?: number | null
+  inbox?: readonly Task[]
+  openDelivery?: OpenDelivery | null
+  overview?: RunOverview | null
   /** The engine stopped answering: nothing on screen is current. */
   offline?: boolean
   showLabels?: boolean
@@ -144,8 +148,8 @@ function seatPoint(
 ): Position {
   const { desk: [x, z], side } = cast[queue]
   if (destination === 'handoff' && handoffPair) {
-    if (queue === handoffPair.from) return [MEETING_POS[0] - 0.85, 0, MEETING_POS[2] + 0.12]
-    if (queue === handoffPair.to) return [MEETING_POS[0] + 0.85, 0, MEETING_POS[2] + 0.12]
+    if (queue === handoffPair.from) return [MEETING_POS[0] - 0.85, 0, MEETING_POS[2] + 1.25]
+    if (queue === handoffPair.to) return [MEETING_POS[0] + 0.85, 0, MEETING_POS[2] + 1.25]
   }
   if (destination === 'balcony_seat') return [balconySeat[0], 0.12, balconySeat[2]]
   if (destination === 'balcony_seat2') return balconySeat2
@@ -156,25 +160,25 @@ function seatPoint(
   if (isMachineDest(destination)) return MACHINE_SPOTS[machineIdOf(destination)].position
   if (destination === 'meeting') {
     const seats: Record<Queue, Position> = {
-      claude: [MEETING_POS[0] - 0.92, 0, MEETING_POS[2] - 0.35],
-      opencode: [MEETING_POS[0] - 0.88, 0, MEETING_POS[2] + 0.58],
-      pickle: [MEETING_POS[0] - 0.05, 0, MEETING_POS[2] - 0.96],
-      agy: [MEETING_POS[0] + 0.88, 0, MEETING_POS[2] - 0.45],
-      haiku: [MEETING_POS[0] + 0.96, 0, MEETING_POS[2] + 0.42],
-      codex: [MEETING_POS[0] + 0.25, 0, MEETING_POS[2] + 0.95],
-      person: [MEETING_POS[0] - 0.32, 0, MEETING_POS[2] + 0.98],
+      claude: [MEETING_POS[0] - 1.95, 0, MEETING_POS[2] - 0.35],
+      opencode: [MEETING_POS[0] - 1.85, 0, MEETING_POS[2] + 0.75],
+      pickle: [MEETING_POS[0] - 0.05, 0, MEETING_POS[2] - 1.35],
+      agy: [MEETING_POS[0] + 1.75, 0, MEETING_POS[2] - 0.75],
+      haiku: [MEETING_POS[0] + 1.75, 0, MEETING_POS[2] + 0.65],
+      codex: [MEETING_POS[0] + 0.35, 0, MEETING_POS[2] + 1.35],
+      person: [MEETING_POS[0] - 0.55, 0, MEETING_POS[2] + 1.40],
     }
     return seats[queue]
   }
   if (destination === 'research') {
     // Individual & collaborative research around the Zone 2 Holographic Analysis Table
     const spots: Record<Queue, Position> = {
-      claude: [ANALYSIS_TABLE_POS[0] + 1.42, 0, ANALYSIS_TABLE_POS[2] + 0.15],
-      opencode: [ANALYSIS_TABLE_POS[0] - 1.42, 0, ANALYSIS_TABLE_POS[2] + 0.10],
+      claude: [ANALYSIS_TABLE_POS[0] + 1.75, 0, ANALYSIS_TABLE_POS[2] + 0.15],
+      opencode: [ANALYSIS_TABLE_POS[0] - 1.75, 0, ANALYSIS_TABLE_POS[2] + 0.10],
       pickle: [ANALYSIS_TABLE_POS[0] + 0.12, 0, ANALYSIS_TABLE_POS[2] - 1.02],
       agy: [ANALYSIS_TABLE_POS[0] - 0.58, 0, ANALYSIS_TABLE_POS[2] + 1.02],
-      haiku: [ANALYSIS_TABLE_POS[0] + 0.95, 0, ANALYSIS_TABLE_POS[2] - 0.95],
-      codex: [ANALYSIS_TABLE_POS[0] - 0.95, 0, ANALYSIS_TABLE_POS[2] - 0.95],
+      haiku: [ANALYSIS_TABLE_POS[0] + 1.25, 0, ANALYSIS_TABLE_POS[2] - 1.05],
+      codex: [ANALYSIS_TABLE_POS[0] - 1.25, 0, ANALYSIS_TABLE_POS[2] - 1.05],
       person: [ANALYSIS_TABLE_POS[0] + 0.45, 0, ANALYSIS_TABLE_POS[2] + 1.04],
     }
     return spots[queue]
@@ -1264,6 +1268,9 @@ export function createScene(host: HTMLElement, callbacks: SceneCallbacks) {
       localServers: latestState.localServers ?? [],
       novaInArchive,
       traceCount: latestState.offline ? null : latestState.traceCount ?? null,
+      inbox: latestState.inbox ?? [],
+      openDelivery: latestState.openDelivery ?? null,
+      overview: latestState.offline ? null : latestState.overview ?? null,
       simVista: latestState.simVista ?? null,
     })
 

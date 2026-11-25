@@ -2,6 +2,7 @@ import * as T from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import type { DayPhase } from './Period'
 
@@ -74,7 +75,7 @@ export function isSoftwareWebGL(renderer: T.WebGLRenderer): boolean {
  * - When disabled (default on adaptive 60fps tiers), renders directly to the hardware
  *   antialiased default framebuffer (0 FBO copies, 0 HalfFloat MSAA stalls) while
  *   cinematic vignette + fine grain are composited on the GPU via CSS overlay.
- * - When enabled, uses a zero-MSAA single UnsignedByteType composer pass as optional path.
+ * - When enabled, renders to a HalfFloat MSAA target and adds a half-resolution bloom: only light above 1 glows.
  */
 export function createPostFX(
   renderer: T.WebGLRenderer,
@@ -85,6 +86,7 @@ export function createPostFX(
   let composer: EffectComposer | null = null
   let gradePass: ShaderPass | null = null
   let outputPass: OutputPass | null = null
+  let bloomPass: UnrealBloomPass | null = null
   let renderTarget: T.WebGLRenderTarget | null = null
   let enabled = initialEnabled
   let failed = false
@@ -92,6 +94,8 @@ export function createPostFX(
   const disposeComposer = () => {
     gradePass?.dispose()
     outputPass?.dispose()
+    bloomPass?.dispose()
+    bloomPass = null
     composer?.dispose()
     renderTarget?.dispose()
     composer = null
@@ -111,8 +115,8 @@ export function createPostFX(
         Math.max(1, Math.floor(w * pr)),
         Math.max(1, Math.floor(h * pr)),
         {
-          type: T.UnsignedByteType,
-          samples: 0,
+          type: T.HalfFloatType,   // light above 1 is what glows: labels stay at or under it and stay sharp
+          samples: 4,
         },
       )
       renderTarget = target
@@ -128,7 +132,13 @@ export function createPostFX(
       outputPass = outPass
       gradePass = shadePass
 
+      const bloom = new UnrealBloomPass(new T.Vector2(Math.max(1, w >> 1), Math.max(1, h >> 1)), .42, .55, 1.0)
+      // One broken pixel (a NaN from any shader) would spread over the whole blur: it is dropped before
+      const pick = bloom.materialHighPassFilter
+      pick.fragmentShader = pick.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = texture2D( tDiffuse, vUv ); texel.rgb = vec3( texel.r >= 0. && texel.r < 1e4 ? texel.r : 0., texel.g >= 0. && texel.g < 1e4 ? texel.g : 0., texel.b >= 0. && texel.b < 1e4 ? texel.b : 0. ); texel = min( texel, vec4( 6. ) );')
+      bloomPass = bloom
       comp.addPass(renderPass)
+      comp.addPass(bloom)
       comp.addPass(outPass)
       comp.addPass(shadePass)
     } catch {
@@ -146,15 +156,20 @@ export function createPostFX(
     },
     render(phase: DayPhase, elapsed = 0, reducedMotion = false) {
       if (!enabled || failed || !composer || !gradePass) {
+        renderer.info.autoReset = true
         renderer.render(scene, camera)
         return
       }
       const isDay = phase === 'día'
+      if (bloomPass) bloomPass.strength = isDay ? .16 : .42
       const isTwilight = phase === 'amanecer' || phase === 'atardecer'
       gradePass.uniforms.uVignetteStrength.value = isDay ? 0.16 : isTwilight ? 0.22 : 0.18
       gradePass.uniforms.uGrainAmount.value = (isDay ? 1.8 : 2.6) / 255.0
       gradePass.uniforms.uVignetteColor.value.set(isDay ? '#1C2530' : isTwilight ? '#12101A' : '#060607')
       gradePass.uniforms.uSeed.value = reducedMotion ? 7.0 : 7.0 + (Math.floor(elapsed * 24) % 97)
+      // Every pass counts, not only the last one
+      renderer.info.autoReset = false
+      renderer.info.reset()
       try {
         composer.render()
       } catch {

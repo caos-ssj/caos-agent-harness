@@ -29,6 +29,7 @@ import { publicEvents, publicRuns, publicTasks } from './publicView'
 import { createRecorder, FORMATS, type Format } from './Recorder'
 import { SettingsMenu, type Ambience } from './SettingsMenu'
 import { delegationHistory, stalledTasks } from './labData'
+import type { OpenDelivery } from './LivingOffice'
 import { BrainConsole, EXPLAIN, EquipmentBar, Explainer, MutationConsole, OscilloscopeConsole, ReactorConsole, WallConsole, zoneOf } from './InstrumentConsole'
 import type { FramePerformance } from './Performance'
 import { activeSeats, api, extraAgents, readerSeat, simulateSeats } from './seats'
@@ -278,6 +279,7 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
 
   const [runs, setRuns] = useState<OfficeOrchestration[] | null>(null)
   const [overview, setOverview] = useState<RunOverview | null>(null)
+  const [openDelivery, setOpenDelivery] = useState<OpenDelivery | null>(null)
   const [providers, setProviders] = useState<ProvidersResponse | null>(null)
   const [lab, setLab] = useState<OfficeLab | null>(null)
   const [activityEvents, setActivityEvents] = useState<ActivityEvent[]>([])
@@ -699,6 +701,20 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
     return out
   }, [presence, tasks, byRunning, simMode])
 
+  // What the delivery on top of the pile changed, for the office: lines added and removed of its diff
+  const topId = simMode ? null : (panel === 'tray' ? selectedTrayId : null) ?? reviewTasks[0]?.id ?? null
+  useEffect(() => {
+    setOpenDelivery(topId === null ? null : { id: topId, added: null, removed: null })
+    if (topId === null || publicView) return
+    let alive = true
+    api.getTaskDiff(topId).then(d => {
+      if (!alive) return
+      const rows = (d.diff ?? '').split('\n')
+      setOpenDelivery({ id: topId, added: rows.filter(l => l.startsWith('+') && !l.startsWith('+++')).length, removed: rows.filter(l => l.startsWith('-') && !l.startsWith('---')).length })
+    }, () => undefined)
+    return () => { alive = false }
+  }, [topId, publicView])
+
   useEffect(() => {
     const running = new Set(data?.running_tasks ?? [])
     for (const run of runs ?? []) {
@@ -729,6 +745,9 @@ export default function Spike({ onSwitchTo2D, embedded = false }: SpikeProps = {
       activityEvents: eventsToShow,
       week: simMode && !shownEvents.length ? null : week,
       stalledIds,
+      inbox: reviewTasks,
+      openDelivery,
+      overview,
       lab,
       handoffPair: activeHandoff,
       runs: shownRuns ?? [],

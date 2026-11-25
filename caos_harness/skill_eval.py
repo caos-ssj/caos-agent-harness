@@ -48,9 +48,10 @@ class SkillEvidence:
         return asdict(self)
 
 
-def _rows(board, since: float | None, until: float | None) -> list[dict]:
+def _rows(board, since: float | None, until: float | None, any_skill: bool = False) -> list[dict]:
     with board.lock:
-        tasks = board.conn.execute("SELECT id, created, skill, agent, queue, review, sent_at, reviewed_at FROM tasks WHERE skill IS NOT NULL AND skill != ''").fetchall()
+        tasks = board.conn.execute("SELECT id, created, skill, agent, queue, review, sent_at, reviewed_at FROM tasks"
+                                  + ("" if any_skill else " WHERE skill IS NOT NULL AND skill != ''")).fetchall()
         redo = dict(board.conn.execute("SELECT task_id, COUNT(*) FROM transitions WHERE frm='sent' AND too='pending' GROUP BY task_id").fetchall())
         first = dict(board.conn.execute("SELECT task_id, MIN(t) FROM transitions WHERE too='sent' GROUP BY task_id").fetchall())
     out = []
@@ -79,6 +80,17 @@ def evidence(board, since: float | None = None, until: float | None = None, by_a
         groups.setdefault((r["skill"], r["agent"] if by_agent else None), []).append(r)
     out = [_summarise(skill, agent, rows) for (skill, agent), rows in groups.items()]
     return sorted(out, key=lambda e: (-e.lower, e.skill, e.agent or ""))
+
+
+def trust(board) -> list[SkillEvidence]:
+    """One row per agent and the expert it worked as ("" when it worked as itself): how often what it delivered was accepted at the first
+    attempt. Tasks that nobody sent to an agent are not evidence of anything."""
+    groups: dict[tuple, list[dict]] = {}
+    for r in _rows(board, None, None, any_skill=True):
+        if r["agent"] and r["agent"] != "person":
+            groups.setdefault((r["skill"] or "", r["agent"]), []).append(r)
+    out = [_summarise(skill, agent, rows) for (skill, agent), rows in groups.items()]
+    return sorted(out, key=lambda e: (-e.decided, -e.lower, e.agent or "", e.skill))
 
 
 def redo_notes(board, skill: str, since: float | None = None, limit: int = 50) -> list[dict]:
