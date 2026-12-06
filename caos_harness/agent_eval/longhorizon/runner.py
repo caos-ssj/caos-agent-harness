@@ -44,7 +44,7 @@ TOOLS = [
     tool_def('buscar_notas', 'Busca notas por pregunta', ['pregunta'], ['pregunta']),
     tool_def('leer_nota', 'Lee una nota por su ruta', ['ruta'], ['ruta']),
     tool_def('calcular', 'Evalúa aritmética sencilla', ['expresion'], ['expresion']),
-    tool_def('escribir_borrador', 'Guarda un texto en el directorio temporal', ['ruta', 'contenido'], ['ruta', 'contenido']),
+    tool_def('escribir_borrador', 'Guarda un texto en el directorio temporal. La ruta debe ser relativa al sandbox; usa un archivo en su raíz, por ejemplo report.md.', ['ruta', 'contenido'], ['ruta', 'contenido']),
     tool_def('leer_borrador', 'Lee el borrador guardado', ['ruta'], ['ruta']),
     tool_def('verificar', 'Comprueba campos sin revelar valores esperados', ['respuesta'], ['respuesta']),
 ]
