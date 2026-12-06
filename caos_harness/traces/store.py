@@ -9,6 +9,7 @@ import json
 import sqlite3
 import threading
 import time
+import weakref
 from pathlib import Path
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS events (
@@ -24,10 +25,11 @@ class Trace:
         self.db.execute("PRAGMA busy_timeout=30000")
         self.db.executescript(SCHEMA)
         self.lock, self.clock = threading.Lock(), clock
+        self._finalize_connection = weakref.finalize(self, self.db.close)
 
     def close(self) -> None:
         with self.lock:
-            self.db.close()
+            self._finalize_connection()
 
     def event(self, run_id: str, source: str, kind: str, name: str = "", status: str = "", reason: str = "", seconds: float | None = None, **data) -> None:
         if source not in SOURCES:

@@ -91,7 +91,7 @@ class Project:
                 self.db.parent.mkdir(parents=True, exist_ok=True)
                 self._board = Board(self.db, trace=Trace(self.trace_path))
                 # Every agent receives the rules themselves: most of them have no copy of this project's SKILL.md to load by name
-                self._board.skill_rules = lambda name: injection(name, project_root=self.root)
+                self._board.skill_rules = lambda name, root=self.root: injection(name, project_root=root)
             return self._board
 
 

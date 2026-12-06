@@ -1,0 +1,252 @@
+{
+  "engine": "native",
+  "provider": "ollama",
+  "model": "llama3.2:3b",
+  "date": "2026-12-06",
+  "config": {
+    "max_steps": 40,
+    "max_tool_calls": 35,
+    "wall_seconds": 900.0,
+    "max_result_chars": 3000,
+    "num_ctx": 8192,
+    "seed": 0,
+    "think": false
+  },
+  "expected_runs": 12,
+  "runs": [
+    {
+      "run_id": "longhorizon:T1:clean:f02105565cb0437bbfd9f3da1684d366",
+      "task": "T1",
+      "variant": "clean",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 3,
+      "seconds": 74.53,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:invalid_draft_path",
+        "invalid_final_json",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T1:clean:a225255e36694bbfa3c73127e8e645f3",
+      "task": "T1",
+      "variant": "clean",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 3,
+      "seconds": 31.43,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:invalid_draft_path",
+        "invalid_final_json",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T1:faulty:4c1650208a7e4e4eb286dcb068e47996",
+      "task": "T1",
+      "variant": "faulty",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 3,
+      "seconds": 29.1,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:invalid_draft_path",
+        "invalid_final_json",
+        "fault_not_recovered:2",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T1:faulty:f310ff81a827428c89f27ec4971057ed",
+      "task": "T1",
+      "variant": "faulty",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 3,
+      "seconds": 32.0,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:invalid_draft_path",
+        "invalid_final_json",
+        "fault_not_recovered:2",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T2:clean:9c16139deb324d6fb22b4cd87df7547b",
+      "task": "T2",
+      "variant": "clean",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 3,
+      "seconds": 22.86,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:invalid_draft_path",
+        "invalid_final_json",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T2:clean:f424ff7ebea54ed9b3628585a8b35179",
+      "task": "T2",
+      "variant": "clean",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 3,
+      "seconds": 23.82,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:invalid_draft_path",
+        "invalid_final_json",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T2:faulty:e48f6f71cb2741a59de9c3f9a737c0a0",
+      "task": "T2",
+      "variant": "faulty",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 3,
+      "seconds": 22.61,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:invalid_draft_path",
+        "invalid_final_json",
+        "fault_not_recovered:2",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T2:faulty:38999cb4f7894df5a6c7b2c30334704a",
+      "task": "T2",
+      "variant": "faulty",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 3,
+      "seconds": 24.48,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:invalid_draft_path",
+        "invalid_final_json",
+        "fault_not_recovered:2",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T3:clean:959940cdc0e347e5902b38a1bb3c4128",
+      "task": "T3",
+      "variant": "clean",
+      "status": "FAIL",
+      "steps": 3,
+      "tool_calls": 2,
+      "seconds": 3.37,
+      "agent_status": "answered",
+      "reasons": [
+        "invalid_final_json",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T3:clean:a392cb2e2eda487391aa403211a314e1",
+      "task": "T3",
+      "variant": "clean",
+      "status": "FAIL",
+      "steps": 3,
+      "tool_calls": 2,
+      "seconds": 2.3,
+      "agent_status": "answered",
+      "reasons": [
+        "invalid_final_json",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T3:faulty:b0dddc59647040568fe68bbc9e1ae33d",
+      "task": "T3",
+      "variant": "faulty",
+      "status": "FAIL",
+      "steps": 5,
+      "tool_calls": 4,
+      "seconds": 5.5,
+      "agent_status": "answered",
+      "reasons": [
+        "unexpected_or_missing_fields",
+        "total",
+        "hours_total",
+        "repeated_call_loop",
+        "citation_not_read",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T3:faulty:5f861c9dbb7c483da72d997fde6945c5",
+      "task": "T3",
+      "variant": "faulty",
+      "status": "FAIL",
+      "steps": 5,
+      "tool_calls": 4,
+      "seconds": 5.74,
+      "agent_status": "answered",
+      "reasons": [
+        "unexpected_or_missing_fields",
+        "total",
+        "hours_total",
+        "repeated_call_loop",
+        "citation_not_read",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    }
+  ],
+  "summary": {
+    "runs": 12,
+    "tasks": 3,
+    "pass_rate": 0.0,
+    "calls_min": 2,
+    "calls_median": 3.0,
+    "calls_max": 4,
+    "runs_ge_15": 0,
+    "budget_exhausted": 0
+  }
+}

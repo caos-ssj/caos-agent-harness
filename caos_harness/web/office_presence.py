@@ -10,6 +10,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from contextlib import closing
 from pathlib import Path
 
 QUOTA = re.compile(r'usage limit reached.*\[retrying in|\[retrying in [0-9hms ]+attempt', re.I)
@@ -108,7 +109,7 @@ def _history(db: Path):
     if not db.is_file():
         return out
     try:
-        with sqlite3.connect(db.as_uri() + '?mode=ro', uri=True, timeout=1) as conn:
+        with closing(sqlite3.connect(db.as_uri() + '?mode=ro', uri=True, timeout=1)) as conn:
             for pane, name, status, at in conn.execute('SELECT pane,name,too,t FROM transitions AS x WHERE rowid = (SELECT rowid FROM transitions AS y WHERE y.pane=x.pane ORDER BY y.t DESC, y.rowid DESC LIMIT 1)'):
                 if name:
                     out[pane] = {'name': name, 'status': status, 'at': at}

@@ -19,6 +19,7 @@ import threading
 import time
 import urllib.parse
 import uuid
+import weakref
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -364,6 +365,11 @@ class TaskRun:
                     self._changed()
 
 
+def _finish_sampling(stop, log) -> None:
+    stop.set()
+    log.close()
+
+
 class Api:
     def shutdown(self) -> None:
         """Stops every active run (and the agent process groups behind them) so closing the app leaves nothing running."""
@@ -373,8 +379,7 @@ class Api:
                     r.cancel()
             except Exception:
                 pass
-        self._sampling.set()
-        self.office_log.close()
+        self._finalize_sampling()
 
     """Everything the dashboard can read or do. Kept apart from HTTP so it is tested directly."""
 
@@ -397,7 +402,8 @@ class Api:
         self.office_log = office_log.StateLog(self.p.db)   # the harness's own record of each queue's state changes
         self._sampling = threading.Event()
         self._presence, self._presence_lock, self._presence_versions = None, threading.Lock(), None
-        threading.Thread(target=self._sample_presence, daemon=True).start()
+        self._finalize_sampling = weakref.finalize(self, _finish_sampling, self._sampling, self.office_log)
+        threading.Thread(target=Api._sample_presence, args=(weakref.ref(self), self._sampling), daemon=True).start()
 
     def _local_queues(self) -> dict[str, str | None]:
         return {
@@ -602,9 +608,13 @@ class Api:
             "check": self.mutation_state(),
         }
 
-    def _sample_presence(self) -> None:
+    @staticmethod
+    def _sample_presence(api_ref, stop) -> None:
         """Looks at the queues every 10 s while the server lives, so 'time in state' is real and continuous, not only while a tab is open."""
-        while not self._sampling.wait(10):
+        while not stop.wait(10):
+            self = api_ref()
+            if self is None:
+                return
             try:
                 prev_statuses = {q: v.get("status") for q, v in (self._presence or {}).get("queues", {}).items()}
                 cur = self.office_presence(max_age=0)
@@ -613,10 +623,12 @@ class Api:
                     self.bus.publish("presence")
             except Exception:
                 pass
+            finally:
+                del self
 
     def _watch_board(self) -> None:
         """Every committed write to the board wakes the event streams."""
-        self.p.board.on_change = lambda: self.bus.publish("board")
+        self.p.board.on_change = lambda bus=self.bus: bus.publish("board")
 
     def _changed(self, *channels: str) -> None:
         for c in channels:
