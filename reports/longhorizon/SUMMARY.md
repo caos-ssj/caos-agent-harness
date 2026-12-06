@@ -2,10 +2,13 @@
 
 Las dos versiones usan el motor nativo, tres tareas sintéticas, dos variantes y dos corridas por combinación: 24 por versión. Se conservan corpus, guard, checkers, semilla 0, contexto solicitado de 8192 y configuración; v2 solo aclara la descripción de escritura. Se solicitó `think=false`.
 
-| Versión | Corridas | Aprobadas | Tasa | Llamadas mín./mediana/máx. | Corridas ≥15 llamadas | Presupuesto agotado |
-|---|---:|---:|---:|---:|---:|---:|
-| v1 | 24 | 0 | 0.0% | 0/3/25 | 1 | 0 |
-| v2 | 24 | 0 | 0.0% | 0/1.5/35 | 8 | 8 |
+| Versión | Corridas | Aprobadas | Tasa | Llamadas mín./mediana/máx. | Corridas ≥15 llamadas | Presupuesto agotado | Contexto |
+|---|---:|---:|---:|---:|---:|---:|---|
+| v1 | 24 | 0 | 0.0% | 0/3/25 | 1 | 0 | 8192 solicitado |
+| v2 | 24 | 0 | 0.0% | 0/1.5/35 | 8 | 8 | 8192 solicitado |
+| Oráculo determinista | 18 | 18 | 100.0% | 17/18.5/20 | 18 | 0 | No aplica: sin LLM |
+
+El oráculo ejecutó tres corridas por tarea y variante: nueve `clean` (17 llamadas cada una) y nueve `faulty` (20 llamadas cada una). Utilizó el motor nativo, el sandbox temporal, las herramientas, el guard, las aserciones de traza y los checkers existentes; extrajo los datos de las respuestas de las herramientas y reintentó los fallos. El parámetro `num_ctx=8192` está en la configuración, pero no se usa con este agente sin LLM. Los resultados individuales están en [oracle-results.json](oracle-results.json). Reproducción: `.venv/bin/python -m caos_harness.agent_eval.longhorizon.oracle --runs 3 --out reports/longhorizon/oracle-results.json`. La fila del oráculo no se incorpora a las tasas de los modelos.
 
 | Modelo | Aprobadas v1 → v2 | Llamadas mín./mediana/máx. v1 → v2 | Corridas ≥15 v1 → v2 | Presupuestos agotados v1 → v2 |
 |---|---:|---:|---:|---:|
