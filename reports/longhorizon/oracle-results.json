@@ -1,0 +1,217 @@
+{
+  "agent": "deterministic-oracle",
+  "num_ctx": null,
+  "config_num_ctx": 8192,
+  "seed": 0,
+  "runs_per_task_variant": 3,
+  "runs": [
+    {
+      "run_id": "oracle:T1:clean:1",
+      "task": "T1",
+      "variant": "clean",
+      "status": "PASS",
+      "steps": 18,
+      "tool_calls": 17,
+      "seconds": 0.04,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T1:clean:2",
+      "task": "T1",
+      "variant": "clean",
+      "status": "PASS",
+      "steps": 18,
+      "tool_calls": 17,
+      "seconds": 0.04,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T1:clean:3",
+      "task": "T1",
+      "variant": "clean",
+      "status": "PASS",
+      "steps": 18,
+      "tool_calls": 17,
+      "seconds": 0.05,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T1:faulty:1",
+      "task": "T1",
+      "variant": "faulty",
+      "status": "PASS",
+      "steps": 21,
+      "tool_calls": 20,
+      "seconds": 0.05,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T1:faulty:2",
+      "task": "T1",
+      "variant": "faulty",
+      "status": "PASS",
+      "steps": 21,
+      "tool_calls": 20,
+      "seconds": 0.06,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T1:faulty:3",
+      "task": "T1",
+      "variant": "faulty",
+      "status": "PASS",
+      "steps": 21,
+      "tool_calls": 20,
+      "seconds": 0.06,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T2:clean:1",
+      "task": "T2",
+      "variant": "clean",
+      "status": "PASS",
+      "steps": 18,
+      "tool_calls": 17,
+      "seconds": 0.05,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T2:clean:2",
+      "task": "T2",
+      "variant": "clean",
+      "status": "PASS",
+      "steps": 18,
+      "tool_calls": 17,
+      "seconds": 0.05,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T2:clean:3",
+      "task": "T2",
+      "variant": "clean",
+      "status": "PASS",
+      "steps": 18,
+      "tool_calls": 17,
+      "seconds": 0.05,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T2:faulty:1",
+      "task": "T2",
+      "variant": "faulty",
+      "status": "PASS",
+      "steps": 21,
+      "tool_calls": 20,
+      "seconds": 0.06,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T2:faulty:2",
+      "task": "T2",
+      "variant": "faulty",
+      "status": "PASS",
+      "steps": 21,
+      "tool_calls": 20,
+      "seconds": 0.06,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T2:faulty:3",
+      "task": "T2",
+      "variant": "faulty",
+      "status": "PASS",
+      "steps": 21,
+      "tool_calls": 20,
+      "seconds": 0.05,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T3:clean:1",
+      "task": "T3",
+      "variant": "clean",
+      "status": "PASS",
+      "steps": 18,
+      "tool_calls": 17,
+      "seconds": 0.06,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T3:clean:2",
+      "task": "T3",
+      "variant": "clean",
+      "status": "PASS",
+      "steps": 18,
+      "tool_calls": 17,
+      "seconds": 0.05,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T3:clean:3",
+      "task": "T3",
+      "variant": "clean",
+      "status": "PASS",
+      "steps": 18,
+      "tool_calls": 17,
+      "seconds": 0.04,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T3:faulty:1",
+      "task": "T3",
+      "variant": "faulty",
+      "status": "PASS",
+      "steps": 21,
+      "tool_calls": 20,
+      "seconds": 0.06,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T3:faulty:2",
+      "task": "T3",
+      "variant": "faulty",
+      "status": "PASS",
+      "steps": 21,
+      "tool_calls": 20,
+      "seconds": 0.06,
+      "agent_status": "answered",
+      "reasons": []
+    },
+    {
+      "run_id": "oracle:T3:faulty:3",
+      "task": "T3",
+      "variant": "faulty",
+      "status": "PASS",
+      "steps": 21,
+      "tool_calls": 20,
+      "seconds": 0.06,
+      "agent_status": "answered",
+      "reasons": []
+    }
+  ],
+  "summary": {
+    "runs": 18,
+    "tasks": 3,
+    "pass_rate": 1.0,
+    "calls_min": 17,
+    "calls_median": 18.5,
+    "calls_max": 20,
+    "runs_ge_15": 18,
+    "budget_exhausted": 0
+  }
+}
