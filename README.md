@@ -1,4 +1,12 @@
-# caos-agent-harness
+# CAOS Agent Harness · [English](README.md) · [Español](README.es.md)
+
+AI QA & Agent Evaluation Engineer — part of Proyecto CAOS (personal projects and demos, not client deployments).
+
+A task board and policy layer for evaluating AI agents.
+
+## Links
+
+[Portfolio](https://yqx.dnx.mybluehost.me/portfolio/) · [Email](mailto:braynerssj26@gmail.com) · [WhatsApp](https://wa.me/573219253256) · [LinkedIn](https://www.linkedin.com/in/brayner-jaime/) · [GitLab](https://gitlab.com/braynerssj26/caos-agent-harness) · [GitHub](https://github.com/caos-ssj/caos-agent-harness)
 
 ![caos-agent-harness](docs/cover.svg)
 
@@ -8,7 +16,7 @@ A task board and policy layer for running AI agents you can check.
 
 **What it is for.** Running coding and research agents when you need to know what each one did, what it cost and whether the result can be trusted. It works with local models (Ollama), the CLIs you already use (`claude`, `codex`, `opencode`) or your own API keys, and an orchestrator can split a goal into subtasks, let a free model read first and hand the paid model a verified brief.
 
-**Measured.** 400+ tests · mutation testing catches 26/26 injected faults · the same agent scores 16–17/20 on both engines against 18/20 for plain retrieval, so the baseline is always measured first.
+**Measured.** 475 tests collected on 2026-12-06 · mutation testing catches 26/26 injected faults · the same agent scores 16–17/20 on both engines against 18/20 for plain retrieval, so the baseline is always measured first.
 
 **What you need.** Python 3.11+ (the web dashboard is prebuilt in the repo, so Node.js is only needed to edit `web/` or build the Tauri desktop app) and optionally [Ollama](https://ollama.com) for local models. Provider keys are optional and never written to the repository.
 
@@ -186,7 +194,7 @@ Paid models spend most of a run reading: every turn resends the history, so each
 ```bash
 git clone https://gitlab.com/braynerssj26/caos-agent-harness.git && cd caos-agent-harness
 pip install -e '.[dev]'
-make check        # 400+ tests, validation thresholds, regression gate, board demo, router table
+make check        # 475 tests collected on 2026-12-06, validation thresholds, regression gate, board demo, router table
 make mutation     # optional and slow; the last recorded result is 26/26 injected faults detected
 cd web && npm test && npm run build   # 40+ dashboard unit/live tests + production bundle
 ```
@@ -260,3 +268,7 @@ Every command is also available as `python -m caos_harness <command>` (`demo`, `
 
 ## License
 See [LICENSE](LICENSE).
+
+---
+
+*Personal project; test data; not a client deployment.*

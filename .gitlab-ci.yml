@@ -8,3 +8,18 @@ check:
   artifacts:
     when: always
     paths: [reports/]
+
+# Optional, manual mirror. Configure masked and protected GITHUB_MIRROR_TOKEN first.
+mirror-to-github:
+  stage: test
+  image: alpine/git:latest
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG'
+      when: manual
+    - when: never
+  script:
+    - git clone --mirror "$CI_PROJECT_URL.git" /tmp/caos-mirror.git
+    - printf '#!/bin/sh\ncase "$1" in *sername*) echo caos-ssj;; *) printenv GITHUB_MIRROR_TOKEN;; esac\n' > /tmp/caos-askpass
+    - chmod 700 /tmp/caos-askpass
+    - cd /tmp/caos-mirror.git
+    - GIT_ASKPASS=/tmp/caos-askpass GIT_TERMINAL_PROMPT=0 git push --mirror "https://github.com/caos-ssj/$CI_PROJECT_NAME.git"

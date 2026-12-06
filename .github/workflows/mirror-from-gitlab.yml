@@ -1,0 +1,28 @@
+name: Mirror from GitLab
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  mirror:
+    # Change false to true only after configuring secrets and reviewing mirror deletions.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mirror source refs to this repository
+        env:
+          GITLAB_READ_USER: ${{ secrets.GITLAB_READ_USER }}
+          GITLAB_READ_TOKEN: ${{ secrets.GITLAB_READ_TOKEN }}
+          GITHUB_MIRROR_TOKEN: ${{ secrets.GITHUB_MIRROR_TOKEN }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          DEST_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -eu
+          printf '#!/bin/sh\ncase "$1" in *sername*) printenv GITLAB_READ_USER;; *) printenv GITLAB_READ_TOKEN;; esac\n' > "$RUNNER_TEMP/ask-source"
+          printf '#!/bin/sh\ncase "$1" in *sername*) echo caos-ssj;; *) printenv GITHUB_MIRROR_TOKEN;; esac\n' > "$RUNNER_TEMP/ask-dest"
+          chmod 700 "$RUNNER_TEMP/ask-source" "$RUNNER_TEMP/ask-dest"
+          GIT_ASKPASS="$RUNNER_TEMP/ask-source" GIT_TERMINAL_PROMPT=0 git clone --mirror "https://gitlab.com/braynerssj26/$REPO_NAME.git" "$RUNNER_TEMP/source.git"
+          cd "$RUNNER_TEMP/source.git"
+          GIT_ASKPASS="$RUNNER_TEMP/ask-dest" GIT_TERMINAL_PROMPT=0 git push --mirror "https://github.com/$DEST_REPO.git"

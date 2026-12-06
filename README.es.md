@@ -1,4 +1,12 @@
-# caos-agent-harness
+# CAOS Agent Harness · [English](README.md) · [Español](README.es.md)
+
+AI QA & Agent Evaluation Engineer — parte de Proyecto CAOS (proyectos personales y demos, no despliegues de clientes).
+
+Tablero y capa de políticas para evaluar agentes de IA.
+
+## Links
+
+[Portfolio](https://yqx.dnx.mybluehost.me/portfolio/) · [Email](mailto:braynerssj26@gmail.com) · [WhatsApp](https://wa.me/573219253256) · [LinkedIn](https://www.linkedin.com/in/brayner-jaime/) · [GitLab](https://gitlab.com/braynerssj26/caos-agent-harness) · [GitHub](https://github.com/caos-ssj/caos-agent-harness)
 
 El arnés con el que hago trabajar a mis agentes de IA: un **tablero** que reparte los encargos y los retiene hasta que se revisan, una **capa de política** entre el modelo y sus herramientas, un **router de modelos** guiado por mediciones, **memoria compartida** por MCP, **skills de rol**, **compuertas de evaluación**, una **cola de revisión humana** para lo que el sistema no tiene claro y un único formato de **trazas**. Todo se repite con `make`.
 
@@ -59,7 +67,7 @@ El ciclo de vida es el del tablero con el que coordiné mis propios agentes de c
 ## Uso
 ```bash
 pip install -e '.[dev]'
-make check        # 400+ pruebas, umbrales, compuerta de regresión, demo del tablero y tabla del router
+make check        # 475 pruebas recopiladas el 2026-12-06, umbrales, compuerta de regresión, demo del tablero y tabla del router
 make mutation     # 26/26 fallos inyectados detectados
 cd web && npm test && npm run build   # 40+ pruebas de interfaz/SSE y bundle de producción
 python -m caos_harness            # todos los comandos
@@ -86,3 +94,7 @@ Para scripts sin pantalla: `caos-harness run "texto" --agent <nombre>` (y `statu
 La evaluación del agente necesita [Ollama](https://ollama.com) y una copia de caos-cerebro: `make agent-eval MODEL=qwen2.5:7b ENGINE=langgraph CEREBRO=/ruta/a/caos-cerebro`.
 
 Alcance: datos sintéticos, modelos locales en CPU, un servidor MCP; intervalos de Wilson al 95 %.
+
+---
+
+*Personal project; test data; not a client deployment.*
