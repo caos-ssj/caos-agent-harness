@@ -1,0 +1,45 @@
+{
+  "engine": "native",
+  "provider": "ollama",
+  "model": "qwen3.5:4b-q4_K_M",
+  "date": "2026-12-06",
+  "config": {
+    "max_steps": 40,
+    "max_tool_calls": 35,
+    "wall_seconds": 900.0,
+    "max_result_chars": 3000,
+    "num_ctx": 8192,
+    "seed": 0,
+    "think": false
+  },
+  "runs": [
+    {
+      "run_id": "longhorizon:T1:clean:1364f07d41724ee7bef627a0bc606e97",
+      "task": "T1",
+      "variant": "clean",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 0,
+      "seconds": 4.86,
+      "agent_status": "error",
+      "reasons": [
+        "agent:error:llm:HTTPError",
+        "invalid_final_json",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    }
+  ],
+  "summary": {
+    "runs": 1,
+    "tasks": 1,
+    "pass_rate": 0.0,
+    "calls_min": 0,
+    "calls_median": 0,
+    "calls_max": 0,
+    "runs_ge_15": 0,
+    "budget_exhausted": 0
+  }
+}

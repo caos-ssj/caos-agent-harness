@@ -8,6 +8,7 @@ import sqlite3
 import statistics
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
 
 from . import providers
@@ -70,7 +71,7 @@ def record_run(
     safe_err = providers.redact((error or "")[:200], os.environ.get(providers.API.get(provider, {}).get("env", ""), ""))
     with _LOCK:
         try:
-            with _connect() as conn:
+            with closing(_connect()) as conn, conn:
                 conn.execute(
                     """
                     INSERT INTO telemetry
@@ -176,7 +177,7 @@ def snapshot(project, scope: str = "project", reports_dir: Path | None = None) -
     resolved_root = str(project.root.resolve())
     with _LOCK:
         try:
-            with _connect() as conn:
+            with closing(_connect()) as conn, conn:
                 if scope == "global":
                     rows = conn.execute("SELECT * FROM telemetry WHERE kind != 'compare' ORDER BY ts DESC LIMIT 2000").fetchall()
                 else:
@@ -291,7 +292,7 @@ def series(project, scope: str = "project", bucket: str = "day", limit: int = 48
     root = str(project.root.resolve())
     with _LOCK:
         try:
-            with _connect() as conn:
+            with closing(_connect()) as conn, conn:
                 if scope == "global":
                     rows = conn.execute("SELECT ts, ok, latency_ms FROM telemetry WHERE kind != 'compare' ORDER BY ts DESC LIMIT 5000").fetchall()
                 else:
@@ -314,7 +315,7 @@ def compare_summary(project, scope: str = "project") -> dict:
     root = str(project.root.resolve())
     with _LOCK:
         try:
-            with _connect() as conn:
+            with closing(_connect()) as conn, conn:
                 q = "SELECT provider, model, ok, latency_ms FROM telemetry WHERE kind = 'compare'" + ("" if scope == "global" else " AND root = ?") + " ORDER BY ts DESC LIMIT 400"
                 rows = conn.execute(q, () if scope == "global" else (root,)).fetchall()
         except sqlite3.Error:

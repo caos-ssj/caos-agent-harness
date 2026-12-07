@@ -1,0 +1,7 @@
+max_steps = 40
+max_tool_calls = 35
+wall_seconds = 900.0
+max_result_chars = 3000
+num_ctx = 8192
+seed = 0
+think = false

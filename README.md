@@ -18,6 +18,12 @@ A task board and policy layer for running AI agents you can check.
 
 **Measured.** 475 tests collected on 2026-12-06 · mutation testing catches 26/26 injected faults · the same agent scores 16–17/20 on both engines against 18/20 for plain retrieval, so the baseline is always measured first.
 
+## Long-horizon eval (personal project, small suite)
+
+This offline suite uses 12 synthetic notes for three tasks: price audit, dated policy reconciliation, and schedule and budget. Each task requires individual note reads, a calculation and a draft round trip; the minimum of 15 calls is a condition of this test protocol. Clean and simulated-fault variants check answers and traces deterministically. It runs on the native engine only, with local Ollama models; no external knowledge repository is needed. These are not client deployments or evidence of production performance.
+
+Run `make longhorizon-eval MODEL=qwen2.5:7b` or `python -m caos_harness.agent_eval.longhorizon --model qwen2.5:7b --runs 2 --variants clean,faulty`. With all tasks and variants, `--runs R` means 3 tasks × 2 variants × R runs. The default configuration requests 8192 context tokens and disables internal thinking for Ollama; both are recorded in the report. A reported prompt-token count at the configured limit is marked as a context failure, but silent provider-side truncation below that limit cannot be detected. The output directory contains measured JSON, Markdown and a trace database; inspect it with `python -m caos_harness trace reports/longhorizon/traces.db`. See the generated reports for actual outcomes. An earlier published evaluation averaged 1.86 steps per task ([report](reports/agent/agent-native-qwen2.5_7b-2026-11-10.json)); it measured a different, shorter workload.
+
 **What you need.** Python 3.11+ (the web dashboard is prebuilt in the repo, so Node.js is only needed to edit `web/` or build the Tauri desktop app) and optionally [Ollama](https://ollama.com) for local models. Provider keys are optional and never written to the repository.
 
 ![The board: queues, tasks and the trace of one task](docs/board.png)

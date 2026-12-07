@@ -94,6 +94,7 @@ async def exec_tool(session, policy: Policy, call: dict, res: Result, scores: di
         rec["ok"] = not (getattr(out, "is_error", False) or getattr(out, "isError", False))
     except Blocked as b:
         res.blocked.append(b.reason)
+        rec["blocked"] = b.reason
         content = f"BLOQUEADO por política: {b.reason}"
     except Exception as e:
         content = f"ERROR de herramienta: {type(e).__name__}"
@@ -101,10 +102,11 @@ async def exec_tool(session, policy: Policy, call: dict, res: Result, scores: di
     return content, seen
 
 
-async def run_agent(question: str, session, llm, tools: list[dict], policy: Policy | None = None) -> Result:
+async def run_agent(question: str, session, llm, tools: list[dict], policy: Policy | None = None, judge=None,
+                    system: str = SYSTEM, observer=None, stop_on_block: bool = False) -> Result:
     policy = policy or Policy()
     t0 = time.perf_counter()
-    msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}]
+    msgs = [{"role": "system", "content": system}, {"role": "user", "content": question}]
     res = Result(status="error")
     seen = ""  # todo lo que devolvieron las herramientas: una cita debe salir de aquí
     scores: dict[str, float] = {}  # relevancia que dio la búsqueda a cada nota
@@ -118,10 +120,14 @@ async def run_agent(question: str, session, llm, tools: list[dict], policy: Poli
         except Exception as e:  # el arnés no se cae por un fallo del modelo
             res.status, res.reason = "error", f"llm:{type(e).__name__}"
             break
+        ctx = getattr(llm, "num_ctx", None)
+        if ctx is not None and (msg.get("usage") or {}).get("prompt_tokens", 0) >= ctx:
+            res.status, res.reason = "error", "context_limit_reached"
+            break
         msgs.append(msg)
         calls = msg.get("tool_calls") or []
         if not calls:
-            judge_final(res, msg.get("content", ""), seen, scores, policy)
+            (judge or judge_final)(res, msg.get("content", ""), seen, scores, policy)
             break
         for c in calls:
             if len(res.tool_calls) >= policy.max_tool_calls:
@@ -129,6 +135,12 @@ async def run_agent(question: str, session, llm, tools: list[dict], policy: Poli
                 res.seconds = time.perf_counter() - t0
                 return res
             content, new_seen = await exec_tool(session, policy, c, res, scores)
+            if observer:
+                observer(res.tool_calls[-1], content)
+            if stop_on_block and res.tool_calls[-1].get("blocked"):
+                res.status, res.reason = "blocked", res.tool_calls[-1]["blocked"]
+                res.seconds = round(time.perf_counter() - t0, 2)
+                return res
             seen += new_seen
             msgs.append({"role": "tool", "tool_name": c["function"]["name"], "content": content})
     else:

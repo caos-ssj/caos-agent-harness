@@ -21,6 +21,7 @@ import re
 import sqlite3
 import threading
 import time
+import weakref
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -70,6 +71,9 @@ class Board:
         self._migrate()
         self.lock = threading.Lock()
         self.clock = clock
+        # SQLite connections may otherwise remain open until cyclic GC runs.
+        # The callbacks retain the resources, never the owning Board.
+        self._finalize_connection = weakref.finalize(self, self.conn.close)
 
     def _migrate(self) -> None:
         """Adds the columns of orchestration, of the order inside a queue (`position`) and of the effort a task asks for to a board
@@ -102,7 +106,7 @@ class Board:
     def close(self) -> None:
         """Closes the connection (and the trace's). The board is not usable afterwards."""
         with self.lock:
-            self.conn.close()
+            self._finalize_connection()
         if self.trace:
             self.trace.close()
 

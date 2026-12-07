@@ -95,6 +95,14 @@ La evaluación del agente necesita [Ollama](https://ollama.com) y una copia de c
 
 Alcance: datos sintéticos, modelos locales en CPU, un servidor MCP; intervalos de Wilson al 95 %.
 
+## Long-horizon eval (personal project, small suite)
+
+La suite sin conexión usa 12 notas sintéticas en tres tareas: auditoría de precios, conciliación de políticas por fecha y calendario con presupuesto. Cada tarea exige leer las notas individualmente, calcular y guardar y releer un borrador; el mínimo de 15 llamadas es una condición de este protocolo. Las variantes limpias y con fallos simulados comprueban las respuestas y las trazas mediante código determinista. Funciona solo con el motor nativo y modelos locales de Ollama, sin depender de un repositorio externo de conocimiento. No son despliegues de clientes ni evidencia de rendimiento en producción.
+
+Ejecuta `make longhorizon-eval MODEL=qwen2.5:7b` o `python -m caos_harness.agent_eval.longhorizon --model qwen2.5:7b --runs 2 --variants clean,faulty`. Con todas las tareas y variantes, `--runs R` representa 3 tareas × 2 variantes × R corridas. La configuración predeterminada solicita 8192 tokens de contexto y desactiva el razonamiento interno en Ollama; ambos parámetros quedan en el reporte. Se marca como fallo un conteo de tokens de entrada que alcance el límite, pero no se puede detectar un truncamiento silencioso del proveedor por debajo de ese límite. Se generan JSON, Markdown y una base de trazas; consulta `python -m caos_harness trace reports/longhorizon/traces.db`. Los resultados reales están en los reportes generados. Una evaluación anterior promedió 1,86 pasos por tarea ([reporte](reports/agent/agent-native-qwen2.5_7b-2026-11-10.json)); midió tareas distintas y más cortas.
+
+
+
 ---
 
 *Personal project; test data; not a client deployment.*

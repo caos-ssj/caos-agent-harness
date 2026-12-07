@@ -24,6 +24,8 @@ benchmark:
 	$(PY) -m caos_harness.validation.benchmark $(MODELS) --hybrid
 agent-eval:      ## agent over a real MCP server vs plain retrieval
 	$(AGENT_PY) -m caos_harness.agent_eval.evaluate --model $(MODEL) --engine $(ENGINE) --n 20
+longhorizon-eval: ## synthetic offline long-horizon suite (native engine)
+	$(AGENT_PY) -m caos_harness.agent_eval.longhorizon --model $(MODEL)
 calibrate:
 	$(AGENT_PY) -m caos_harness.agent_eval.calibrate
 web:             ## build the web dashboard (React + TS + Vite to caos_harness/web/dist)

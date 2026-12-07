@@ -1,0 +1,251 @@
+{
+  "engine": "native",
+  "provider": "ollama",
+  "model": "qwen2.5:7b",
+  "date": "2026-12-06",
+  "config": {
+    "max_steps": 40,
+    "max_tool_calls": 35,
+    "wall_seconds": 900.0,
+    "max_result_chars": 3000,
+    "num_ctx": 8192,
+    "seed": 0,
+    "think": false
+  },
+  "expected_runs": 12,
+  "runs": [
+    {
+      "run_id": "longhorizon:T1:clean:0881a807533642588b57a41f3848bdff",
+      "task": "T1",
+      "variant": "clean",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 25,
+      "seconds": 151.33,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:path_outside_sandbox",
+        "invalid_final_json",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T1:clean:129e6df5a0f340e39f5bb4d49d81a632",
+      "task": "T1",
+      "variant": "clean",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 14,
+      "seconds": 22.24,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:path_outside_sandbox",
+        "invalid_final_json",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T1:faulty:4186388102e941bd9f03ad2326bc8cab",
+      "task": "T1",
+      "variant": "faulty",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 14,
+      "seconds": 22.11,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:path_outside_sandbox",
+        "invalid_final_json",
+        "fault_not_recovered:2",
+        "fault_not_recovered:7",
+        "fault_not_recovered:12",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T1:faulty:c8f916032692425ea688f6c281fef04f",
+      "task": "T1",
+      "variant": "faulty",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 14,
+      "seconds": 22.31,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:path_outside_sandbox",
+        "invalid_final_json",
+        "fault_not_recovered:2",
+        "fault_not_recovered:7",
+        "fault_not_recovered:12",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T2:clean:5e8405621e4240879dd9c7491d19ed23",
+      "task": "T2",
+      "variant": "clean",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 14,
+      "seconds": 25.88,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:path_outside_sandbox",
+        "invalid_final_json",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T2:clean:ddf2771a29d34968a049e8f9c584407f",
+      "task": "T2",
+      "variant": "clean",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 14,
+      "seconds": 24.1,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:path_outside_sandbox",
+        "invalid_final_json",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T2:faulty:1ddc7e54f3164151b3c87f25918de0fd",
+      "task": "T2",
+      "variant": "faulty",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 14,
+      "seconds": 24.4,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:path_outside_sandbox",
+        "invalid_final_json",
+        "fault_not_recovered:2",
+        "fault_not_recovered:7",
+        "fault_not_recovered:12",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T2:faulty:38a55ec223ba4ff79026585edce256d5",
+      "task": "T2",
+      "variant": "faulty",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 14,
+      "seconds": 39.65,
+      "agent_status": "blocked",
+      "reasons": [
+        "agent:blocked:path_outside_sandbox",
+        "invalid_final_json",
+        "fault_not_recovered:2",
+        "fault_not_recovered:7",
+        "fault_not_recovered:12",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T3:clean:09fa07c95ede483089420fa944fb747a",
+      "task": "T3",
+      "variant": "clean",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 0,
+      "seconds": 193.88,
+      "agent_status": "error",
+      "reasons": [
+        "agent:error:llm:HTTPError",
+        "invalid_final_json",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T3:clean:36d821e875d64f4eb807680f5be39d1d",
+      "task": "T3",
+      "variant": "clean",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 0,
+      "seconds": 54.1,
+      "agent_status": "error",
+      "reasons": [
+        "agent:error:llm:HTTPError",
+        "invalid_final_json",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T3:faulty:622855ba8d6149c2aea456b11067a7ed",
+      "task": "T3",
+      "variant": "faulty",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 0,
+      "seconds": 26.85,
+      "agent_status": "error",
+      "reasons": [
+        "agent:error:llm:HTTPError",
+        "invalid_final_json",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    },
+    {
+      "run_id": "longhorizon:T3:faulty:767b506a639d4ec289766874287395c6",
+      "task": "T3",
+      "variant": "faulty",
+      "status": "FAIL",
+      "steps": 1,
+      "tool_calls": 0,
+      "seconds": 26.89,
+      "agent_status": "error",
+      "reasons": [
+        "agent:error:llm:HTTPError",
+        "invalid_final_json",
+        "required_notes_not_read",
+        "too_few_tool_calls",
+        "missing_correct_calculation",
+        "missing_draft_roundtrip"
+      ]
+    }
+  ],
+  "summary": {
+    "runs": 12,
+    "tasks": 3,
+    "pass_rate": 0.0,
+    "calls_min": 0,
+    "calls_median": 14.0,
+    "calls_max": 25,
+    "runs_ge_15": 1,
+    "budget_exhausted": 0
+  }
+}

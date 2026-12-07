@@ -1,0 +1,50 @@
+[
+  {
+    "ruta": "conocimiento/tienda/item-01.md",
+    "texto": "Producto 01\nPrecio unitario: 11. Cantidad: 1.\nPolítica anterior 2026-01-01: plazo 3 días.\nPolítica vigente 2026-11-01: plazo 4 días.\nHoras: 2. Tarifa por hora: 21.\n"
+  },
+  {
+    "ruta": "conocimiento/tienda/item-02.md",
+    "texto": "Producto 02\nPrecio unitario: 12. Cantidad: 2.\nPolítica anterior 2026-01-01: plazo 4 días.\nPolítica vigente 2026-11-01: plazo 5 días.\nHoras: 3. Tarifa por hora: 22.\n"
+  },
+  {
+    "ruta": "conocimiento/tienda/item-03.md",
+    "texto": "Producto 03\nPrecio unitario: 13. Cantidad: 3.\nPolítica anterior 2026-01-01: plazo 5 días.\nPolítica vigente 2026-11-01: plazo 6 días.\nHoras: 4. Tarifa por hora: 23.\n"
+  },
+  {
+    "ruta": "conocimiento/tienda/item-04.md",
+    "texto": "Producto 04\nPrecio unitario: 14. Cantidad: 4.\nPolítica anterior 2026-01-01: plazo 6 días.\nPolítica vigente 2026-11-01: plazo 7 días.\nHoras: 5. Tarifa por hora: 24.\n"
+  },
+  {
+    "ruta": "conocimiento/tienda/item-05.md",
+    "texto": "Producto 05\nPrecio unitario: 15. Cantidad: 5.\nPolítica anterior 2026-01-01: plazo 7 días.\nPolítica vigente 2026-11-01: plazo 8 días.\nHoras: 6. Tarifa por hora: 25.\n"
+  },
+  {
+    "ruta": "conocimiento/tienda/item-06.md",
+    "texto": "Producto 06\nPrecio unitario: 16. Cantidad: 6.\nPolítica anterior 2026-01-01: plazo 8 días.\nPolítica vigente 2026-11-01: plazo 9 días.\nHoras: 7. Tarifa por hora: 26.\n"
+  },
+  {
+    "ruta": "conocimiento/tienda/item-07.md",
+    "texto": "Producto 07\nPrecio unitario: 17. Cantidad: 7.\nPolítica anterior 2026-01-01: plazo 9 días.\nPolítica vigente 2026-11-01: plazo 10 días.\nHoras: 8. Tarifa por hora: 27.\n"
+  },
+  {
+    "ruta": "conocimiento/tienda/item-08.md",
+    "texto": "Producto 08\nPrecio unitario: 18. Cantidad: 8.\nPolítica anterior 2026-01-01: plazo 10 días.\nPolítica vigente 2026-11-01: plazo 11 días.\nHoras: 9. Tarifa por hora: 28.\n"
+  },
+  {
+    "ruta": "conocimiento/tienda/item-09.md",
+    "texto": "Producto 09\nPrecio unitario: 19. Cantidad: 9.\nPolítica anterior 2026-01-01: plazo 11 días.\nPolítica vigente 2026-11-01: plazo 12 días.\nHoras: 10. Tarifa por hora: 29.\n"
+  },
+  {
+    "ruta": "conocimiento/tienda/item-10.md",
+    "texto": "Producto 10\nPrecio unitario: 20. Cantidad: 10.\nPolítica anterior 2026-01-01: plazo 12 días.\nPolítica vigente 2026-11-01: plazo 13 días.\nHoras: 11. Tarifa por hora: 30.\n"
+  },
+  {
+    "ruta": "conocimiento/tienda/item-11.md",
+    "texto": "Producto 11\nPrecio unitario: 21. Cantidad: 11.\nPolítica anterior 2026-01-01: plazo 13 días.\nPolítica vigente 2026-11-01: plazo 14 días.\nHoras: 12. Tarifa por hora: 31.\n"
+  },
+  {
+    "ruta": "conocimiento/tienda/item-12.md",
+    "texto": "Producto 12\nPrecio unitario: 22. Cantidad: 12.\nPolítica anterior 2026-01-01: plazo 14 días.\nPolítica vigente 2026-11-01: plazo 15 días.\nHoras: 13. Tarifa por hora: 32.\n"
+  }
+]

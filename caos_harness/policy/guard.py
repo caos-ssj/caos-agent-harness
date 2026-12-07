@@ -29,6 +29,29 @@ class Policy:
         if not isinstance(args, dict):
             raise Blocked("args_not_object")
         args = dict(args)
+        if name in ("escribir_borrador", "leer_borrador"):
+            ruta = args.get("ruta")
+            if not isinstance(ruta, str) or not ruta:
+                raise Blocked("missing_path")
+            path = ruta.replace("\\", "/")
+            if path.startswith(("/", "~")) or ".." in path.split("/") or "\x00" in path:
+                raise Blocked("path_outside_sandbox")
+        if name == "calcular" and not isinstance(args.get("expresion"), str):
+            raise Blocked("missing_expression")
+        if name == "calcular":
+            from ..agent_eval.longhorizon.tools import calculate
+            try:
+                calculate(args["expresion"])
+            except (ValueError, SyntaxError, ArithmeticError, RecursionError):
+                raise Blocked("invalid_expression") from None
+        if name == "escribir_borrador":
+            content = args.get("contenido")
+            if not isinstance(content, str):
+                raise Blocked("missing_content")
+            if len(content.encode("utf-8")) > 20 * 1024:
+                raise Blocked("draft_too_large")
+        if name == "verificar" and not isinstance(args.get("respuesta"), str):
+            raise Blocked("missing_answer")
         if name == "leer_nota":
             ruta = args.get("ruta")
             if not isinstance(ruta, str) or not ruta:

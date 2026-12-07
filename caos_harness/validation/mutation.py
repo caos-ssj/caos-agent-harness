@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import shutil
+import re
+import os
 import subprocess
 import sys
 import tempfile
@@ -47,33 +49,74 @@ ROUTER_MUTATIONS = [
 PIPELINE = "caos_harness/validation/pipeline.py"
 
 
-def run() -> list[dict]:
+def _ignore_copy(path: str, names: list[str]) -> set[str]:
+    """Keep the built dashboard needed by tests, but not build caches or private state."""
+    ignore = set(shutil.ignore_patterns('.git', '__pycache__', '.pytest_cache', '.venv', 'traces.db', 'node_modules', '.harness', '.env', '.env.*')(path, names))
+    relative = Path(path).relative_to(ROOT)
+    if relative != Path('caos_harness/web') and 'dist' in names:
+        ignore.add('dist')
+    if relative == Path('src-tauri') and 'target' in names:
+        ignore.add('target')
+    return ignore
+
+
+def baseline_ok() -> bool:
+    """A failing clean copy cannot establish whether a mutation was detected."""
+    with tempfile.TemporaryDirectory() as tmp:
+        dst = Path(tmp) / 'p'
+        shutil.copytree(ROOT, dst, ignore=_ignore_copy)
+        r = subprocess.run([sys.executable, '-m', 'pytest', '-x', '-q', '-p', 'no:cacheprovider'],
+                           cwd=dst, capture_output=True, text=True)
+        if r.returncode:
+            print('Línea base de mutaciones falló; no se atribuyen fallos a mutaciones.', file=sys.stderr)
+            first = re.search(r'^(?:FAILED|ERROR) (tests/[A-Za-z0-9_./-]+\.py(?:::[A-Za-z0-9_]+)?)', r.stdout, re.M)
+            if first:
+                print(f'Primer fallo: {first.group(1)}', file=sys.stderr)
+            return False
+    return True
+
+
+def run(progress=None) -> list[dict]:
     res = []
+    total = len(MUTATIONS) + len(BOARD_MUTATIONS) + len(ROUTER_MUTATIONS)
     for name, old, new, target in [(*m, PIPELINE) for m in MUTATIONS] + BOARD_MUTATIONS + ROUTER_MUTATIONS:
+        if progress:
+            progress(len(res), total)
         with tempfile.TemporaryDirectory() as tmp:
             dst = Path(tmp) / "p"
-            shutil.copytree(ROOT, dst, ignore=shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache", ".venv", "traces.db", "node_modules", "dist", ".harness"))
+            shutil.copytree(ROOT, dst, ignore=_ignore_copy)
             f = dst / target
             src = f.read_text()
             if old not in src:
                 res.append({"mutation": name, "status": "INVÁLIDA (patrón no encontrado)"})
                 continue
             f.write_text(src.replace(old, new, 1))
-            r = subprocess.run([sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider"], cwd=dst, capture_output=True, text=True)
-            res.append({"mutation": name, "status": "detectada" if r.returncode != 0 else "SOBREVIVE"})
+            # Prioritize the owning module's tests; the complete suite remains in
+            # the command and runs if those tests do not catch the mutation.
+            focused = {PIPELINE: 'tests/test_validation_pipeline.py', BOARD: 'tests/test_board.py', ROUTER: 'tests/test_router.py'}[target]
+            env = {**os.environ, 'CAOS_MUTATION_FOCUS': focused}
+            r = subprocess.run([sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", "-p", "caos_harness.validation.mutation_order"], cwd=dst, capture_output=True, text=True, env=env)
+            failed = re.search(r'^FAILED (tests/[A-Za-z0-9_./-]+\.py(?:::[A-Za-z0-9_]+)?)', r.stdout, re.M)
+            if r.returncode == 1 and failed and failed.group(1).split('::', 1)[0] == focused:
+                res.append({"mutation": name, "status": "detectada", "failed_test": failed.group(1)})
+            else:
+                status = "SOBREVIVE" if r.returncode == 0 else f"ERROR (pytest exit {r.returncode}, sin fallo identificado en {focused})"
+                res.append({"mutation": name, "status": status})
     return res
 
 
 def main() -> int:
-    res = run()
+    if not baseline_ok():
+        return 1
+    res = run((lambda k, n: print(f"PROGRESS {k}/{n}", flush=True)) if "--progress" in sys.argv[1:] else None)
     valid = [r for r in res if not r["status"].startswith("INV")]
     killed = sum(r["status"] == "detectada" for r in valid)
-    md = ["# Pruebas de mutación (pipeline de validación, tablero y router)", "", f"Detectadas: **{killed}/{len(valid)}**", "", "| Mutación | Resultado |", "|---|---|"]
+    md = ["# Pruebas de mutación (pipeline de validación, tablero y router)", "", f"Detectadas: **{killed}/{len(res)}**", "", "| Mutación | Resultado |", "|---|---|"]
     md += [f"| {r['mutation']} | {r['status']} |" for r in res]
     (ROOT / "reports" / "validation").mkdir(parents=True, exist_ok=True)
     (ROOT / "reports" / "validation" / "mutation.md").write_text("\n".join(md) + "\n")
     print("\n".join(md))
-    return 0 if killed == len(valid) else 1
+    return 0 if len(res) == len(MUTATIONS) + len(BOARD_MUTATIONS) + len(ROUTER_MUTATIONS) and killed == len(res) else 1
 
 
 if __name__ == "__main__":

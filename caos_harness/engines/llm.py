@@ -12,10 +12,12 @@ from .. import providers
 class OllamaChat:
     """Backwards-compatible Ollama `/api/chat` client with tool-calling."""
 
-    def __init__(self, model: str = "qwen2.5:7b", base_url: str | None = None, timeout: float = 180.0):
+    def __init__(self, model: str = "qwen2.5:7b", base_url: str | None = None, timeout: float = 180.0, num_ctx: int | None = None, think: bool | None = None):
         self.model = model
         self.base_url = (base_url or providers.default_ollama_url()).rstrip("/")
         self.timeout = timeout
+        self.num_ctx = num_ctx
+        self.think = think
         self.latencies: list[float] = []
 
     def chat(self, messages: list[dict], tools: list[dict]) -> dict:
@@ -25,6 +27,10 @@ class OllamaChat:
             "messages": messages,
             "options": {"temperature": 0, "seed": 0},
         }
+        if self.num_ctx is not None:
+            payload["options"]["num_ctx"] = self.num_ctx
+        if self.think is not None:
+            payload["think"] = self.think
         if tools:
             payload["tools"] = tools
         body = json.dumps(payload).encode()

@@ -237,7 +237,7 @@ class Api:
 
     def _watch_board(self) -> None:
         """Every committed write to the board wakes the event streams."""
-        self.p.board.on_change = lambda: self.bus.publish("board")
+        self.p.board.on_change = lambda bus=self.bus: bus.publish("board")
 
     def _changed(self, *channels: str) -> None:
         for c in channels:
