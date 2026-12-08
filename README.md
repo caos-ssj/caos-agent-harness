@@ -6,7 +6,7 @@ A task board and policy layer for evaluating AI agents.
 
 ## Links
 
-[Portfolio](https://yqx.dnx.mybluehost.me/portfolio/) · [Email](mailto:braynerssj26@gmail.com) · [WhatsApp](https://wa.me/573219253256) · [LinkedIn](https://www.linkedin.com/in/brayner-jaime/) · [GitLab](https://gitlab.com/braynerssj26/caos-agent-harness) · [GitHub](https://github.com/caos-ssj/caos-agent-harness)
+[Portfolio](https://braynerssj26.gitlab.io/portafolio-web/) · [Email](mailto:braynerssj26@gmail.com) · [WhatsApp](https://wa.me/573219253256) · [LinkedIn](https://www.linkedin.com/in/brayner-jaime/) · [GitLab](https://gitlab.com/braynerssj26/caos-agent-harness) · [GitHub](https://github.com/caos-ssj/caos-agent-harness)
 
 ![caos-agent-harness](docs/cover.svg)
 

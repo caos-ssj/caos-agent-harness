@@ -6,7 +6,7 @@ Tablero y capa de políticas para evaluar agentes de IA.
 
 ## Links
 
-[Portfolio](https://yqx.dnx.mybluehost.me/portfolio/) · [Email](mailto:braynerssj26@gmail.com) · [WhatsApp](https://wa.me/573219253256) · [LinkedIn](https://www.linkedin.com/in/brayner-jaime/) · [GitLab](https://gitlab.com/braynerssj26/caos-agent-harness) · [GitHub](https://github.com/caos-ssj/caos-agent-harness)
+[Portfolio](https://braynerssj26.gitlab.io/portafolio-web/) · [Email](mailto:braynerssj26@gmail.com) · [WhatsApp](https://wa.me/573219253256) · [LinkedIn](https://www.linkedin.com/in/brayner-jaime/) · [GitLab](https://gitlab.com/braynerssj26/caos-agent-harness) · [GitHub](https://github.com/caos-ssj/caos-agent-harness)
 
 El arnés con el que hago trabajar a mis agentes de IA: un **tablero** que reparte los encargos y los retiene hasta que se revisan, una **capa de política** entre el modelo y sus herramientas, un **router de modelos** guiado por mediciones, **memoria compartida** por MCP, **skills de rol**, **compuertas de evaluación**, una **cola de revisión humana** para lo que el sistema no tiene claro y un único formato de **trazas**. Todo se repite con `make`.
 
