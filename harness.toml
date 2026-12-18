@@ -35,14 +35,14 @@ timeout = 300
 
 [agents.codex]
 cost = "paid"
-command = ["codex", "exec", "-"]
+command = ["codex", "exec", "-m", "gpt-6.2-astra", "-"]
 timeout = 600
 
 # Antigravity CLI: the prompt is the value of -p (placeholder), not stdin
-# Main executor (Google AI Pro, flat rate): cost "cheap" so it is preferred over the Claude quota.
+# Main executor (Hydrogen since Argon quota is exhausted): cost "cheap" so it is preferred over the Claude quota.
 [agents.agy]
 cost = "cheap"
-command = ["agy", "--model", "gemini-4-argon-medium", "--mode", "accept-edits", "--output-format", "text", "-p", "{prompt}"]
+command = ["agy", "--model", "gemini-4-hydrogen-medium", "--mode", "accept-edits", "--output-format", "text", "-p", "{prompt}"]
 timeout = 900
 
 # OpenCode Zen free models: scout, routine and tests. Free tiers may log what they receive: no client data, no secrets.

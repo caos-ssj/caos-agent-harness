@@ -1063,6 +1063,12 @@ def main(argv: list[str]) -> int:
                 pass
         print(home())
         return 0
+    if len(argv) > 1 and argv[1] in ("-h", "--help") and (argv[0] in WORK or argv[0] in COMMANDS):   # asking for help never runs the command
+        if argv[0] == "orchestrate":
+            print(ORCHESTRATE_HELP)
+        else:
+            print(f"caos-harness {argv[0]}: {WORK.get(argv[0]) or COMMANDS[argv[0]][1]}")
+        return 0
     if argv[0] == "tui":
         from . import app, tui
         try:

@@ -106,18 +106,46 @@ def test_on_a_real_terminal_it_opens_draws_and_leaves_cleanly(tmp_path, no_color
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 110, 0, 0))
     proc = subprocess.Popen([sys.executable, "-m", "caos_harness"], stdin=slave, stdout=slave, stderr=slave, cwd=tmp_path, env=env, close_fds=True)
     os.close(slave)
-    time.sleep(1.2)
-    os.write(master, b"\x04")   # Ctrl-D leaves
     out = b""
-    while select.select([master], [], [], 3)[0]:
+    try:
+        deadline = time.monotonic() + 6.0
+        while time.monotonic() < deadline and b"agents you can check" not in out:
+            ready, _, _ = select.select([master], [], [], 0.2)
+            if not ready:
+                if proc.poll() is not None:
+                    break
+                continue
+            try:
+                chunk = os.read(master, 8192)
+            except OSError:
+                break
+            if not chunk:
+                break
+            out += chunk
+        time.sleep(0.05)
+        os.write(master, b"\x04")   # Ctrl-D leaves
+        drain_deadline = time.monotonic() + 5.0
+        while time.monotonic() < drain_deadline:
+            ready, _, _ = select.select([master], [], [], 0.2)
+            if ready:
+                try:
+                    chunk = os.read(master, 8192)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                out += chunk
+            elif proc.poll() is not None:
+                break
+        assert proc.wait(timeout=5) == 0
+    finally:
         try:
-            chunk = os.read(master, 8192)
+            os.close(master)
         except OSError:
-            break
-        if not chunk:
-            break
-        out += chunk
-    assert proc.wait(timeout=5) == 0
+            pass
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
     text_ = out.decode(errors="replace")
     assert "caos" in text_ and "harness" in text_ and "agents you can check" in text_
     assert ("38;5;" in text_) == (not no_color)
@@ -313,28 +341,50 @@ def test_tui_all_five_tabs_fit_80x24_and_120x36_and_pty_tabs(project, tmp_path):
         proc = subprocess.Popen([sys.executable, "-m", "caos_harness"], stdin=slave, stdout=slave, stderr=slave, cwd=project.root, env=env, close_fds=True)
         os.close(slave)
         out = b""
-        end = time.time() + 4
-        while time.time() < end and select.select([master], [], [], 0.3)[0]:
+        try:
+            deadline = time.monotonic() + 6.0
+            while time.monotonic() < deadline and b"agents you can check" not in out:
+                ready, _, _ = select.select([master], [], [], 0.2)
+                if not ready:
+                    if proc.poll() is not None:
+                        break
+                    continue
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                out += chunk
+            time.sleep(0.05)
+            for seq in (b"\x1b[12~", b"\x1b[13~", b"\x1b[14~", b"\x1b[15~", b"\x1b1", b"\x04"):  # F2, F3, F4, F5, Alt-1, Ctrl-D
+                try:
+                    os.write(master, seq)
+                except OSError:
+                    break
+                time.sleep(0.08)
+            drain_deadline = time.monotonic() + 5.0
+            while time.monotonic() < drain_deadline:
+                ready, _, _ = select.select([master], [], [], 0.2)
+                if ready:
+                    try:
+                        chunk = os.read(master, 4096)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    out += chunk
+                elif proc.poll() is not None:
+                    break
+            assert proc.wait(timeout=5) == 0
+        finally:
             try:
-                out += os.read(master, 4096)
+                os.close(master)
             except OSError:
-                break
-        for seq in (b"\x1b[12~", b"\x1b[13~", b"\x1b[14~", b"\x1b[15~", b"\x04"):  # F2, F3, F4, F5, Ctrl-D
-            try:
-                os.write(master, seq)
-            except OSError:
-                break
-            time.sleep(0.08)
-        while time.time() < end + 2 and select.select([master], [], [], 0.3)[0]:
-            try:
-                chunk = os.read(master, 4096)
-            except OSError:
-                break
-            if not chunk:
-                break
-            out += chunk
-        os.close(master)
-        assert proc.wait(timeout=5) == 0
+                pass
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
         decoded = out.decode(errors="replace")
         assert "caos" in decoded
 

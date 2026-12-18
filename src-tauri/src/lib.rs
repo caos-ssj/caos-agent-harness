@@ -531,6 +531,41 @@ fn open_in_file_manager(path: String) -> Result<(), String> {
         .map_err(|e| format!("{opener} no disponible: {e}"))
 }
 
+#[tauri::command]
+fn open_in_browser(url: String) -> Result<(), String> {
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return Err("Solo se permiten direcciones http:// o https://".into());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        for bin in ["brave-browser", "brave", "chromium", "chromium-browser", "google-chrome", "xdg-open"] {
+            if Command::new(bin)
+                .arg(&url)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        Err("No se encontró un navegador compatible (Brave/Chromium/xdg-open)".into())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let opener = if cfg!(windows) { "explorer" } else { "open" };
+        Command::new(opener)
+            .arg(&url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("{opener} no disponible: {e}"))
+    }
+}
+
 fn focus_main_window(app: &AppHandle, navigate_to: Option<&str>) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.unminimize();
@@ -606,6 +641,7 @@ pub fn run() {
             update_tray_state,
             open_in_terminal,
             open_in_file_manager,
+            open_in_browser,
         ])
         .setup(|app| {
             let state = app.state::<BackendState>();

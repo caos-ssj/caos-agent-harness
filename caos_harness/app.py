@@ -17,13 +17,14 @@ import shutil
 import signal
 import subprocess
 import threading
+import time
 import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .board.core import Board, DispatchTimeout, SafeDispatchError
 from .router.route import choose, load_profiles, load_tiers
-from .skills import known
+from .skills import injection, known
 from .traces.store import Trace
 
 CONFIG = "harness.toml"
@@ -77,6 +78,7 @@ class Project:
     _agent_locks: dict = field(default_factory=dict, repr=False, compare=False)  # one lock per agent: the same agent never overlaps itself
     _reserved: set = field(default_factory=set, repr=False, compare=False)      # task ids an orchestration is running itself: `run` leaves them alone
     _mu: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+    _live: dict = field(default_factory=dict, repr=False, compare=False)        # agent -> (what it reports while it works, the processes of that call)
 
     def agent_lock(self, agent: str) -> threading.Lock:
         with self._mu:
@@ -88,6 +90,8 @@ class Project:
             if self._board is None:
                 self.db.parent.mkdir(parents=True, exist_ok=True)
                 self._board = Board(self.db, trace=Trace(self.trace_path))
+                # Every agent receives the rules themselves: most of them have no copy of this project's SKILL.md to load by name
+                self._board.skill_rules = lambda name, root=self.root: injection(name, project_root=root)
             return self._board
 
 
@@ -248,7 +252,7 @@ class ProcessGroup:
         self._lock = threading.Lock()
         self._cancelled = False
 
-    def __call__(self, cmd, input="", capture_output=True, text=True, timeout=None, cwd=None, **kwargs):
+    def __call__(self, cmd, input="", capture_output=True, text=True, timeout=None, cwd=None, on_line=None, **kwargs):
         resolved = resolve_argv(cmd)
         with self._lock:
             if self._cancelled:
@@ -264,7 +268,10 @@ class ProcessGroup:
             )
             self._procs.add(p)
         try:
-            stdout, stderr = p.communicate(input=input, timeout=timeout)
+            if on_line is None:
+                stdout, stderr = p.communicate(input=input, timeout=timeout)
+            else:
+                stdout, stderr = self._stream(p, cmd, input, timeout, on_line)
             return subprocess.CompletedProcess(cmd, p.returncode, stdout, stderr)
         except subprocess.TimeoutExpired:
             self._terminate_proc(p)
@@ -275,6 +282,36 @@ class ProcessGroup:
         finally:
             with self._lock:
                 self._procs.discard(p)
+
+    @staticmethod
+    def _stream(p: subprocess.Popen, cmd, input, timeout, on_line) -> tuple[str, str]:
+        """Like `communicate`, handing over each line as it is printed. An observer that fails never stops the work."""
+        out: list[str] = []
+        err: list[str] = []
+
+        def feed():
+            try:
+                if input:
+                    p.stdin.write(input)
+                p.stdin.close()
+            except (OSError, ValueError):   # it closed its input first
+                pass
+
+        def read():
+            for line in p.stdout:
+                out.append(line)
+                try:
+                    on_line(line)
+                except Exception:
+                    pass
+
+        threads = [threading.Thread(target=f, daemon=True) for f in (feed, read, lambda: err.append(p.stderr.read() or ""))]
+        for t in threads:
+            t.start()
+        p.wait(timeout=timeout)
+        for t in threads[1:]:
+            t.join(5)
+        return "".join(out), "".join(err)
 
     def _terminate_proc(self, p: subprocess.Popen) -> None:
         terminate_process_tree(p, wait=False)
@@ -309,10 +346,11 @@ def clean_terminal_output(text: str) -> str:
 
 class CommandDispatcher:
     """Runs the agent's command with the task on stdin. What it prints is kept until the board accepts the delivery."""
-    def __init__(self, project: Project, runner=subprocess.run, transport=None, cwd: Path | None = None, override: dict | None = None):
+    def __init__(self, project: Project, runner=subprocess.run, transport=None, cwd: Path | None = None, override: dict | None = None, note: str = ""):
         from .providers import http
         self.project, self.runner, self.outputs, self.transport = project, runner, {}, transport or http
         self.cwd = cwd   # where the command runs: the project folder, or an isolated checkout for a subtask that edits
+        self.note = note   # said after the task, such as the read-only instruction
         self.override = override or {}   # agent name -> Agent to run instead (the orchestrator asks its agent in a read-only form)
 
     def is_idle(self, agent: str) -> bool:
@@ -327,13 +365,16 @@ class CommandDispatcher:
             try:
                 from . import ledger
                 with ledger.timed(self.project, agent, text) as call:   # seconds and characters of every call, failed or not
+                    self.tokens = (None, None)
                     self._send(agent, text)
-                    call.out = self.outputs.get(agent, "")
+                    call.out, call.tokens = self.outputs.get(agent, ""), self.tokens
             finally:
                 with self.project._mu:
                     self.project._busy.discard(agent)
 
     def _send(self, agent: str, text: str) -> None:
+        if self.note:
+            text = f"{text} ({self.note})"
         a = self.override.get(agent) or self.project.agents[agent]
         if a.provider:   # an API agent: call that provider, falling back cleanly if failover is enabled
             from . import providers
@@ -378,23 +419,62 @@ class CommandDispatcher:
                 raise SafeDispatchError(f"the task is too long to pass as an argument to {agent}")
             cmd, stdin = [text if part == PROMPT_SLOT else part for part in cmd], ""
         run_kw: dict = {"input": stdin, "capture_output": True, "text": True, "timeout": a.timeout, "cwd": self.cwd or self.project.root}
-        if self.runner is subprocess.run:
-            run_kw["env"] = {**os.environ, "TERM": "dumb", "NO_COLOR": "1", "COLUMNS": "9999"}
-            cmd = resolve_argv(cmd)
+        from . import live, orchestrator, toolbelt
+        runner, reading = self.runner, None
+        if runner is subprocess.run:   # its own group: what one call started can be watched and ended without touching the rest
+            runner = ProcessGroup()
+        if isinstance(runner, ProcessGroup):
+            # PWD too: some tools believe it over the folder they were started in, and would work in the project instead of in their copy
+            run_kw["env"] = {**{k: v for k, v in os.environ.items() if k != "OLDPWD"}, "TERM": "dumb", "NO_COLOR": "1", "COLUMNS": "9999", "PWD": str(run_kw["cwd"])}
+            family = orchestrator.family(a)
+            reading = live.Reading(family)
+            cmd = toolbelt.attach(cmd, family, self.project.root)
+            told = live.live_command(cmd, family)
+            if told is not None:
+                cmd, run_kw["on_line"] = told, reading.line
+            with self.project._mu:
+                self.project._live[agent] = {"reading": reading, "group": runner, "started": time.time(), "cwd": str(self.cwd) if self.cwd else None, "reports": told is not None}
         try:
-            r = self.runner(cmd, **run_kw)
+            r = runner(cmd, **run_kw)
         except subprocess.TimeoutExpired as e:
             raise DispatchTimeout(f"{agent} did not finish in {a.timeout:g}s") from e
+        finally:
+            if reading is not None:
+                with self.project._mu:
+                    self.project._live.pop(agent, None)
+        out = r.stdout or ""
+        if "on_line" in run_kw:
+            self.tokens = (reading.tokens_in, reading.tokens_out)
+            if reading.error and not (reading.answer or "").strip():
+                raise RuntimeError(f"{agent}: {reading.error}")
+            out = live.settle(reading, out)
         if r.returncode != 0:
-            raise RuntimeError(f"{agent} exited with {r.returncode}: {(r.stderr or '').strip()[:200]}")
-        self.outputs[agent] = clean_terminal_output(r.stdout).strip()
+            raise RuntimeError(f"{agent} exited with {r.returncode}: {clean_terminal_output(r.stderr or '').strip()[-300:]}")
+        self.outputs[agent] = clean_terminal_output(out).strip()
+
+
+def live_view(p: Project) -> dict[str, dict]:
+    """What each working agent reports, for people to see. Never a prompt, an answer or a path outside its two last parts."""
+    with p._mu:
+        rows = {name: (v["reading"], v["started"], v["reports"]) for name, v in p._live.items()}
+    return {name: {**r.view(), "started": started, "reports": reports} for name, (r, started, reports) in rows.items()}
+
+
+def stop_agent(p: Project, agent: str) -> bool:
+    """Ends what one agent is running now, and only that. False when it runs nothing that can be ended."""
+    with p._mu:
+        v = p._live.get(agent)
+    if v is None:
+        return False
+    v["group"].cancel()
+    return True
 
 
 def add_task(p: Project, text: str, queue: str | None = None, skill: str | None = None, tier: str | None = None,
-             effort: str | None = None) -> tuple[int, str, str]:
+             effort: str | None = None, research: bool = False) -> tuple[int, str, str]:
     """Returns (task id, queue, why). With `tier`, the router decides: the agent that runs the chosen system, or a person.
     `effort` is refused when the agent that gets the task has no way to take it: it is never stored as a setting that does nothing."""
-    if skill and not known(skill):
+    if skill and not known(skill, project_root=p.root):
         raise ConfigError(f"unknown skill: {skill}")
     if effort:
         from .providers import EFFORTS
@@ -423,22 +503,32 @@ def add_task(p: Project, text: str, queue: str | None = None, skill: str | None 
         can, reason = effort_support(p.agents[queue].command, p.agents[queue].provider) if queue in p.agents else (False, "a person takes no effort setting")
         if not can:
             raise ConfigError(f"{queue} cannot take an effort level: {reason}")
-    tid = p.board.add(text, queue=queue, skill=skill, effort=effort or None)
+    tid = p.board.add(text, queue=queue, skill=skill, effort=effort or None, research=research)
     if decision and p.board.trace:
         p.board.trace.event(f"task:{tid}", "router", "decision", decision.system or "", "route" if queue != PERSON else "human_review", why, tier=tier)
     return tid, queue, why
 
 
 def _for_task(p: Project, d, row, agent: str):
-    """The dispatcher one task is sent with: the given one, or a copy that asks the agent for the effort this task carries."""
-    eff = row["effort"] if "effort" in row.keys() else None
-    if not eff or not isinstance(d, CommandDispatcher) or agent not in p.agents or (d.override.get(agent) or p.agents[agent]).effort == eff:
+    """The dispatcher one task is sent with: the given one, or a copy that asks the agent for the effort this task carries and, for a
+    read-only task, runs the agent in its read-only form. An agent without an enforced form is told not to touch anything, which is
+    all that can be done for it: `readonly_enforced` says which ones those are."""
+    if not isinstance(d, CommandDispatcher) or agent not in p.agents:
         return d
     base = d.override.get(agent) or p.agents[agent]
-    return CommandDispatcher(p, d.runner, d.transport, cwd=d.cwd, override={**d.override, agent: replace(base, effort=eff)})
+    eff = row["effort"] if "effort" in row.keys() else None
+    want = replace(base, effort=eff) if eff and base.effort != eff else base
+    note = ""
+    if "research" in row.keys() and row["research"]:
+        from . import orchestrator
+        want = orchestrator.readonly_agent(want)
+        note = orchestrator.READONLY_NOTE
+    if want == base and not note:
+        return d
+    return CommandDispatcher(p, d.runner, d.transport, cwd=d.cwd, override={**d.override, agent: want}, note=note)
 
 
-def run_pending(p: Project, only: str | None = None, dispatcher: CommandDispatcher | None = None, max_workers: int = 4) -> list[dict]:
+def run_pending(p: Project, only: str | None = None, dispatcher: CommandDispatcher | None = None, max_workers: int = 4, on_active=None) -> list[dict]:
     """Sends every pending task to its agent and stores what the agent printed as the delivery. Different agents work at the same time
     (up to `max_workers`); the tasks of one agent go one after the other, so an agent is never asked twice at once. A dispatcher that is
     not the harness's own may not be thread-safe, so it keeps the old one-at-a-time order."""
@@ -463,7 +553,7 @@ def run_pending(p: Project, only: str | None = None, dispatcher: CommandDispatch
                 if wt:
                     dd = CommandDispatcher(p, d.runner, d.transport, cwd=Path(wt["path"]))
             dd = _for_task(p, dd, p.board.get(tid), agent)
-            res = p.board.assign(tid, agent, dd)
+            res = p.board.assign(tid, agent, dd, on_active=on_active)
             if res.ok:
                 p.board.deliver(tid, dd.outputs.pop(agent, ""))
             out.append({"id": tid, "agent": agent, "ok": res.ok, "reason": res.reason})

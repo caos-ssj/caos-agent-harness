@@ -1,10 +1,11 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { App } from './App'
+import { Root } from './Root'
 import { startTranslator } from './i18n'
 import './theme.css'
 import './base.css'
 import './views.css'
+import './office.css'
 
 startTranslator()
 
@@ -20,6 +21,6 @@ window.addEventListener('pointermove', (e) => {
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <Root />
   </React.StrictMode>,
 )

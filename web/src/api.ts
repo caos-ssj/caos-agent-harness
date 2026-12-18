@@ -12,9 +12,15 @@ export interface Agent {
   model?: string | null
   family?: string | null
   command: string
+  /** Its command was found on this machine. Says nothing about quota or sign-in. */
+  installed?: boolean
   timeout: number
   pending: number
   working: number
+  /** False: a read-only task is only asked not to touch anything, this agent has no read-only form to enforce. */
+  readonly_enforced?: boolean
+  /** What one call costs: free, cheap or paid. */
+  cost?: string
   /** A plain command, not an AI agent: kept out of the pickers unless it has work. */
   test?: boolean
   /** The effort written for this agent in harness.toml, or null for the tool's own default. */
@@ -54,6 +60,11 @@ export interface Task {
   position?: number
   /** The effort this task asks its agent for, or null for the agent's own. */
   effort?: Effort | null
+  research?: boolean
+  /** A short name a person gave it; null = the one taken from its text. */
+  title?: string | null
+  /** It came back with nothing to read. */
+  empty?: boolean
 }
 
 export interface TraceEvent {
@@ -103,6 +114,18 @@ export interface SkillInfo {
   body?: string
 }
 
+export interface ActiveLocalRun {
+  id: string
+  model: string
+  provider: string
+  status: string
+  agent: string | null
+  target_kind?: string
+  intent?: string
+  step?: string
+  started_at?: number | null
+}
+
 export interface StateResponse {
   project: string
   root?: string
@@ -116,6 +139,9 @@ export interface StateResponse {
   running: boolean
   /** Tasks started one by one with "Run now" that have not come back yet. */
   running_tasks?: number[]
+  /** What the running engine offers. Absent: an engine older than this page. */
+  engine?: { started: number; features: string[]; stale: boolean }
+  active_local_runs?: ActiveLocalRun[]
   sample?: boolean
   last_run: Array<{ id: number; ok: boolean; reason: string }>
   skills: SkillInfo[]
@@ -147,6 +173,8 @@ export interface ModelProfile {
 export interface RouterResponse {
   tiers: RouterTier[]
   profiles: ModelProfile[]
+  /** 'project' when this project measured its models; 'reference' for the figures that ship with the harness. */
+  source?: 'project' | 'reference'
 }
 
 export interface ModelDetail {
@@ -169,6 +197,14 @@ export interface WorkspacesResponse {
   items: Workspace[]
 }
 
+export interface OllamaRunningModel {
+  name: string
+  model?: string
+  size?: number
+  size_vram?: number
+  expires_at?: string
+}
+
 export interface ProviderItem {
   id: string
   name: string
@@ -178,6 +214,7 @@ export interface ProviderItem {
   cost_per_m: string
   models: string[]
   model_details?: ModelDetail[]
+  running_models?: Array<string | OllamaRunningModel>
   default_model: string
   description: string
   is_fallback?: boolean
@@ -201,6 +238,7 @@ export interface OllamaHost {
   online?: boolean
   latency_ms?: number
   models?: string[]
+  running_models?: Array<string | OllamaRunningModel>
   error?: string
 }
 
@@ -241,6 +279,7 @@ export interface CliAgent {
 export interface ProvidersResponse {
   providers: ProviderItem[]
   ollama_hosts?: OllamaHost[]
+  running_models?: Array<string | OllamaRunningModel>
   intents?: Record<string, IntentResolution>
   active_failover: FailoverPolicy
   clis?: CliAgent[]
@@ -366,6 +405,8 @@ export interface ActivityEvent {
 
 export interface ActivityResponse {
   events: ActivityEvent[]
+  /** When everything of the last days happened, beyond the listed events. */
+  week?: number[]
   summary: { needs_you: number; running: number; pending: number; to_review: number; with_person: number; closed: number }
 }
 
@@ -471,6 +512,8 @@ export interface OrchestrationSubtask {
   criteria: string
   /** A free or cheap agent reads the repository first and hands this subtask a brief. */
   scout: boolean
+  /** Other agents that try this part at the same time, each in its own copy: the project's check chooses. */
+  rivals?: string[]
 }
 
 export interface OrchestrationPlan {
@@ -486,6 +529,12 @@ export interface OrchestrationPlan {
   /** `orchestrator` when the agent answered with a plan, `fallback` when this is a proposal the harness made, `edited` after the person changed it. */
   source: "orchestrator" | "fallback" | "edited"
   note: string
+  /** What it may spend: calls to agents, and minutes. */
+  cap?: PlanCap
+  /** A part that fails is given again, and then to another agent. */
+  again?: boolean
+  /** A change that fails the project's own check goes back to its author before it is delivered. */
+  check?: boolean
   suggested?: OrchestratorSuggestion
 }
 
@@ -531,6 +580,33 @@ export interface SubtaskRun extends OrchestrationSubtask {
   diff: string
   error: string
   note: string
+  /** The attempts before this one, and what went wrong in each. */
+  tried: { agent: string; why: string; check?: boolean }[]
+  check: { status: string; reason: string } | null
+  race: { agent: string; passed: boolean; lines: number | null; won: boolean }[]
+}
+
+export interface PlanCap { calls: number; minutes: number }
+export interface AgentLive { now: string; at: number; steps: number; files: string[]; tokens_in: number | null; tokens_out: number | null; started: number; /** False: this tool does not report its steps. */ reports: boolean }
+export interface LiveState { agents: Record<string, AgentLive>; plans: { id: string; calls: number; cap: PlanCap; minutes: number | null; capped: string }[] }
+export interface AgentSuggestion { agent: string; family: string; why: string; held: boolean; lower: number | null; decided: number; tier: string }
+export interface ProjectNote { id: number; text: string; state: 'offered' | 'kept'; task: number | null; at: number }
+export interface ProjectNotes { kept: ProjectNote[]; offered: ProjectNote[] }
+export interface Toolbelt { servers: { name: string; needs_env: boolean }[]; agents: string[] }
+export interface PrPreview { ready: boolean; why: string; branch: string; tip: string | null; base: string | null; remote: { name: string; url: string } | null; commits: { sha: string; title: string }[]; files: string[]; title: string; body: string }
+
+export interface OfficeOrchestration {
+  cap?: PlanCap
+  calls?: number
+  capped?: string
+  minutes?: number | null
+  id: string
+  phase: "delegating" | "synthesizing"
+  orchestrator: string
+  goal?: string
+  parent_id?: number | null
+  /** depends_on and mode arrive from engines that report them. */
+  subtasks: (Pick<SubtaskRun, "id" | "title" | "agent" | "state" | "task_id"> & { depends_on?: string[]; mode?: string; empty?: boolean; tried?: { agent: string; why: string }[]; check?: string | null; race?: { agent: string; passed: boolean; lines: number | null; won: boolean }[] })[]
 }
 
 export interface OrchestrationState {
@@ -542,6 +618,9 @@ export interface OrchestrationState {
   parent_id: number | null
   subtasks: SubtaskRun[]
   synthesis: string
+  cap: PlanCap
+  calls: number
+  capped: string
 }
 
 export interface AlignmentQuestion {
@@ -1037,11 +1116,21 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ provider, model, demoted, reason }),
     }),
+  getLive: () => request<LiveState>('/api/live'),
+  stopAgent: (agent: string) => request<{ stopped: boolean; agent: string; part: string | null }>('/api/agents/stop', { method: 'POST', body: JSON.stringify({ agent }) }),
+  suggestAgents: (mode: string, skill?: string | null) => request<{ agents: AgentSuggestion[] }>(`/api/orchestrate/suggest?mode=${encodeURIComponent(mode)}${skill ? `&skill=${encodeURIComponent(skill)}` : ''}`),
+  getNotes: () => request<ProjectNotes>('/api/notes'),
+  addNote: (text: string) => request<ProjectNote>('/api/notes', { method: 'POST', body: JSON.stringify({ text }) }),
+  decideNote: (id: number, keep: boolean) => request<ProjectNotes>(`/api/notes/${id}/${keep ? 'keep' : 'drop'}`, { method: 'POST', body: '{}' }),
+  getToolbelt: () => request<Toolbelt>('/api/toolbelt'),
+  previewPr: () => request<PrPreview>('/api/pr/preview'),
+  publishPr: (expected: string, title: string, body: string) => request<{ url: string | null; branch: string; draft: boolean; existed: boolean }>('/api/pr/publish', { method: 'POST', body: JSON.stringify({ confirm: true, expected, title, body }) }),
   getTools: () => request<{ tools: ToolInfo[] }>('/api/tools'),
   getRunOverview: (since = 0) => request<RunOverview>(`/api/run/overview?since=${since}`),
   getLandedDiff: () => request<{ diff: string }>('/api/landed/diff'),
   undoLanded: (expected: string) => request<{ ok: boolean; reason: string }>('/api/landed/undo', { method: 'POST', body: JSON.stringify({ expected }) }),
-  runCycle: (key: string, author: string) => request<CycleRecord>('/api/cycle/run', { method: 'POST', body: JSON.stringify({ key, author }) }),
+  /** `land` also lands it when the review and the tests pass; without it the project's own setting decides. */
+  runCycle: (key: string, author: string, land = false) => request<CycleRecord>('/api/cycle/run', { method: 'POST', body: JSON.stringify({ key, author, ...(land ? { apply: true } : {}) }) }),
   getSkillEvidence: () => request<{ skills: SkillOverview[]; min_decided: number; min_evidence_tasks: number }>('/api/skills/evidence'),
   proposeSkillChange: (skill: string) => request<SkillProposeResult>('/api/skills/propose', { method: 'POST', body: JSON.stringify({ skill }) }),
   startSkillTrial: (proposal: SkillProposal) => request<{ status: SkillTrial }>('/api/skills/trial/start', { method: 'POST', body: JSON.stringify({ proposal }) }),
@@ -1056,8 +1145,16 @@ export const api = {
   shareUpload: (path: string, parent_id?: string) =>
     request<ShareUploadResponse>('/api/share/upload', { method: 'POST', body: JSON.stringify({ path, parent_id }) }),
   getShareExports: () => request<ShareExportsResponse>('/api/share/exports'),
+  getOfficeOrchestration: () => request<{ runs: OfficeOrchestration[]; finished?: OfficeOrchestration[] }>('/api/office/orchestration'),
+  getOfficePresence: () => request<{ queues: Record<string, OfficePresenceItem>; herdr: string; observed_at: number; history: Array<{name: string; status: string; at: number; stay?: {room: string; start: number; end: number}}>; transitions?: Array<{at: number; queue: string; from: string | null; to: string; source: string | null}>  }>('/api/office/presence'),
+  getOfficeLab: () => request<OfficeLab>('/api/office/lab'),
+  getOfficeCharacters: () => request<{ characters: Record<string, string> }>('/api/office/characters'),
+  getOfficeArt: () => request<{ background: string | null }>('/api/office/art'),
+  getOfficePortrait: () => request<{ portrait: string | null }>('/api/office/portrait'),
+  getOfficeRoom: (period: 'dia' | 'noche') => request<{ background: string | null }>(`/api/office/room?period=${period}`),
+  getTaskDiff: (id: number) => request<WorkspaceDiffResponse>(`/api/task/${id}/diff`),
   getTask: (id: number) => request<TaskDetail>(`/api/task/${id}`),
-  addTask: (data: { text: string; queue?: string; skill?: string; tier?: string; effort?: Effort | '' }) =>
+  addTask: (data: { text: string; queue?: string; skill?: string; tier?: string; effort?: Effort | ''; research?: boolean }) =>
     request<{ id: number; queue: string; why: string }>('/api/task', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -1074,6 +1171,16 @@ export const api = {
     }),
   moveTask: (id: number, queue: string) =>
     request<{ id: number; queue: string }>(`/api/task/${id}/move`, { method: 'POST', body: JSON.stringify({ queue }) }),
+  closeStalled: (id: number, how: 'retry' | 'fail' | 'discard') => request<{ id: number; how: string }>(`/api/task/${id}/stalled`, { method: 'POST', body: JSON.stringify({ how }) }),
+  renameTask: (id: number, title: string) => request<{ id: number; title: string | null }>(`/api/task/${id}/title`, { method: 'POST', body: JSON.stringify({ title }) }),
+  cancelSubtask: (run: string, sub: string) => request<OfficeOrchestration>(`/api/orchestrate/${run}/${encodeURIComponent(sub)}/cancel`, { method: 'POST', body: JSON.stringify({}) }),
+  /** Gives a part again, to another agent if one is named. */
+  retrySubtask: (run: string, sub: string, agent?: string) => request<OfficeOrchestration>(`/api/orchestrate/${run}/${encodeURIComponent(sub)}/retry`, { method: 'POST', body: JSON.stringify(agent ? { agent } : {}) }),
+  startCheck: () => request<NonNullable<OfficeLab['check']>>('/api/mutation/run', { method: 'POST', body: JSON.stringify({}) }),
+  stopCheck: () => request<NonNullable<OfficeLab['check']>>('/api/mutation/stop', { method: 'POST', body: JSON.stringify({}) }),
+  startOllama: () => request<{ started: boolean; how: string }>('/api/ollama/start', { method: 'POST', body: JSON.stringify({}) }),
+  /** These pending tasks and nothing else: agents in parallel, the tasks of one agent one after the other. */
+  runTasks: (ids: number[]) => request<{ accepted: number[] }>('/api/tasks/run', { method: 'POST', body: JSON.stringify({ ids }) }),
   runTask: (id: number) =>
     request<{ started: boolean; id: number }>(`/api/task/${id}/run`, { method: 'POST', body: JSON.stringify({}) }),
   reorderTask: (id: number, before: number | null) =>
@@ -1084,3 +1191,33 @@ export const api = {
       body: JSON.stringify({}),
     }),
 }
+
+export type LabMutationGroup = 'pipeline' | 'board' | 'router'
+
+export interface LabMutationItem {
+  id: number
+  group: LabMutationGroup
+  label: string
+  status: string
+}
+
+export interface OfficeLab {
+  mutation: {
+    caught: number
+    total: number
+    source: string
+    groups: Record<LabMutationGroup, number>
+    items: LabMutationItem[]
+  }
+  tests: {
+    pytest_count: number
+    vitest_count: number
+    source: string
+  }
+  /** Accepted at the first attempt, per agent and the expert it worked as ("" = as itself). */
+  trust?: SkillEvidence[]
+  /** The check of the tests, while it runs and how the last one ended. */
+  check?: { running: boolean; done: number; total: number; started: number | null; finished: number | null; error: string | null }
+}
+
+export interface OfficePresenceItem { status: 'libre' | 'trabajando' | 'te_necesita' | 'sin_cuota' | 'sin_senal' | 'proceso' | 'indeterminado'; source: string | null; since: number | null; since_exact?: boolean; recorded?: boolean; sessions?: number; processes: number; quota_signal?: string; history: { at: number; status: string; room: string | null } | null }

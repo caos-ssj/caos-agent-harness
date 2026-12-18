@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from pathlib import Path
 
 from . import app, workspaces
@@ -25,6 +26,7 @@ def feed(project: app.Project, limit: int = 60) -> dict:
     """Newest first. `kind`: intent (a task was written), delegated (sent to an agent), done (delivered or accepted),
     blocked (waiting for a person, or marked verify), returned (sent back with a note)."""
     b = project.board
+    week = time.time() - 8 * 86400
     rows = {r["id"]: r for r in b.rows()}
     events: list[dict] = []
 
@@ -40,7 +42,7 @@ def feed(project: app.Project, limit: int = 60) -> dict:
             verdict = r["review"] or ""
             kind = {"ok": "done", "superseded": "done", "redo": "returned", "verify": "blocked"}.get(verdict, "done")
             add(r["reviewed_at"], kind, r, f"{verdict}" + (f": {r['review_note']}" if r["review_note"] else ""))
-    for t, tid, frm, too, agent in b.conn.execute("SELECT t, task_id, frm, too, agent FROM transitions ORDER BY t DESC LIMIT 400").fetchall():
+    for t, tid, frm, too, agent in b.conn.execute("SELECT t, task_id, frm, too, agent FROM transitions WHERE t > ? OR rowid > (SELECT COALESCE(MAX(rowid), 0) - 400 FROM transitions) ORDER BY t DESC", (week,)).fetchall():
         r = rows.get(tid)
         if r is None:
             continue
@@ -58,6 +60,7 @@ def feed(project: app.Project, limit: int = 60) -> dict:
     states = [app.task_state(r) for r in rows.values()]
     return {
         "events": out[:limit],
+        "week": [e["ts"] for e in out if e["ts"] > week],   # when everything of the last days happened, beyond the listed events: to count per day
         "summary": {"needs_you": sum(s in ("to_review", "verify", "person") for s in states), "running": states.count("sending"),
                     "pending": sum(s in ("pending", "returned") for s in states), "to_review": sum(s in ("to_review", "verify") for s in states),
                     "with_person": states.count("person"), "closed": sum(s in CLOSED for s in states)},

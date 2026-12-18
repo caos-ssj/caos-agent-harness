@@ -16,6 +16,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
 
@@ -121,8 +122,10 @@ CLIS = {
     # `agy` takes the prompt as the value of `-p`, not on stdin: "{prompt}" is replaced by the task, one argv element, never through a shell.
     "agy": {"label": "Antigravity CLI", "account": "your Antigravity account", "bin": "agy",
             "command": ["agy", "--mode", "accept-edits", "--output-format", "text", "-p", "{prompt}"], "timeout": 600,
-            "models": ["gemini-4-argon-high", "gemini-4-argon-medium", "gemini-3.8-flash-high", "gemini-3.8-flash-medium",
-                       "claude-sonnet-5-5-high", "claude-opus-5-5-high", "gpt-oss-120b-medium"]},
+            "models": ["gemini-4-hydrogen-high", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-low",
+                       "gemini-3.8-flash-high", "gemini-3.8-flash-medium",
+                       "claude-sonnet-5-5-high", "claude-opus-5-5-high", "gpt-oss-120b-medium",
+                       "gemini-4-argon-high", "gemini-4-argon-medium"]},
 }
 # CLIs that can plan and synthesise a multi-agent job (they read a prompt and answer in text), and the flag each takes a model with.
 ORCHESTRATOR_CLIS = ("claude", "agy", "codex", "opencode")
@@ -817,6 +820,65 @@ def probe_ollama(hosts: list[dict] | None = None, timeout: float = 1.2) -> dict:
     return {"online": any_online, "hosts": host_states, "models": all_models, "details": details}
 
 
+def probe_ollama_ps(hosts: list[dict] | None = None, timeout: float = 0.35) -> dict:
+    """Probes configured Ollama hosts via `/api/ps`, returning currently loaded/running models."""
+    hosts = hosts if hosts is not None else ollama_hosts()
+    if not hosts:
+        return {"online": False, "models": [], "details": [], "hosts": []}
+
+    def _one(h: dict) -> tuple[dict, list[dict]]:
+        url = h["url"].rstrip("/")
+        online = False
+        host_models: list[str] = []
+        host_details: list[dict] = []
+        err = ""
+        try:
+            req = urllib.request.Request(f"{url}/api/ps")
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                raw = json.loads(r.read().decode() or "{}")
+            online = True
+            for m in raw.get("models") or []:
+                name = m.get("name") or m.get("model")
+                if not name:
+                    continue
+                model = m.get("model") or name
+                host_models.append(name)
+                host_details.append({
+                    "name": name,
+                    "model": model,
+                    "size": m.get("size"),
+                    "size_vram": m.get("size_vram"),
+                    "expires_at": m.get("expires_at"),
+                    "host": h.get("id", "local"),
+                    "base_url": url,
+                })
+        except Exception as e:
+            err = str(e)[:120]
+        return {**h, "online": online, "models": host_models, "error": err}, host_details
+
+    if len(hosts) > 1:
+        with ThreadPoolExecutor(max_workers=min(4, len(hosts))) as pool:
+            results = list(pool.map(_one, hosts))
+    else:
+        results = [_one(hosts[0])]
+
+    host_states: list[dict] = []
+    all_models: list[str] = []
+    seen_models: set[str] = set()
+    details: list[dict] = []
+    any_online = False
+    for h_state, h_details in results:
+        host_states.append(h_state)
+        if h_state["online"]:
+            any_online = True
+        for d in h_details:
+            details.append(d)
+            if d["name"] not in seen_models:
+                seen_models.add(d["name"])
+                all_models.append(d["name"])
+    return {"online": any_online, "models": all_models, "details": details, "hosts": host_states}
+
+
 def load_failover(root: Path | None = None) -> dict:
     default = {
         "enabled": False,
@@ -1063,8 +1125,8 @@ def compare(prompt: str, sides: list[dict], root: Path | None = None, transport:
     import threading
     from .engines.llm import ProviderChat
 
-    if len(sides) != 2:
-        raise ValueError("a comparison needs exactly two engines")
+    if len(sides) not in (1, 2):   # one side is a plain question to one model
+        raise ValueError("a comparison needs one or two engines")
     text = (prompt or "").strip()
     if not text or len(text) > 4000:
         raise ValueError("the prompt must have between 1 and 4000 characters")

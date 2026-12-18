@@ -85,7 +85,9 @@ const Cycle: React.FC<{ c: CycleRecord; families: Record<string, string> }> = ({
 
 type PanelTab = 'cycles' | 'branch' | 'reviewers' | 'costs'
 
-export const RunView: React.FC = () => {
+/* `embedded` is the panel beside the console: there a section with nothing recorded is not drawn (no empty tab, no empty card), and
+   with nothing recorded at all the whole panel is one line. The full page keeps every section, with its explanation. */
+export const RunView: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { data, error: loadErr, refresh: load } = useRunOverview()
   const [actErr, setErr] = useState<string | null>(null)
   const err = actErr ?? loadErr
@@ -113,6 +115,19 @@ export const RunView: React.FC = () => {
   const maxAct = Math.max(1, ...data.activity.map((b) => b.calls))
   const tierTotal = Object.values(data.tiers).reduce((a, b) => a + b, 0)
   const failingReviewers = verifiers.filter((v) => v.failed > 0)
+  const has: Record<PanelTab, boolean> = {
+    cycles: data.cycles.length + waiting.length > 0,
+    branch: !!landed.tip || landed.entries.length > 0,
+    reviewers: verifiers.length > 0,
+    costs: ledger.agents.length > 0,
+  }
+  const shown = (t: PanelTab) => !embedded || has[t]
+  const anyShown = (Object.keys(has) as PanelTab[]).some(shown)
+  const tab: PanelTab = shown(panelTab) ? panelTab : ((Object.keys(has) as PanelTab[]).find(shown) ?? 'cycles')
+  const blockers = [
+    !data.git_repo ? 'sin repositorio git con un commit' : '',
+    !config.verify ? 'falta el comando de verificación en harness.toml' : '',
+  ].filter(Boolean)
 
   return (
     <div className="page">
@@ -127,26 +142,49 @@ export const RunView: React.FC = () => {
         </div>
         {err && <p className="verdict-err" role="alert">{err}</p>}
         {toast && <div className="toast-strip" role="status">{toast}</div>}
-        {!data.git_repo && <div className="card run-empty"><b>Esta carpeta no es un repositorio git con un commit.</b><span>El ciclo trabaja en worktrees y en la rama harness/landed: necesita git.</span></div>}
-        {!config.verify && <div className="card run-empty"><b>Falta el comando de verificación.</b><span className="mono">harness.toml → [landing] verify = ["…"]</span></div>}
+        {embedded ? (
+          (blockers.length > 0 || !anyShown) && (
+            <p className="run-quiet" role="status">
+              {blockers.length > 0
+                ? <><b>No puede verificar todavía</b> <span>{blockers.join(' · ')}</span></>
+                : <>Nada que verificar todavía. Aparecerá aquí cuando un agente entregue un cambio en su worktree.</>}
+            </p>
+          )
+        ) : (
+          <>
+            {!data.git_repo && <div className="card run-empty"><b>Esta carpeta no es un repositorio git con un commit.</b><span>El ciclo trabaja en worktrees y en la rama harness/landed: necesita git.</span></div>}
+            {!config.verify && <div className="card run-empty"><b>Falta el comando de verificación.</b><span className="mono">harness.toml → [landing] verify = ["…"]</span></div>}
+          </>
+        )}
 
+        {anyShown && (
         <div className="run-tabs" role="tablist" aria-label="Secciones de verificación">
-          <button type="button" role="tab" aria-selected={panelTab === 'cycles'} onClick={() => setPanelTab('cycles')}>
+          {shown('cycles') && (
+          <button type="button" role="tab" aria-selected={tab === 'cycles'} onClick={() => setPanelTab('cycles')}>
             Ciclos{cycles.length + waiting.length > 0 ? ` (${cycles.length + waiting.length})` : ''}
           </button>
-          <button type="button" role="tab" aria-selected={panelTab === 'branch'} onClick={() => setPanelTab('branch')}>
+          )}
+          {shown('branch') && (
+          <button type="button" role="tab" aria-selected={tab === 'branch'} onClick={() => setPanelTab('branch')}>
             Rama{landed.tip ? ` (${landed.files.length})` : ''}
           </button>
-          <button type="button" role="tab" aria-selected={panelTab === 'reviewers'} onClick={() => setPanelTab('reviewers')}>
+          )}
+          {shown('reviewers') && (
+          <button type="button" role="tab" aria-selected={tab === 'reviewers'} onClick={() => setPanelTab('reviewers')}>
             Revisores
           </button>
-          <button type="button" role="tab" aria-selected={panelTab === 'costs'} onClick={() => setPanelTab('costs')}>
+          )}
+          {shown('costs') && (
+          <button type="button" role="tab" aria-selected={tab === 'costs'} onClick={() => setPanelTab('costs')}>
             Costes
           </button>
+          )}
         </div>
+        )}
 
+        {anyShown && (
         <div className="run-split">
-          {panelTab === 'cycles' && (
+          {tab === 'cycles' && (
             <div className="run-col">
               <section className="card" aria-label="Ciclos">
                 <div className="card-head"><h2>Ciclos</h2>{focus ? <button type="button" className="chip chip-x" onClick={() => setFocus(null)} title="Ver las revisiones de todos"><Fam name={focus} families={data.families} /><span aria-hidden="true">×</span></button> : <span className="mono muted">autor → revisor → fusión → tests → {landed.branch}</span>}</div>
@@ -169,7 +207,7 @@ export const RunView: React.FC = () => {
             </div>
           )}
 
-          {panelTab === 'branch' && (
+          {tab === 'branch' && (
             <div className="run-col">
               <section className="card" aria-label="harness/landed">
                 <div className="card-head"><h2><GitBranch className="icon icon-sm" aria-hidden="true" />{landed.branch}</h2><span className="mono muted">{landed.tip ? `${landed.files.length} fichero(s) por delante de ${landed.base ?? 'HEAD'}` : 'vacía · tu rama intacta'}</span></div>
@@ -189,7 +227,7 @@ export const RunView: React.FC = () => {
             </div>
           )}
 
-          {panelTab === 'reviewers' && (
+          {tab === 'reviewers' && (
             <div className="run-col">
               <section className="card inst-card" aria-label="Instrumentos de revisión">
                 <div className="inst-grid">
@@ -223,7 +261,7 @@ export const RunView: React.FC = () => {
             </div>
           )}
 
-          {panelTab === 'costs' && (
+          {tab === 'costs' && (
             <div className="run-col">
               <section className="card inst-card" aria-label="Trabajo por nivel">
                 <div className="card-head"><h2>Trabajo por nivel</h2><span className="mono muted">llamadas</span></div>
@@ -248,6 +286,7 @@ export const RunView: React.FC = () => {
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   )

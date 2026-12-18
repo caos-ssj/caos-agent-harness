@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, PreflightResponse, ProviderItem, RouterResponse, SessionItem, StateResponse, watchEvents, WorkspaceStatus } from './api'
-import { isDesktop, notifyDesktop, onBackendExit, onDesktopNavigate, openExternalUrl, restartDesktopBackend, syncTrayState, waitForDesktopBackend } from './desktop'
+import { isDesktop, notifyDesktop, onBackendExit, onDesktopNavigate, openExternalUrl, openLab3DInBrowser, restartDesktopBackend, syncTrayState, waitForDesktopBackend } from './desktop'
 import { useMedia } from './hooks'
 import { ago, boardCounts, isSpecialKey, View } from './lib'
 import { usePrefs } from './prefs'
@@ -12,6 +12,7 @@ import { Header } from './components/Header'
 import { Sidebar } from './components/Sidebar'
 import { Console } from './components/Console'
 import { Board } from './components/Board'
+import { OfficeCommand } from './components/OfficeCommand'
 import { ProvidersView } from './components/ProvidersView'
 import { MetricsView } from './components/MetricsView'
 import { SkillsView } from './components/SkillsView'
@@ -27,6 +28,8 @@ const VIEW_FROM_URL: Record<string, View> = {
   run: 'run',
   console: 'console',
   board: 'board',
+  office: 'office',
+  oficina: 'office',
   desk: 'board',
   providers: 'providers',
   metrics: 'metrics',
@@ -92,7 +95,7 @@ const BootCeremony: React.FC<{ motion: string }> = ({ motion }) => {
   )
 }
 
-export const App: React.FC = () => {
+export const App: React.FC<{ onSwitchTo3D?: () => void }> = ({ onSwitchTo3D }) => {
   const [prefs, setPrefs, resetPrefs] = usePrefs()
   const { data: runOverview } = useRunOverview()
   const [clockText, setClockText] = useState<string>(() => fmtClock())
@@ -203,6 +206,10 @@ export const App: React.FC = () => {
     }
   }, [])
 
+  const loadWorkspace = useCallback(async () => {
+    try { setWsStatus(await api.getWorkspaceStatus()) } catch { /* the last reading stays */ }
+  }, [])
+
   const loadPreflight = useCallback(async (dry = false) => {
     setPreflightLoading(true)
     try {
@@ -272,12 +279,25 @@ export const App: React.FC = () => {
       last = v
       if (boardMoved) {
         window.clearTimeout(wake)
-        wake = window.setTimeout(() => { void loadCore() }, 80)   // a burst of writes is one read
+        wake = window.setTimeout(() => { void loadCore(); void loadWorkspace() }, 80)   // a burst of writes is one read
       }
       if (sessionsMoved) void api.getSessions().then((arr) => { if (Array.isArray(arr)) setSessions(arr) }).catch(() => undefined)
     }, setLive)
     return () => { window.clearTimeout(wake); handle?.close(); setLive(false) }
-  }, [backendReady, loadCore, wsKey])
+  }, [backendReady, loadCore, loadWorkspace, wsKey])
+
+  // The repository changes outside the app (git init, a commit, a new branch in the terminal): its state is re-read on a slow beat,
+  // on a quick one while the folder is not a usable repository yet (that is when someone is about to run `git init`), and whenever
+  // the window comes back to the front. Nobody has to switch workspace to see it.
+  const repoReady = !!wsStatus?.git_repo && !!wsStatus?.has_head
+  useEffect(() => {
+    if (!backendReady) return
+    const timer = window.setInterval(() => { if (document.visibilityState !== 'hidden') void loadWorkspace() }, repoReady ? 20000 : 4000)
+    const onBack = () => { if (document.visibilityState !== 'hidden') void loadWorkspace() }
+    window.addEventListener('focus', onBack)
+    document.addEventListener('visibilitychange', onBack)
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', onBack); document.removeEventListener('visibilitychange', onBack) }
+  }, [backendReady, repoReady, loadWorkspace, wsKey])
 
   useEffect(() => {
     if (!backendReady) return
@@ -403,12 +423,12 @@ export const App: React.FC = () => {
   }, [sessions, activeSessionId])
 
   /** From the global board: change to that workspace and land on the task. */
-  const openWorkspaceTask = useCallback(async (path: string, taskId: number) => {
+  const openWorkspaceTask = useCallback(async (path: string, taskId: number, destination: 'office' | 'board' = 'board') => {
     try {
       pendingTask.current = taskId
       await api.switchWorkspace(path)
       switchedWorkspace()
-      go('board')
+      go(destination)
     } catch (e: any) {
       pendingTask.current = null
       setErr(e.message || 'No se pudo abrir ese proyecto')
@@ -441,6 +461,8 @@ export const App: React.FC = () => {
   const paletteItems: PaletteItem[] = useMemo(() => [
     { id: 'v-console', group: 'Navegar', label: 'Console', hint: 'Plan / Act / Intent', run: () => go('console') },
     { id: 'v-run', group: 'Navegar', label: 'Run', hint: 'Ciclos, rama harness/landed, revisores y costes', run: () => go('run') },
+    { id: 'v-office', group: 'Navegar', label: 'Oficina', hint: 'Repartir y revisar', run: () => go('office') },
+    { id: 'v-lab-3d', group: 'Navegar', label: 'Vista 3D', hint: 'Laboratorio CAOS 3D', run: () => (onSwitchTo3D ? onSwitchTo3D() : void openLab3DInBrowser(window.location.search)) },
     { id: 'v-board', group: 'Navegar', label: 'Board', hint: 'Lista / Kanban / Veredictos', run: () => go('board') },
     { id: 'v-providers', group: 'Navegar', label: 'Models & Providers', hint: 'Ollama / Cloud / Router', run: () => go('providers') },
     { id: 'v-metrics', group: 'Navegar', label: 'Metrics', hint: 'KPIs operativos y Smoke Test', run: () => go('metrics') },
@@ -512,6 +534,7 @@ export const App: React.FC = () => {
         sidebarCollapsed={sidebarCollapsed}
         scope={scope}
         onScope={setScope}
+        onSwitchTo3D={onSwitchTo3D}
       />
 
       {err && (
@@ -541,6 +564,7 @@ export const App: React.FC = () => {
           onOpenPreflight={() => setPreflightOpen(true)}
           onGoProviders={() => go('providers')}
           onSwitchedWorkspace={switchedWorkspace}
+          onRefreshRepo={loadWorkspace}
         />
 
         <main id="main" className="main">
@@ -570,9 +594,20 @@ export const App: React.FC = () => {
                 externalSessionId={activeSessionId}
                 initialSkill={selectedSkill}
                 focusSignal={consoleSignal}
+                workspaceStatus={wsStatus}
+                onWorkspaceChanged={setWsStatus}
               />
               </div>
-              <aside className="room-side" aria-label="Verificación"><RunDeck /><RunView /></aside>
+              <aside className="room-side" aria-label="Verificación"><RunDeck /><RunView embedded /></aside>
+            </div>
+          )}
+
+          {view === 'office' && (
+            <div className="view" key={`office-${wsKey}`}>
+              <Board office router={router} state={state} selectedId={selectedTaskId} onSelect={setSelectedTaskId}
+                onChanged={() => void loadCore()} onRun={() => void runPending()} runnable={counts.runnable}
+                filter={boardFilter} onFilter={setBoardFilter} scope={scope}
+                onOpenWorkspaceTask={(path, id) => void openWorkspaceTask(path, id, 'office')} />
             </div>
           )}
 
@@ -632,6 +667,8 @@ export const App: React.FC = () => {
           )}
         </main>
       </div>
+
+      {view !== 'run' && <OfficeCommand key={`command-${wsKey}`} tasks={state?.tasks ?? []} onOpenTask={id => { setScope('project'); setSelectedTaskId(id); go('office') }} agents={(state?.agents ?? []).filter(a => !a.test || a.pending > 0 || a.working > 0)} project={state?.project ?? ''} onChanged={() => void loadCore()} onCreated={id => { setSelectedTaskId(id); go('office') }} />}
 
       <footer className="foot" data-backend-port={desktopMode && backendPort ? backendPort : undefined}>
         <span className="foot-item">

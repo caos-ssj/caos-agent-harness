@@ -1,12 +1,13 @@
 import json
 import subprocess
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 
 import pytest
-from caos_harness import app
+from caos_harness import app, skills
 from caos_harness.web.server import Api, make_handler
 
 
@@ -69,7 +70,10 @@ def test_the_agent_receives_the_task_on_stdin(project):
 
     t = app.add_task(project, "write it", queue="upper", skill="qa")[0]
     app.run_pending(project, dispatcher=app.CommandDispatcher(project, runner))
-    assert seen["cmd"] == ["tr", "a-z", "A-Z"] and seen["input"] == "Load the skill 'qa' before starting. Task: write it"
+    assert seen["cmd"] == ["tr", "a-z", "A-Z"]
+    rules, task = seen["input"].rsplit("\n\n", 1)
+    assert task == "Task: write it"
+    assert rules == skills.injection("qa", project_root=project.root) and rules.startswith("--- SKILL 'qa'")   # the rules, not only a name
     assert project.board.get(t)["result"] == "done"
 
 
@@ -342,6 +346,41 @@ def test_run_now_sends_one_task_and_leaves_the_rest_pending(project, http):
     assert http(f"/api/task/{a}/run", {}, h) == (202, {"started": True, "id": a})
 
 
+def wait_until(check, seconds=10):
+    end = time.time() + seconds
+    while time.time() < end:
+        if check():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_run_tasks_runs_every_one_in_turn_and_nothing_else(project, http):
+    api = Api(project)
+    mine = [api.add({"text": f"run {i}", "queue": "upper"})["id"] for i in range(3)] + [api.add({"text": "other", "queue": "echo"})["id"]]
+    left = api.add({"text": "not asked", "queue": "upper"})["id"]
+    who = api.add({"text": "for a person", "queue": "person"})["id"]
+    assert api.run_tasks({"ids": mine}, wait=True) == {"accepted": mine}
+    assert [api.task(i)["state"] for i in mine] == ["to_review"] * 4 and api.task(left)["state"] == "pending" and api.state()["running_tasks"] == []
+    h = {"X-Harness": "1"}
+    assert http("/api/tasks/run", {"ids": [left]})[0] == 403                                     # the same guard as every write
+    for bad in ({}, {"ids": []}, {"ids": ["1"]}, {"ids": [True]}, {"ids": list(range(21))}, {"ids": [left, who]}, {"ids": [mine[0]]}):
+        assert http("/api/tasks/run", bad, h)[0] == 409, bad
+    assert http("/api/tasks/run", {"ids": [999]}, h)[0] == 404
+    assert api.task(left)["state"] == "pending"                                                  # one bad number and nothing starts
+
+
+def test_run_tasks_waits_for_its_agent_to_be_free(project):
+    api = Api(project)
+    a = api.add({"text": "wait", "queue": "upper"})["id"]
+    project._busy.add("upper")
+    api.run_tasks({"ids": [a]})
+    time.sleep(0.5)
+    assert api.task(a)["state"] == "pending"
+    project._busy.discard("upper")
+    assert wait_until(lambda: api.task(a)["state"] == "to_review")
+
+
 def test_reorder_endpoint_keeps_a_task_inside_its_queue(project, http):
     api = Api(project)
     a, b, c = (api.add({"text": f"t{i}", "queue": "upper"})["id"] for i in range(3))
@@ -433,3 +472,121 @@ def test_effort_per_agent_and_per_task_reaches_the_command_that_runs(tmp_path):
     with pytest.raises(app.ConfigError, match="effort must be one of"):
         api.add({"text": "x", "queue": "think", "effort": "max"})
     assert cfg.read_text() == text.replace('effort = "high"\n', "")   # every refusal left the file as it was
+
+
+def test_research_flag_round_trips_through_api(project):
+    api = Api(project)
+    marked = api.add({'text': 'Consultar fuentes', 'queue': 'upper', 'research': True})['id']
+    plain = api.add({'text': 'Investigar sin etiqueta', 'queue': 'upper'})['id']
+    by_id = {task['id']: task for task in api.state()['tasks']}
+    assert by_id[marked]['research'] is True
+    assert by_id[plain]['research'] is False
+    with pytest.raises(app.ConfigError, match='research must be a boolean'):
+        api.add({'text': 'Rechazar tipo incorrecto', 'queue': 'upper', 'research': 'true'})
+
+
+def test_bulk_run_reports_only_actively_claimed_task(project):
+    import threading
+    from caos_harness.board.core import Board
+    started = threading.Event()
+    finish = threading.Event()
+    changes = []
+    class Dispatcher:
+        def is_idle(self, agent):
+            return True
+        def send(self, agent, text):
+            started.set()
+            assert finish.wait(2)
+    board = Board()
+    tid = board.add('x', queue='upper')
+    worker = threading.Thread(target=lambda: board.assign(tid, 'upper', Dispatcher(), on_active=lambda i, value: changes.append((i, value))))
+    worker.start()
+    assert started.wait(2)
+    assert changes == [(tid, True)]
+    finish.set()
+    worker.join(2)
+    assert changes == [(tid, True), (tid, False)]
+    board.close()
+
+
+def _asked(project, agent, **task):
+    """What the agent is really run with for one task: its command and its prompt."""
+    seen = {}
+
+    def runner(cmd, input, **kw):
+        seen["cmd"], seen["input"] = cmd, input
+        return subprocess.CompletedProcess(cmd, 0, "done\n", "")
+
+    app.add_task(project, "look around", queue=agent, **task)
+    app.run_pending(project, only=agent, dispatcher=app.CommandDispatcher(project, runner))
+    return seen
+
+
+def test_a_skill_of_the_project_reaches_the_agent_with_its_rules(project):
+    skills.save_local_skill(project.root, "solar", "Researching solar installers.", "# Solar\n\n1. Cite the source of every figure.\n", "Sector")
+    sent = _asked(project, "upper", skill="solar")["input"]
+    assert "1. Cite the source of every figure." in sent and sent.endswith("Task: look around")
+    assert sent.index("Cite the source") < sent.index("Task: look around")
+
+
+def test_a_read_only_task_runs_the_agent_in_its_read_only_form(project):
+    project.agents["codex"] = app.Agent("codex", ("codex", "exec", "--full-auto", "-"))
+    project.agents["claude"] = app.Agent("claude", ("claude", "-p"))
+    codex = _asked(project, "codex", research=True)
+    assert codex["cmd"] == ["codex", "exec", "--sandbox", "read-only", "-"] and "--full-auto" not in codex["cmd"]
+    assert _asked(project, "claude", research=True)["cmd"] == ["claude", "--permission-mode", "plan", "-p"]
+    assert _asked(project, "claude", research=False)["cmd"] == ["claude", "-p"]   # only when the task asks for it
+
+
+def test_an_agent_without_an_enforced_form_is_told_not_to_write_and_the_dashboard_says_so(project):
+    sent = _asked(project, "upper", research=True)
+    assert sent["cmd"] == ["tr", "a-z", "A-Z"] and sent["input"].endswith("(Read-only: inspect and report, change no file.)")
+    assert "Read-only" not in _asked(project, "upper")["input"]
+    project.agents["codex"] = app.Agent("codex", ("codex", "exec", "-"))
+    flags = {a["name"]: a["readonly_enforced"] for a in Api(project).state()["agents"]}
+    assert flags["codex"] is True and flags["upper"] is False
+
+
+def test_a_returned_read_only_task_goes_out_read_only_again(project):
+    project.agents["codex"] = app.Agent("codex", ("codex", "exec", "-"))
+    _asked(project, "codex", research=True)
+    tid = project.board.rows()[0]["id"] if project.board.rows() else 1
+    project.board.review(tid, "redo", "no evidence")
+    seen = {}
+
+    def runner(cmd, input, **kw):
+        seen["cmd"], seen["input"] = cmd, input
+        return subprocess.CompletedProcess(cmd, 0, "done\n", "")
+
+    app.run_task(project, tid, app.CommandDispatcher(project, runner))
+    assert seen["cmd"] == ["codex", "exec", "--sandbox", "read-only", "-"] and "Returned by the reviewer" in seen["input"]
+
+
+def test_a_side_of_a_match_never_reaches_its_agent(project):
+    seen = {}
+
+    def runner(cmd, input, **kw):
+        seen["input"] = input
+        return subprocess.CompletedProcess(cmd, 0, "done\n", "")
+
+    tid = app.add_task(project, "[A/B MATCH · SIDE B] explain the retry policy", queue="upper")[0]
+    app.run_pending(project, dispatcher=app.CommandDispatcher(project, runner))
+    assert seen["input"] == "explain the retry policy"
+    assert project.board.get(tid)["text"].startswith("[A/B MATCH · SIDE B]")   # the board still knows which side it is
+
+
+def test_the_activity_counts_the_week_beyond_the_events_it_lists(project):
+    from caos_harness import activity
+    for i in range(70):
+        app.add_task(project, f"task {i}", queue="upper")
+    out = activity.feed(project, limit=60)
+    assert len(out["events"]) == 60 and len(out["week"]) >= 70 and min(out["week"]) > 0
+
+
+def test_the_project_gate_reads_the_same_report_as_the_lab(project):
+    rep = project.root / "reports" / "validation"
+    rep.mkdir(parents=True)
+    (rep / "mutation.md").write_text("# x\n\nDetectadas: **1/2**\n\n| Mutación | Resultado |\n|---|---|\n| a | detectada |\n| b | SOBREVIVE |\n")
+    api = Api(project)
+    lab, gate = api.office_lab()["mutation"], api.metrics_snapshot()["kpis"]["gates"]["mutation"]
+    assert (lab["caught"], lab["total"]) == (gate["caught"], gate["total"]) == (1, 2)

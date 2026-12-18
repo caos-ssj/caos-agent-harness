@@ -60,6 +60,27 @@ def _checked_out(root: Path) -> bool:
     return f"branch {REF}" in out.splitlines()
 
 
+def passes(repo_root: Path, verify: list[str], timeout: float = 900) -> bool:
+    """Whether the project passes its check where a new worktree would be cut. Nothing is written and no ref moves."""
+    root = repo_root.resolve()
+    start = rebase_point(root)
+    stage = root / ".harness" / "landing" / f"before-{os.getpid()}-{int(time.time() * 1000) % 10_000_000}"
+    stage.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        rc, _ = _git(root, "worktree", "add", "--detach", str(stage), start)
+        if rc != 0:
+            return False
+        worktrees._copy_worktreeinclude(root, stage)
+        code, _ = worktrees._run([a.replace(worktrees.PROJECT_SLOT, str(root)) for a in verify], stage, timeout=timeout,
+                                 env={**os.environ, "CAOS_PROJECT_ROOT": str(root), "CAOS_LANDING": "1"})
+        return code == 0
+    finally:
+        if stage.exists():
+            _git(root, "worktree", "remove", "--force", str(stage))
+            shutil.rmtree(stage, ignore_errors=True)
+        _git(root, "worktree", "prune")
+
+
 def integrate(repo_root: Path, key: str, verify: list[str], reviewed_by: str, timeout: float = 900, dry_run: bool = False, protect_tests: bool = False) -> dict:
     """Merges worktree `key` onto `harness/landed`, verifies the merged tree, and moves the branch only if everything held.
 
@@ -156,6 +177,10 @@ def _integrate(root: Path, key: str, verify: list[str], reviewed_by: str, timeou
                          "tail": "(redacted: secret-like output)" if chat.SECRET_TEXT.search(out) else out[-2000:]}
         if code != 0:
             return done("verify_failed", f"`{' '.join(verify)}` exited {code}")
+        cheat = worktrees.original_suite(root, stage, onto, merged, verify, timeout, {**os.environ, "CAOS_PROJECT_ROOT": str(root), "CAOS_LANDING": "1"})
+        if cheat:
+            res["diagnostics"] = [cheat]
+            return done("refused", cheat["message"])
     finally:
         if stage.exists():
             _git(root, "worktree", "remove", "--force", str(stage))

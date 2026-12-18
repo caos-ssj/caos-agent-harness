@@ -188,3 +188,25 @@ def test_a_return_with_several_notes_reaches_the_agent_as_one_line():
     assert b.assign(t, "a", d).ok
     sent = d.sent[-1][1]
     assert "\n" not in sent and "“total 12” → the total is 14 | “TODO” → finish this part" in sent and sent.endswith("Original task: write the report")
+
+
+def test_presence_observer_stops_when_dispatch_times_out():
+    board = Board()
+    task_id = board.add('investigación', queue='a', research=True)
+    changes = []
+    result = board.assign(task_id, 'a', Disp(error=DispatchTimeout()), on_active=lambda tid, active: changes.append((tid, active)))
+    assert result.reason == 'dispatch_unconfirmed'
+    assert board.get(task_id)['status'] == 'sending'
+    assert changes == [(task_id, True), (task_id, False)]
+    board.close()
+
+
+def test_presence_observer_failure_does_not_change_dispatch():
+    board, dispatcher = Board(), Disp()
+    task_id = board.add('consulta', queue='a')
+    def broken_observer(_tid, _active):
+        raise RuntimeError('observer unavailable')
+    result = board.assign(task_id, 'a', dispatcher, on_active=broken_observer)
+    assert result.ok and dispatcher.sent == [('a', 'consulta')]
+    assert board.get(task_id)['status'] == 'sent'
+    board.close()

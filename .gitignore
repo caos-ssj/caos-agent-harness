@@ -10,3 +10,10 @@ build/
 src-tauri/target/
 src-tauri/gen/
 src-tauri/binaries/
+
+# Arte auxiliar de Oficina conservado únicamente en local.
+web/src/assets/oficina-puesto.png
+web/src/assets/kira-ficha-local.png
+caos_harness/web/dist/assets/oficina-puesto-*.png
+web/src/assets/oficina-sala-*.png
+caos_harness/web/dist/assets/oficina-sala-*.png

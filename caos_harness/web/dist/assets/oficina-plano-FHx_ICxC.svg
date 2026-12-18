@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" shape-rendering="crispEdges">
+<title>Plano de oficina CAOS</title><rect width="1200" height="420" fill="#26252b"/><rect y="250" width="1200" height="170" fill="#493830"/><path d="M0 250H1200M0 306H1200M0 360H1200" stroke="#332720" stroke-width="6"/>
+<rect x="420" y="25" width="360" height="180" fill="#16191f"/><rect x="435" y="40" width="330" height="150" fill="#576578"/><path d="M600 40V190M435 115H765" stroke="#272b31" stroke-width="10"/><path d="M435 165h40v-32h35v32h50v-50h42v50h45v-40h45v40h73v25H435" fill="#343f50"/>
+<g fill="#6a5244" stroke="#201a19" stroke-width="8"><path d="M90 185h210v55H90zM355 205h200v50H355zM645 205h200v50H645zM900 185h210v55H900z"/></g>
+<g fill="#262a30" stroke="#8b7767" stroke-width="5"><path d="M130 132h60v42h-60zM240 132h45v42h-45zM400 152h55v42h-55zM490 152h45v42h-45zM690 152h55v42h-55zM780 152h45v42h-45zM930 132h55v42h-55zM1020 132h55v42h-55z"/></g>
+<g fill="#2d3b32"><rect x="28" y="170" width="32" height="65"/><rect x="18" y="145" width="50" height="32"/><rect x="1140" y="170" width="32" height="65"/><rect x="1130" y="145" width="50" height="32"/></g>
+</svg>

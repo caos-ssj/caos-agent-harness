@@ -219,3 +219,21 @@ def test_save_meta_is_atomic_and_leaves_no_temp_file_on_failure(git_project, mon
     monkeypatch.undo()
     assert json.loads(meta.read_text(encoding="utf-8")) == {"a": {"path": "x"}}   # the old file is untouched
     assert [p.name for p in meta.parent.iterdir() if p.name.endswith(".tmp")] == []
+
+
+def test_task_diff_never_uses_project_changes_when_tree_missing(git_project):
+    root = git_project.root
+    (root / 'notes.txt').write_text('project change must not be attributed\n', encoding='utf-8')
+    api = Api(git_project)
+    no_tree = git_project.board.add('no tree', 'upper')
+    missing_tree = git_project.board.add('missing tree', 'upper', worktree_key='missing')
+    assert api.task_diff(999999) is None
+    assert api.task_diff(no_tree)['diff'] == ''
+    assert api.task_diff(missing_tree)['diff'] == ''
+    wt = worktrees.ensure(root, 'task-tree')
+    from pathlib import Path
+    (Path(wt['path']) / 'notes.txt').write_text('change in assigned tree\n', encoding='utf-8')
+    with_tree = git_project.board.add('with tree', 'upper', worktree_key='task-tree')
+    diff = api.task_diff(with_tree)['diff']
+    assert 'change in assigned tree' in diff
+    assert 'project change must not be attributed' not in diff

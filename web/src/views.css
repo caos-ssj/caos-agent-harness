@@ -8,7 +8,16 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(390px, 33vw, 500px);
   min-height: 0; height: 100%; overflow: hidden;
+  transition: grid-template-columns 180ms var(--ease);
 }
+.view.room[data-side-quiet='true'] {
+  grid-template-columns: minmax(0, 1fr) clamp(248px, 21vw, 290px);
+}
+.view.room[data-side-quiet='true'] .stations {
+  grid-template-columns: minmax(0, 1fr);
+}
+.view.room[data-side-quiet='true'] .room-side .page-bar { gap: 6px; }
+.view.room[data-side-quiet='true'] .room-side .page-bar-right { gap: 4px; }
 .view.room > * { position: relative; z-index: 1; }
 .room-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 14px 0 14px 18px; }
 .room-main > * { flex: 1; min-height: 0; }
@@ -84,8 +93,8 @@
 
 .safety.slim {
   flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: 8px 14px; padding: 6px 12px; border-bottom: 1px solid var(--edge);
-  background: rgba(127, 166, 214, 0.08); font-size: var(--fs-sm); color: var(--ink-2);
+  gap: 5px 12px; padding: 5px 12px; border-bottom: 1px solid var(--edge);
+  background: rgba(127, 166, 214, 0.08); font-size: var(--fs-xs); line-height: 1.4; color: var(--ink-2);
 }
 .safety.slim.armed { background: rgba(235, 157, 68, 0.09); color: var(--warm-soft); }
 .safety.slim label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 500; color: inherit; }
@@ -228,7 +237,7 @@
 /* Engine / Skill Popovers + Slash Menu */
 .engine, .skillpop { position: relative; flex: 0 1 auto; min-width: 0; }
 .engine-btn, .skill-btn { display: inline-flex; align-items: center; gap: 7px; min-width: 0; width: 100%; padding: 0 10px; }
-.engine-btn { max-width: 280px; }
+.engine-btn { max-width: 420px; }
 .skill-btn { max-width: 190px; }
 .engine-label { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--fs-sm) var(--mono); }
 
@@ -321,17 +330,25 @@
 
 /* ── Orchestration Desk ── */
 .orch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 8px; padding: 8px 10px; }
+.orch-bar.is-collapsed { gap: 6px 8px; padding: 5px 10px; margin-bottom: 6px; font-size: var(--fs-xs); }
+.orch-toggle { margin-left: auto; flex: none; }
 .orch-pick { display: inline-flex; align-items: center; gap: 6px; }
-.orch-pick .field { width: auto; min-width: 120px; max-width: 220px; }
+.orch-pick .field { width: auto; min-width: 120px; max-width: 100%; }
 .orch-model-pick .field { min-width: 110px; }
 .orch-suggest { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: var(--r-sm); border: 1px solid rgba(var(--hl), 0.42); background: var(--champan-wash); color: var(--champan); font: 600 var(--fs-sm) var(--sans); cursor: pointer; }
 .orch-suggest:hover { border-color: rgba(var(--hl), 0.7); color: var(--ink); }
 .orch-suggest .dot { width: 6px; height: 6px; background: var(--gold); }
 .orch-pool { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .orch-bar .field-sm { height: 28px; min-height: 28px; padding: 2px 24px 2px 8px; }
-.orch-worker { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: var(--r-sm); border: 1px solid transparent; }
+.orch-worker { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: var(--r-sm); border: 1px solid transparent; max-width: 100%; min-width: 0; }
+.orch-worker .orch-pill { flex: none; }
 .orch-worker.on { border-color: rgba(var(--hl), 0.35); background: rgba(var(--hl), 0.05); }
-.orch-worker-model.field { width: auto; max-width: 145px; height: 24px; min-height: 24px; font-size: var(--fs-xs); padding: 1px 22px 1px 6px; line-height: 1.2; }
+.orch-worker-model.field {
+  appearance: none; -webkit-appearance: none;
+  width: auto; min-width: 0; max-width: 100%; height: 24px; min-height: 24px; font-size: var(--fs-xs);
+  padding: 1px 20px 1px 7px; line-height: 1.2; cursor: pointer;
+  background: rgba(0, 0, 0, 0.42) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23CFC7BA' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 6px center;
+}
 .orch-lanes { font-size: var(--fs-xs); margin-left: 2px; }
 .orch-sub-model { font-size: var(--fs-xs); }
 .orch-pill[aria-pressed='true'] { border-color: rgba(var(--hl), 0.6); background: var(--champan-wash); color: var(--ink); }
@@ -343,7 +360,7 @@
 .orch-banner { display: flex; align-items: center; gap: 8px; margin: 8px 0; padding: 7px 12px; border-radius: var(--r-sm); border: 1px solid rgba(235, 157, 68, 0.45); background: var(--warm-wash); color: var(--ink); font-size: var(--fs-sm); }
 .orch-list, .orch-grid { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
 .orch-grid { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
-.orch-card { padding: 10px 12px; min-width: 0; contain: layout style; }
+.orch-card { padding: 10px 12px; min-width: 0; }
 .orch-card.state-running { border-color: rgba(235, 157, 68, 0.5); }
 .orch-card.state-delivered { border-color: rgba(107, 199, 142, 0.38); }
 .orch-card.state-failed { border-color: rgba(232, 112, 102, 0.5); }
@@ -356,7 +373,7 @@
 .orch-field.wide { margin-top: 8px; }
 .orch-field .field-sm { min-width: 130px; }
 .orch-mode button { white-space: nowrap; }
-.orch-task, .orch-crit { resize: vertical; font-family: var(--sans); line-height: 1.45; }
+.orch-task, .orch-crit { resize: vertical; font-family: var(--sans); line-height: 1.45; min-height: 58px; max-height: 360px; overflow-y: auto; }
 .orch-crit-field > span { color: var(--champan); }
 .orch-crit-field .field { border-color: rgba(var(--hl), 0.45); background: rgba(var(--hl), 0.05); }
 .orch-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px -14px -14px; padding: 10px 14px; border-top: 1px solid var(--edge); border-radius: 0 0 var(--r-lg) var(--r-lg); background: var(--glass-2); position: sticky; bottom: 0; z-index: 2; }
@@ -375,6 +392,53 @@
 .orch-synth .turn-body { white-space: pre-wrap; }
 .orch-synth.pending { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
 .orch-safety { flex: 1; min-width: 0; }
+
+/* Order of work: waves left to right, what runs together inside each one. */
+.orch-map { list-style: none; margin: 10px 0 2px; padding: 0; display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
+.orch-wave { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.orch-wave-arrow { color: var(--ink-3); flex: none; }
+.orch-wave-box { display: grid; gap: 5px; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid var(--edge); background: var(--card-2); min-width: 0; }
+.orch-wave-tag { font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-3); }
+.orch-wave-nodes { display: flex; flex-wrap: wrap; gap: 5px; }
+.orch-node { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: var(--r-pill); border: 1px solid var(--edge-2); font-size: var(--fs-xs); color: var(--ink-2); white-space: nowrap; }
+.orch-node b { color: var(--ink); font-weight: 600; }
+.orch-node.state-running, .orch-dep-chip.state-running { border-color: var(--wait); color: var(--ink); }
+.orch-node.state-delivered, .orch-dep-chip.state-delivered { border-color: color-mix(in srgb, var(--pass) 60%, transparent); color: var(--pass); }
+.orch-node.state-failed, .orch-dep-chip.state-failed { border-color: var(--fail); color: var(--fail); }
+.orch-node.state-cancelled { opacity: 0.6; }
+
+/* The desk: who waits for whom is chosen per subtask. */
+.orch-deps { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px; }
+.orch-dep { max-width: 100%; overflow-wrap: anywhere; text-align: left; white-space: normal; }
+.orch-dep:disabled { opacity: 0.45; cursor: not-allowed; }
+.orch-compose-note { max-width: 860px; margin: 0 auto 6px; font-size: var(--fs-xs); line-height: 1.45; }
+.composer-field.is-slim { min-height: 44px; }
+
+/* Live: the orchestrator and its phase, one segment per subtask, then the waves. */
+.orch-conductor { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.orch-conductor .orch-agent { flex-wrap: wrap; min-width: 0; }
+.orch-model-full { overflow-wrap: anywhere; white-space: normal; }
+.orch-phases { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.orch-phase { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: var(--r-pill); border: 1px solid var(--edge); font: 500 var(--fs-xs) var(--mono); color: var(--ink-3); }
+.orch-phase.is-done { color: var(--pass); border-color: color-mix(in srgb, var(--pass) 45%, transparent); }
+.orch-phase.is-now { color: var(--ink); border-color: var(--wait); background: var(--warm-wash); }
+.orch-phase.is-stopped { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 50%, transparent); }
+.orch-progress { display: flex; gap: 3px; margin: 9px 0 2px; }
+.orch-progress i { flex: 1; height: 5px; border-radius: var(--r-pill); background: rgba(255, 255, 255, 0.08); }
+.orch-progress i.state-running { background: var(--wait); }
+.orch-progress i.state-delivered { background: var(--pass); }
+.orch-progress i.state-failed { background: var(--fail); }
+.orch-wave-block { margin-top: 12px; }
+.orch-wave-block .orch-grid { margin-top: 6px; }
+.orch-wave-head { margin: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
+.orch-card .orch-card-head { flex-wrap: wrap; }
+.orch-card > .orch-sub-model { display: block; margin-top: 3px; }
+.orch-id { margin-right: 7px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--edge-2); font-size: var(--fs-xs); font-weight: 500; color: var(--champan); }
+.orch-now, .orch-wait { margin: 0 0 7px; padding: 5px 8px; border-radius: var(--r-sm); font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
+.orch-now { display: flex; gap: 8px; align-items: baseline; background: var(--warm-wash); color: var(--ink); }
+.orch-now .mono { flex: none; font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--wait); }
+.orch-wait { border: 1px dashed var(--edge-2); color: var(--ink-2); }
+.orch-wait b { color: var(--ink); font-weight: 600; }
 
 /* ── Board View (Hoisted Header, Sticky Columns, Split, Kanban, Review Notes) ── */
 .board-page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -729,7 +793,8 @@
 @media (min-width: 1440px) { .top-actions .btn-run::after { content: none; } }
 
 @media (max-width: 1180px) {
-  .view.room { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .view.room, .view.room[data-side-quiet='true'] { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .view.room[data-side-quiet='true'] .stations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .room-main { padding: 10px 14px 14px; min-height: 420px; }
   .room-switch { display: inline-flex; justify-self: start; margin: 10px 16px 0; }
   .room.pane-talk .room-side, .room.pane-checks .room-main { display: none; }
@@ -740,7 +805,7 @@
   .talk-bar .push > .tb-toggle { width: auto; padding: 0 9px; }
   .options-pop .tb-label { display: inline; }
   .options-pop .tb-toggle { width: 100%; padding: 6px 8px; justify-content: flex-start; }
-  .engine-btn { max-width: 200px; }
+  .engine-btn { max-width: 320px; }
   .skill-btn { max-width: 130px; }
   .prov-models .col-fam, .prov-models .col-quant { display: none; }
   .kpi-grid-5 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -769,7 +834,8 @@
 }
 @container talk (max-width: 820px) {
   .talk-bar.one-line { flex-wrap: wrap; row-gap: 6px; }
-  .talk-bar.one-line .engine { order: 4; flex: 1 1 180px; max-width: 280px; }
+  .talk-bar.one-line .engine { order: 6; flex: 1 1 100%; max-width: none; }
+  .talk-bar.one-line .engine-btn { max-width: none; }
   .talk-bar.one-line .push { order: 5; }
   .talk-bar.one-line .skillpop { order: 5; flex: 0 1 180px; min-width: 110px; }
   .mission-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

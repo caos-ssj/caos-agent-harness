@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react'
 import { FolderGit2, Gear, Globe, LayoutGrid, PanelLeft, Play, Search, SlidersHorizontal, Users, Workflow } from '../icons'
 import { HouseEmblem } from '../emblems'
 import { View, onTabKeys } from '../lib'
+import { openLab3DInBrowser } from '../desktop'
 
 interface HeaderProps {
   project: string
@@ -19,11 +20,13 @@ interface HeaderProps {
   sidebarCollapsed: boolean
   scope: 'project' | 'global'
   onScope: (s: 'project' | 'global') => void
+  onSwitchTo3D?: () => void
 }
 
 /* Six views in four places: the two you work in, and one for each kind of setup. The views of a group share a second row (see SubNav). */
 export const GROUPS: Array<{ id: string; label: string; views: View[]; Icon: React.ElementType }> = [
   { id: 'run', label: 'Run', views: ['run'], Icon: Workflow },
+  { id: 'office', label: 'Oficina', views: ['office'], Icon: LayoutGrid },
   { id: 'board', label: 'Board', views: ['board'], Icon: LayoutGrid },
   { id: 'team', label: 'Team', views: ['skills', 'share'], Icon: Users },
   { id: 'system', label: 'System', views: ['providers', 'metrics'], Icon: Gear },
@@ -45,6 +48,7 @@ export const Header: React.FC<HeaderProps> = ({
   sidebarCollapsed,
   scope,
   onScope,
+  onSwitchTo3D,
 }) => {
   const barRef = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -78,6 +82,7 @@ export const Header: React.FC<HeaderProps> = ({
       <nav className="tabs" role="tablist" aria-label="Vistas principales" onKeyDown={onTabKeys}>
         {GROUPS.map(({ id, label, views, Icon }) => {
           const active = views.includes(view)
+          const visibleLabel = view === 'office' ? ({ run: 'Ejecución', board: 'Tablero', team: 'Equipo', system: 'Sistema' } as Record<string, string>)[id] || label : label
           return (
             <button
               key={id}
@@ -87,11 +92,11 @@ export const Header: React.FC<HeaderProps> = ({
               tabIndex={active ? 0 : -1}
               data-tab={id}
               onClick={() => !active && onView(views[0])}
-              title={label}
+              title={visibleLabel}
             >
               <Icon className="icon" aria-hidden="true" />
-              <span className="label">{label}</span>
-              <span className="short-label">{label}</span>
+              <span className="label">{visibleLabel}</span>
+              <span className="short-label">{visibleLabel}</span>
               {id === 'board' && needsYou > 0 && (
                 <span className="tab-count" title={`${needsYou} esperando veredicto`}>
                   {needsYou}
@@ -107,6 +112,15 @@ export const Header: React.FC<HeaderProps> = ({
           <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')} title="Solo este proyecto"><FolderGit2 className="icon icon-sm" aria-hidden="true" />Proyecto</button>
           <button type="button" aria-pressed={scope === 'global'} onClick={() => onScope('global')} title="Todos los proyectos registrados"><Globe className="icon icon-sm" aria-hidden="true" />Global</button>
         </div>
+        <button
+          type="button"
+          className="btn btn-quiet btn-sm"
+          data-testid="switch-to-3d"
+          onClick={() => (onSwitchTo3D ? onSwitchTo3D() : void openLab3DInBrowser(window.location.search))}
+          title="Cambiar a la vista 3D del Laboratorio CAOS"
+        >
+          Vista 3D
+        </button>
         {runnable > 0 && (
           <button
             type="button"

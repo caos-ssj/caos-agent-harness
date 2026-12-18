@@ -77,7 +77,7 @@ const StationCard: React.FC<{ s: Station; i: number; now: number; focused: boole
       aria-label={`Estación ${s.name}`}
       aria-pressed={focused}
       onClick={onFocus}
-      title={focused ? 'Ver las revisiones de todos' : `Filtrar actividad y ciclos de ${s.name}`}
+      title={`${s.name}${s.model ? ` · ${s.model}` : ''} · ${focused ? 'pulsa para ver las revisiones de todos' : 'pulsa para filtrar su actividad y sus ciclos'}`}
     >
       <span className="stn-top">
         <FamilyEmblem family={s.family ?? s.name} size={15} className="stn-emblem" />
@@ -116,6 +116,13 @@ const StationCard: React.FC<{ s: Station; i: number; now: number; focused: boole
 const Shift: React.FC<{ d: RunOverview }> = ({ d }) => {
   const s = d.shift
   const since = lastVisit()
+  const label = since ? 'Desde tu última visita' : 'Hasta ahora'
+  // Four zeros are not a readout: with nothing landed, failed, waiting or called, the block is one line.
+  if (!s.landed && !s.failed && !s.needs_you && !s.calls) return (
+    <section className="shift glass is-quiet" aria-label="Desde tu última visita">
+      <h2><span>{label}</span><small className="mono">{since ? `${ago(since)} · ` : ''}sin novedades</small></h2>
+    </section>
+  )
   return (
     <section className="shift glass" aria-label="Desde tu última visita">
       <h2><span>{since ? 'Desde tu última visita' : 'Hasta ahora'}</span>{since ? <small className="mono">{ago(since)}</small> : null}</h2>
@@ -130,6 +137,7 @@ const Shift: React.FC<{ d: RunOverview }> = ({ d }) => {
 const LivePulseStrip: React.FC<{ d: RunOverview }> = ({ d }) => {
   const maxAct = Math.max(1, ...d.activity.map((b) => b.calls))
   const totalCalls = d.activity.reduce((acc, b) => acc + b.calls, 0)
+  if (totalCalls === 0) return null   // a flat strip says nothing: it comes back with the first call
   return (
     <section className="live-strip glass" aria-label="Pulso de actividad en vivo">
       <div className="live-strip-head">
@@ -146,6 +154,16 @@ const LivePulseStrip: React.FC<{ d: RunOverview }> = ({ d }) => {
     </section>
   )
 }
+
+export const isRoomSideQuiet = (d: RunOverview): boolean =>
+  !d.stations.some((s) => s.running)
+  && d.cycles.length === 0
+  && d.waiting.length === 0
+  && !d.landed.tip
+  && d.landed.entries.length === 0
+  && d.verifiers.length === 0
+  && d.ledger.agents.length === 0
+  && !d.shift.landed && !d.shift.failed && !d.shift.needs_you && !d.shift.calls
 
 export const RunDeck: React.FC = () => {
   const { data } = useRunOverview()
@@ -169,7 +187,8 @@ export const RunDeck: React.FC = () => {
       delete room.dataset.stationWorking
       room.dataset.working = room.dataset.consoleWorking || ''
     }
-  }, [working])
+    room.dataset.sideQuiet = data && isRoomSideQuiet(data) ? 'true' : 'false'
+  }, [working, data])
 
   if (!data) return null
   return (
@@ -177,7 +196,7 @@ export const RunDeck: React.FC = () => {
       <Shift d={data} />
       { data.stations.length > 0 && (
         <section className="stations" aria-label="Agentes del proyecto">
-          {data.stations.map((s, i) => (
+          {[...data.stations.map((s, i) => ({ s, i }))].sort((a, b) => Number(b.s.running) - Number(a.s.running)).map(({ s, i }) => (
             <StationCard key={s.name} s={s} i={i} now={now} focused={focus === s.name} onFocus={() => setFocus(focus === s.name ? null : s.name)} />
           ))}
         </section>

@@ -25,7 +25,7 @@ import weakref
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS transitions (t REAL, task_id INTEGER, frm TEXT, too T
 """
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")  # a newline would send half a message to a terminal; Ctrl-C would cut it
 BUSY_MS = 30_000   # how long a write waits for another connection to release the file
+SIDE_LABEL = re.compile(r"^\[(?:A/B MATCH · SIDE|TORNEO A/B · LADO) [AB]\]\s*")
 VERDICTS = ("verify", "ok", "superseded", "redo")
 
 
@@ -61,6 +62,7 @@ class SafeDispatchError(Exception):
 class Board:
     def __init__(self, path: str | Path = ":memory:", clock=time.time, trace=None):
         self.on_change = None  # optional callable, run after every committed write
+        self.skill_rules = None  # optional callable: name of a skill -> its rules as text, sent with the tasks that use it
         self.trace = trace  # optional traces.Trace: every transition and verdict is also written there as run "task:<id>"
         # One connection shared by the server threads, guarded by `self.lock`. Another process (the CLI, a second `serve`) may write the
         # same file: it gets BUSY_MS to finish before sqlite gives up with "database is locked".
@@ -80,7 +82,7 @@ class Board:
         written by an older version. Idempotent: only what is missing is added. A task with no `position` is ordered by its id."""
         have = {r[1] for r in self.conn.execute("PRAGMA table_info(tasks)").fetchall()}
         for col, kind in (("parent_id", "INTEGER"), ("criteria", "TEXT"), ("worktree_key", "TEXT"),
-                          ("position", "REAL"), ("effort", "TEXT")):
+                          ("position", "REAL"), ("effort", "TEXT"), ("title", "TEXT"), ("research", "INTEGER NOT NULL DEFAULT 0")):
             if col not in have:
                 self.conn.execute(f"ALTER TABLE tasks ADD COLUMN {col} {kind}")
         self.conn.commit()
@@ -117,7 +119,7 @@ class Board:
             self.trace.event(f"task:{task_id}", "board", "transition", agent or "", too, f"from:{frm}" if frm else "")
 
     def add(self, text: str, queue: str | None = None, skill: str | None = None, parent_id: int | None = None,
-            criteria: str | None = None, worktree_key: str | None = None, effort: str | None = None) -> int:
+            criteria: str | None = None, worktree_key: str | None = None, effort: str | None = None, research: bool = False) -> int:
         """`skill` names the role skill the agent must load first (see `caos_harness.skills`). `parent_id` groups a subtask under the task
         that split it; `criteria` is what the delivery must demonstrate; `worktree_key` names the isolated checkout it works in;
         `effort` (low, medium or high) is how hard its agent is asked to think, where the agent's tool takes that setting."""
@@ -126,26 +128,33 @@ class Board:
             raise ValueError("empty task")
         criteria = " ".join(CONTROL_RE.sub(" ", criteria or "").split()) or None
         with self._write():
-            cur = self.conn.execute("INSERT INTO tasks (text, created, queue, skill, parent_id, criteria, worktree_key, effort) VALUES (?,?,?,?,?,?,?,?)",
-                                    (text, self.clock(), queue, skill, parent_id, criteria, worktree_key, effort or None))
+            cur = self.conn.execute("INSERT INTO tasks (text, created, queue, skill, parent_id, criteria, worktree_key, effort, research) VALUES (?,?,?,?,?,?,?,?,?)",
+                                    (text, self.clock(), queue, skill, parent_id, criteria, worktree_key, effort or None, int(research)))
             self._move(cur.lastrowid, "", "pending")
         return cur.lastrowid
 
-    def assign(self, task_id: int, agent: str, dispatcher: Dispatcher) -> Assigned:
+    def prompt_for(self, row) -> str:
+        """What an agent receives for this task: the rules of its skill, what it must prove, and the task, with the note first if it was returned."""
+        text = SIDE_LABEL.sub("", row["text"])   # which side of an A/B match it is stays on the board: an agent that knows it is not compared blind
+        if row["review"] == "redo" and row["review_note"]:  # what to fix goes first
+            note = " ".join(CONTROL_RE.sub(" ", re.sub(r"\s*\n\s*", " | ", row["review_note"].strip())).split())   # several notes, one per line, travel as one line
+            text = f"Returned by the reviewer, fix this and keep what was already right: {note} — Original task: {text}"
+        crit = row["criteria"] if "criteria" in row.keys() else None
+        if row["skill"]:  # the rules of the skill go first, so the agent starts from the same ones every time
+            rules = self.skill_rules(row["skill"]) if self.skill_rules else ""
+            head = f"{rules}\n\n" if rules else f"Load the skill '{row['skill']}' before starting. "   # no rules at hand: at least its name
+            text = head + (f"Acceptance criteria: {crit}. " if crit else "") + f"Task: {text}"
+        elif crit:
+            text = f"Acceptance criteria: {crit}. Task: {text}"
+        return text
+
+    def assign(self, task_id: int, agent: str, dispatcher: Dispatcher, on_active: Callable[[int, bool], None] | None = None) -> Assigned:
         row = self.get(task_id)
         if not row or row["status"] != "pending":
             return Assigned(False, "not_pending")
         if not dispatcher.is_idle(agent):
             return Assigned(False, "agent_busy")
-        text = row["text"]
-        if row["review"] == "redo" and row["review_note"]:  # what to fix goes first
-            note = " ".join(CONTROL_RE.sub(" ", re.sub(r"\s*\n\s*", " | ", row["review_note"].strip())).split())   # several notes, one per line, travel as one line
-            text = f"Returned by the reviewer, fix this and keep what was already right: {note} — Original task: {text}"
-        crit = row["criteria"] if "criteria" in row.keys() else None
-        if row["skill"]:  # the pointer to the skill goes first, so the agent starts from the same rules every time
-            text = f"Load the skill '{row['skill']}' before starting. " + (f"Acceptance criteria: {crit}. " if crit else "") + f"Task: {text}"
-        elif crit:
-            text = f"Acceptance criteria: {crit}. Task: {text}"
+        text = self.prompt_for(row)
         with self._write():  # claim before sending: atomic, only one caller wins
             claimed = self.conn.execute("UPDATE tasks SET status='sending', agent=?, sent_at=? WHERE id=? AND status='pending'",
                                         (agent, self.clock(), task_id)).rowcount
@@ -153,7 +162,16 @@ class Board:
                 self._move(task_id, "pending", "sending", agent)
         if not claimed:
             return Assigned(False, "not_pending")
+        def notify_active(active: bool) -> None:
+            # A UI observer must never decide whether a dispatch succeeds.
+            if on_active:
+                try:
+                    on_active(task_id, active)
+                except Exception:
+                    pass
+
         try:
+            notify_active(True)
             dispatcher.send(agent, text)
         except DispatchTimeout:
             return Assigned(False, "dispatch_unconfirmed")  # stays in `sending`: resending could duplicate the work
@@ -162,6 +180,8 @@ class Board:
                 self.conn.execute("UPDATE tasks SET status='pending', agent=NULL WHERE id=? AND status='sending'", (task_id,))
                 self._move(task_id, "sending", "pending", agent)
             return Assigned(False, f"dispatch_failed:{e}" if isinstance(e, SafeDispatchError) else f"dispatch_failed:{type(e).__name__}")
+        finally:
+            notify_active(False)
         with self._write():
             self.conn.execute("UPDATE tasks SET status='sent', review=NULL, result=NULL WHERE id=? AND status='sending'", (task_id,))
             self._move(task_id, "sending", "sent", agent)
@@ -235,6 +255,31 @@ class Board:
             n = self.conn.execute("UPDATE tasks SET status='discarded' WHERE id=? AND status='pending'", (task_id,)).rowcount
             if n:
                 self._move(task_id, "pending", "discarded")
+        return n == 1
+
+    def rename(self, task_id: int, title: str) -> bool:
+        """A short name for a task, only for people: the agent always receives the text. An empty one goes back to the name taken from the text."""
+        title = " ".join(CONTROL_RE.sub(" ", title).split())[:80]
+        with self._write():
+            n = self.conn.execute("UPDATE tasks SET title=? WHERE id=?", (title or None, task_id)).rowcount
+        return n == 1
+
+    def close_stalled(self, task_id: int, how: str, note: str = "") -> bool:
+        """A task that was sent and never came back, closed by a person who checked that nobody is running it: `retry` puts it back in its
+        queue (nothing is sent), `fail` closes it with no delivery, `discard` takes it off the board. Only a task still marked as being sent."""
+        if how not in ("retry", "fail", "discard"):
+            raise ValueError(f"unknown way to close it: {how}")
+        too = {"retry": "pending", "fail": "sent", "discard": "discarded"}[how]
+        with self._write():
+            if how == "fail":
+                n = self.conn.execute("UPDATE tasks SET status='sent', result='', review='superseded', review_note=?, reviewed_at=? WHERE id=? AND status='sending'",
+                                      (note or "no response: closed without a delivery", self.clock(), task_id)).rowcount
+            elif how == "retry":
+                n = self.conn.execute("UPDATE tasks SET status='pending', queue=COALESCE(queue, agent), agent=NULL, sent_at=NULL WHERE id=? AND status='sending'", (task_id,)).rowcount
+            else:
+                n = self.conn.execute("UPDATE tasks SET status='discarded' WHERE id=? AND status='sending'", (task_id,)).rowcount
+            if n:
+                self._move(task_id, "sending", too)
         return n == 1
 
     # ─ reads ─

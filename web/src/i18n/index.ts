@@ -1,15 +1,17 @@
+import { LAB, LAB_SHAPES } from './lab'
 import { EN, EN_INLINE, EN_PATTERNS } from './en'
 
 export type Lang = 'en' | 'es'
 const KEY = 'caos-lang'
 const ATTRS = ['title', 'placeholder', 'aria-label', 'alt']
 
+/** The saved choice; without one, English. */
 export function getLang(): Lang {
   try {
-    return localStorage.getItem(KEY) === 'es' ? 'es' : 'en'   // English unless the person chose Spanish
-  } catch {
-    return 'en'
-  }
+    const saved = localStorage.getItem(KEY)
+    if (saved === 'en' || saved === 'es') return saved
+  } catch { /* private mode: fall through to English */ }
+  return 'en'
 }
 
 export function setLang(lang: Lang): void {
@@ -37,10 +39,60 @@ export function translate(text: string): string {
   return text
 }
 
+const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** With few words around it, a gap only takes a figure or one word: the sentences people write must not match by chance. */
+const SHAPES = LAB_SHAPES.map(([en, es]) => {
+  const words = en.replace(/§/g, '').trim().split(/\s+/).filter(w => /[a-z]/i.test(w)).length
+  const gap = words > 3 ? '(.+?)' : en.startsWith('§') && words < 3 ? '([\\d.,:/—−%]+)' : '(\\S+)'
+  return [new RegExp(`^${literal(en).split('§').join(gap)}$`), es] as const
+})
+
+/** The Spanish of something the lab says, or the text itself when there is none. */
+export function labToSpanish(text: string): string {
+  const core = text.trim()
+  if (!core) return text
+  const at = text.indexOf(core), around = (s: string) => text.slice(0, at) + s + text.slice(at + core.length)
+  const hit = LAB[core]
+  if (hit !== undefined) return around(hit)
+  for (const [re, es] of SHAPES) {
+    const m = re.exec(core)
+    if (!m) continue
+    let k = 1
+    return around(es.replace(/§/g, () => LAB[m[k]] !== undefined ? LAB[m[k++]] : m[k++] ?? ''))
+  }
+  const parts = core.split(/( · )/)
+  if (parts.length > 1) return around(parts.map((p, i) => (i % 2 ? p : labToSpanish(p))).join(''))
+  return text
+}
+
+/** What the lab draws on its screens goes through here too. */
+function speakSpanishOnCanvas(): void {
+  const proto = typeof CanvasRenderingContext2D === 'undefined' ? null : CanvasRenderingContext2D.prototype
+  if (!proto) return
+  const draw = proto.fillText
+  proto.fillText = function (text: string, x: number, y: number, max?: number) {
+    const said = labToSpanish(text)
+    return max === undefined ? draw.call(this, said, x, y) : draw.call(this, said, x, y, max)
+  }
+}
+
+let speak: (text: string) => string = translate
+/** In Spanish only the lab is translated: the office is written in it. */
+let within: string | null = null
+
 function walk(root: Node): void {
+  if (within) {
+    const el = root.nodeType === Node.ELEMENT_NODE ? root as Element : root.parentElement
+    if (!el) return
+    if (!el.closest(within)) { if (root.nodeType === Node.ELEMENT_NODE) el.querySelectorAll(within).forEach(visit); return }
+  }
+  visit(root)
+}
+
+function visit(root: Node): void {
   if (root.nodeType === Node.TEXT_NODE) {
     const t = root as Text
-    const next = translate(t.data)
+    const next = speak(t.data)
     if (next !== t.data) t.data = next
     return
   }
@@ -50,18 +102,21 @@ function walk(root: Node): void {
   for (const a of ATTRS) {
     const v = el.getAttribute(a)
     if (v) {
-      const next = translate(v)
+      const next = speak(v)
       if (next !== v) el.setAttribute(a, next)
     }
   }
   if (['CODE', 'PRE', 'TEXTAREA'].includes(el.tagName)) return   // what is typed or quoted is never translated
-  el.childNodes.forEach(walk)
+  el.childNodes.forEach(visit)
 }
 
-/** Translates the page now and keeps translating what React draws later. Only in English: Spanish is the text as written. */
+/** Translates the page now and keeps translating what React draws later: the office into English, or the lab into Spanish. */
 export function startTranslator(root: HTMLElement = document.body): void {
-  if (getLang() !== 'en') return
-  document.documentElement.lang = 'en'
+  const lang = getLang()
+  document.documentElement.lang = lang
+  speak = lang === 'en' ? translate : labToSpanish
+  within = lang === 'en' ? null : '.spike'
+  if (lang === 'es') speakSpanishOnCanvas()
   let queued = false
   const pending = new Set<Node>()
   const flush = () => {
